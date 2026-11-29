@@ -17,12 +17,23 @@ struct AgentsTab: View {
                         .buttonStyle(PillButtonStyle(prominent: true))
                 }
             }
+        } else if let request = agents.requests.first {
+            // A waiting request takes the space; the other sessions shrink to one row of chips under it.
+            VStack(alignment: .leading, spacing: 8) {
+                RequestCard(request: request, more: agents.requests.count - 1, agents: agents)
+                if !agents.sessions.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(agents.sessions.sorted { $0.updatedAt > $1.updatedAt }) { session in
+                                SessionChip(session: session) { agents.focus(session) }
+                            }
+                        }
+                    }
+                }
+            }
         } else {
             NotchCard(padding: 12) {
-                VStack(alignment: .leading, spacing: 10) {
-                    if let request = agents.requests.first {
-                        RequestCard(request: request, more: agents.requests.count - 1, agents: agents)
-                    }
+                VStack(alignment: .leading, spacing: 8) {
                     CardTitle(text: "Sessions", symbol: "chevron.left.forwardslash.chevron.right")
                         .frame(height: 16)
                     if agents.sessions.isEmpty {
@@ -39,6 +50,29 @@ struct AgentsTab: View {
                 }
             }
         }
+    }
+}
+
+/// A session as a small chip: its state dot and project; click to bring its terminal forward.
+private struct SessionChip: View {
+    let session: AgentCenter.Session
+    var focus: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: focus) {
+            HStack(spacing: 6) {
+                Circle().fill(SessionRow.color(for: session.state)).frame(width: 6, height: 6)
+                Text(session.project).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
+                Text(session.state.title).font(.system(size: 10.5)).foregroundStyle(Theme.tertiary)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 24)
+            .background(Capsule().fill(Color.white.opacity(hover ? 0.12 : 0.06)))
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .help("Bring its terminal to the front")
     }
 }
 
@@ -79,8 +113,10 @@ private struct SessionRow: View {
         .help(session.terminal == nil ? session.folder : "Bring its terminal to the front")
     }
 
-    private var color: Color {
-        switch session.state {
+    private var color: Color { Self.color(for: session.state) }
+
+    static func color(for state: AgentCenter.State) -> Color {
+        switch state {
         case .working: return ActivityTint.purple.color()
         case .waiting: return ActivityTint.needsYou.color()
         case .idle: return ActivityTint.green.color()
@@ -97,7 +133,7 @@ private struct RequestCard: View {
     @State private var askHover = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "hand.raised.fill")
                     .foregroundStyle(ActivityTint.needsYou.color())
@@ -123,7 +159,7 @@ private struct RequestCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
             }
-            .frame(maxHeight: 88)
+            .frame(maxHeight: 64)
             .fixedSize(horizontal: false, vertical: true)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.35)))
 
@@ -156,7 +192,7 @@ private struct RequestCard: View {
                 .help("Let Claude Code ask in its own terminal instead")
             }
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.05)))
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Color.white.opacity(0.07)))
     }
 }
