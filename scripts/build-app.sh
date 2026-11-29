@@ -10,7 +10,7 @@ cd "$ROOT"
 APP_NAME="GoldenNotch"
 EXECUTABLE="GoldenNotch"
 BUNDLE_ID="com.veermshah.brimstash"
-VERSION="${VERSION:-0.8.1}"
+VERSION="${VERSION:-0.8.2}"
 
 ARCH_FLAGS=()
 if [[ "${UNIVERSAL:-0}" == "1" ]]; then
@@ -142,12 +142,12 @@ if [[ -n "${CODESIGN_P12:-}" && -n "${CODESIGN_PASSWORD:-}" ]]; then
     KC="$ROOT/build/signing.keychain-db"
     KCPW="$(uuidgen)"
     rm -f "$KC"
-    P12="$(mktemp)"
+    P12="$(mktemp -t signing).p12"
     if printf '%s' "$CODESIGN_P12" | base64 --decode > "$P12" \
         && security create-keychain -p "$KCPW" "$KC" \
         && security set-keychain-settings -lut 3600 "$KC" \
         && security unlock-keychain -p "$KCPW" "$KC" \
-        && security import "$P12" -k "$KC" -P "$CODESIGN_PASSWORD" -T /usr/bin/codesign >/dev/null \
+        && security import "$P12" -f pkcs12 -k "$KC" -P "$CODESIGN_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security >/dev/null \
         && security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPW" "$KC" >/dev/null; then
         security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
         IDENTITY="GoldenNotch Self-Signed"
