@@ -10,7 +10,7 @@ cd "$ROOT"
 APP_NAME="GoldenNotch"
 EXECUTABLE="GoldenNotch"
 BUNDLE_ID="com.veermshah.brimstash"
-VERSION="${VERSION:-0.8.4}"
+VERSION="${VERSION:-0.9.0}"
 
 ARCH_FLAGS=()
 if [[ "${UNIVERSAL:-0}" == "1" ]]; then
@@ -34,6 +34,44 @@ if [[ -n "$SPARKLE" ]]; then
     install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/$EXECUTABLE" 2>/dev/null || true
 else
     echo "warning: Sparkle.framework not found; in-app updates won't work in this build" >&2
+fi
+
+# Now Playing for every app (YouTube in a browser, podcasts, ...): the vendored mediaremote-adapter,
+# built as MediaRemoteAdapter.framework and run through /usr/bin/perl. If it doesn't build, the app falls
+# back to Music and Spotify only.
+MRA="$ROOT/Vendor/mediaremote-adapter"
+MRA_FW="$APP/Contents/Frameworks/MediaRemoteAdapter.framework"
+MRA_ARCHS=(-arch "$(uname -m)")
+if [[ "${UNIVERSAL:-0}" == "1" ]]; then MRA_ARCHS=(-arch arm64 -arch x86_64); fi
+mkdir -p "$MRA_FW/Versions/A/Resources"
+if clang "${MRA_ARCHS[@]}" -mmacosx-version-min=13.0 -fobjc-arc -fvisibility=default -dynamiclib -w \
+    -I"$MRA/include" -I"$MRA/src" \
+    "$MRA"/src/adapter/*.m "$MRA"/src/private/*.m "$MRA"/src/utility/*.m \
+    -framework Foundation -framework AppKit -framework UniformTypeIdentifiers -framework MediaPlayer \
+    -install_name "@rpath/MediaRemoteAdapter.framework/Versions/A/MediaRemoteAdapter" \
+    -o "$MRA_FW/Versions/A/MediaRemoteAdapter"; then
+    cat > "$MRA_FW/Versions/A/Resources/Info.plist" <<FWPLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key><string>MediaRemoteAdapter</string>
+    <key>CFBundleIdentifier</key><string>com.vandenbe.MediaRemoteAdapter</string>
+    <key>CFBundleName</key><string>MediaRemoteAdapter</string>
+    <key>CFBundlePackageType</key><string>FMWK</string>
+    <key>CFBundleShortVersionString</key><string>0.1</string>
+    <key>CFBundleVersion</key><string>0.1.0</string>
+</dict>
+</plist>
+FWPLIST
+    ln -sfn A "$MRA_FW/Versions/Current"
+    ln -sfn Versions/Current/MediaRemoteAdapter "$MRA_FW/MediaRemoteAdapter"
+    ln -sfn Versions/Current/Resources "$MRA_FW/Resources"
+    cp "$MRA/bin/mediaremote-adapter.pl" "$APP/Contents/Resources/mediaremote-adapter.pl"
+    codesign --force --sign - "$MRA_FW"
+else
+    echo "warning: MediaRemoteAdapter didn't build; Now Playing will only see Music and Spotify" >&2
+    rm -rf "$MRA_FW"
 fi
 
 # The update feed's public key comes from the SPARKLE_PUBLIC_KEY repo variable. Without it, updates stay off.

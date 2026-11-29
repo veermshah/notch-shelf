@@ -1,26 +1,46 @@
 import AppKit
 import CoreImage
 
-/// What is playing in Music or Spotify, read with AppleScript through /usr/bin/osascript.
-/// Only asks apps that are already running, so it never launches them.
+/// What is playing. Music and Spotify are read with AppleScript through /usr/bin/osascript (lyrics, artwork,
+/// seeking); every other app, like YouTube in a browser, comes from the bundled mediaremote-adapter
+/// (see MediaRemoteSource). AppleScript only asks apps that are already running, so it never launches them.
 /// The first time, macOS asks whether GoldenNotch may control that app (Automation permission).
 final class NowPlayingService: ObservableObject {
-    enum Player: String, CaseIterable {
-        case spotify = "Spotify"
-        case music = "Music"
+    struct Player: Equatable {
+        let bundleID: String
+        let name: String
 
-        var bundleID: String {
-            switch self {
-            case .spotify: return "com.spotify.client"
-            case .music: return "com.apple.Music"
+        static let spotify = Player(bundleID: "com.spotify.client", name: "Spotify")
+        static let music = Player(bundleID: "com.apple.Music", name: "Music")
+        /// The players GoldenNotch reads with AppleScript.
+        static let scriptable: [Player] = [.spotify, .music]
+
+        var rawValue: String { name }
+        var isScriptable: Bool { Self.scriptable.contains(self) }
+        /// The word stored in the "ignored players" setting.
+        var ignoreKey: String {
+            switch bundleID {
+            case Self.spotify.bundleID: return "spotify"
+            case Self.music.bundleID: return "music"
+            default: return "other"
             }
+        }
+
+        static func app(_ bundleID: String) -> Player {
+            if let known = scriptable.first(where: { $0.bundleID == bundleID }) { return known }
+            var name = bundleID
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+                name = FileManager.default.displayName(atPath: url.path)
+                if name.hasSuffix(".app") { name.removeLast(4) }
+            }
+            return Player(bundleID: bundleID, name: name)
         }
 
         var icon: NSImage {
             if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
                 return NSWorkspace.shared.icon(forFile: url.path)
             }
-            return NSImage(systemSymbolName: "music.note", accessibilityDescription: rawValue) ?? NSImage()
+            return NSImage(systemSymbolName: "music.note", accessibilityDescription: name) ?? NSImage()
         }
     }
 
@@ -38,6 +58,8 @@ final class NowPlayingService: ObservableObject {
         }
     }
 
+    enum Source { case appleScript, mediaRemote }
+
     struct Track: Equatable {
         var player: Player
         var title: String
@@ -47,6 +69,7 @@ final class NowPlayingService: ObservableObject {
         var position: Double?
         var duration: Double?
         var fetchedAt: Date
+        var source: Source = .appleScript
 
         /// Identifies the song, so artwork and lyrics are fetched once per song.
         var songKey: String { "\(player.rawValue)|\(title)|\(artist)|\(album)" }
@@ -80,8 +103,13 @@ final class NowPlayingService: ObservableObject {
     private var timer: Timer?
     private var interval: TimeInterval = 4
     private var inFlight = false
+    /// The last answer from Music or Spotify over AppleScript.
+    private var scriptTrack: Track?
+    /// Every other app, through the bundled mediaremote-adapter.
+    private let mediaRemote = MediaRemoteSource()
 
     func start() {
+        mediaRemote.onChange = { [weak self] in self?.publish() }
         schedule(every: 4)
         refresh()
     }
@@ -95,7 +123,16 @@ final class NowPlayingService: ObservableObject {
     }
 
     func send(_ command: Command) {
-        guard let player = track?.player else { return }
+        guard let current = track else { return }
+        if current.source == .mediaRemote {
+            switch command {
+            case .playPause: mediaRemote.send(.playPause)
+            case .next: mediaRemote.send(.next)
+            case .previous: mediaRemote.send(.previous)
+            }
+            return
+        }
+        let player = current.player
         let source = "tell application \"\(player.rawValue)\" to \(command.script)"
         queue.async { [weak self] in
             _ = Self.runAppleScript(source)
@@ -107,16 +144,19 @@ final class NowPlayingService: ObservableObject {
 
     func refresh() {
         guard Prefs.showMusic else {
+            mediaRemote.stop()
+            scriptTrack = nil
             if track != nil { track = nil }
             updateExtras(for: nil)
             return
         }
+        mediaRemote.start()
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         let ignored = Prefs.ignoredPlayers
-        let players = Player.allCases.filter { running.contains($0.bundleID) && !ignored.contains($0.rawValue) }
+        let players = Player.scriptable.filter { running.contains($0.bundleID) && !ignored.contains($0.ignoreKey) }
         guard !players.isEmpty else {
-            if track != nil { track = nil }
-            updateExtras(for: nil)
+            scriptTrack = nil
+            publish()
             return
         }
         guard !inFlight else { return }
@@ -138,16 +178,57 @@ final class NowPlayingService: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.inFlight = false
-                self.permissionDenied = denied && best == nil
-                if self.track != best { self.track = best }
-                self.updateExtras(for: best)
+                self.scriptTrack = best
+                self.publish()
+                self.permissionDenied = denied && self.track == nil
             }
         }
+    }
+
+    /// Picks what to show: Music and Spotify come from AppleScript when it answers (lyrics, seeking);
+    /// anything else that's playing, like a YouTube video, comes from the adapter.
+    private func publish() {
+        let best = choose(script: scriptTrack, remote: remoteTrack())
+        if track != best { track = best }
+        updateExtras(for: best)
+    }
+
+    private func choose(script: Track?, remote: Track?) -> Track? {
+        guard let remote else { return script }
+        if remote.player.isScriptable { return script ?? remote }
+        guard let script else { return remote }
+        if script.isPlaying && !remote.isPlaying { return script }
+        return remote
+    }
+
+    private func remoteTrack() -> Track? {
+        guard let snap = mediaRemote.snapshot, !snap.bundleID.isEmpty else { return nil }
+        let player = Player.app(snap.bundleID)
+        guard !Prefs.ignoredPlayers.contains(player.ignoreKey) else { return nil }
+        let now = Date()
+        let position = snap.elapsed.map { $0 + (snap.isPlaying ? max(now.timeIntervalSince(snap.elapsedAt), 0) : 0) }
+        return Track(
+            player: player,
+            title: snap.title,
+            artist: snap.artist,
+            album: snap.album,
+            isPlaying: snap.isPlaying,
+            position: position,
+            duration: snap.duration,
+            fetchedAt: now,
+            source: .mediaRemote
+        )
     }
 
     /// Jumps to a point in the song, in seconds.
     func seek(to seconds: Double) {
         guard let current = track else { return }
+        if current.source == .mediaRemote {
+            track?.position = max(seconds, 0)
+            track?.fetchedAt = Date()
+            mediaRemote.seek(to: seconds)
+            return
+        }
         let source = "tell application \"\(current.player.rawValue)\" to set player position to \(Int(max(seconds, 0)))"
         track?.position = max(seconds, 0)
         track?.fetchedAt = Date()
@@ -167,6 +248,17 @@ final class NowPlayingService: ObservableObject {
             if lyrics != nil { lyrics = nil }
             return
         }
+        if track.source == .mediaRemote {
+            // The adapter sends the artwork itself (a video thumbnail for YouTube); it can arrive after the title.
+            artworkKey = track.songKey
+            if lyrics != nil { lyrics = nil }
+            let image = mediaRemote.artwork
+            if image !== artwork {
+                artwork = image
+                accent = image.flatMap(Self.accentColor)
+            }
+            return
+        }
         guard track.songKey != artworkKey else { return }
         artworkKey = track.songKey
         let key = track.songKey
@@ -175,14 +267,11 @@ final class NowPlayingService: ObservableObject {
             guard let self else { return }
             var image: NSImage?
             var lyrics: String?
-            switch player {
-            case .music:
+            if player == .music {
                 image = Self.musicArtwork()
                 lyrics = Self.musicLyrics()
-            case .spotify:
-                if Prefs.spotifyArtwork, let url = Self.spotifyArtworkURL() {
-                    image = self.download(url)
-                }
+            } else if player == .spotify, Prefs.spotifyArtwork, let url = Self.spotifyArtworkURL() {
+                image = self.download(url)
             }
             let accent = image.flatMap(Self.accentColor)
             DispatchQueue.main.async {

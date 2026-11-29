@@ -121,7 +121,13 @@ extension Prefs {
     static var visibleTabs: [NotchTab] {
         let stored = list(Extra.tabOrder).compactMap(NotchTab.init(rawValue:))
         var order = stored.filter { $0 != .home }
-        for tab in NotchTab.allCases where tab != .home && !order.contains(tab) { order.append(tab) }
+        for tab in NotchTab.allCases where tab != .home && !order.contains(tab) {
+            if tab == .screenshots, let shelf = order.firstIndex(of: .shelf) {
+                order.insert(tab, at: shelf + 1)
+            } else {
+                order.append(tab)
+            }
+        }
         let hidden = Set(list(Extra.hiddenTabs))
         return [.home] + order.filter {
             !hidden.contains($0.rawValue) && ($0 != .agents || agentsEnabled) && ($0 != .buddy || Prefs.buddyEnabled)

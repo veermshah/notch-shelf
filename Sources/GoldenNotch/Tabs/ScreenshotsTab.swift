@@ -1,0 +1,132 @@
+import AppKit
+import SwiftUI
+
+/// Recent screenshots from the folder macOS saves them to. Drag one out, click to Quick Look,
+/// double-click to open, right-click for Copy, Add to Shelf and Show in Finder.
+struct ScreenshotsTab: View {
+    @ObservedObject var store: ScreenshotStore
+    let shelf: ShelfStore
+
+    var body: some View {
+        NotchCard(padding: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    CardTitle(text: store.shots.isEmpty ? "Screenshots" : "Screenshots · \(store.shots.count)", symbol: "camera.viewfinder")
+                    Spacer()
+                    Button {
+                        store.openFolder()
+                    } label: {
+                        Label(store.folder.lastPathComponent, systemImage: "folder")
+                    }
+                    .buttonStyle(PillButtonStyle())
+                    .help("Open the folder screenshots are saved to")
+                }
+                strip
+            }
+        }
+        .onAppear { store.start() }
+    }
+
+    @ViewBuilder
+    private var strip: some View {
+        if store.cantRead {
+            HintText(text: "GoldenNotch can't read \(store.folder.lastPathComponent). Allow it in System Settings, Privacy & Security, Files and Folders.")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if store.shots.isEmpty {
+            VStack(spacing: 6) {
+                Image(systemName: "camera.viewfinder")
+                    .font(.system(size: 24, weight: .medium))
+                Text("Your screenshots show up here")
+                    .font(.system(size: 12, weight: .medium))
+                Text("Press Shift-Command-4, or Shift-Command-5 for more options")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Theme.tertiary)
+            }
+            .foregroundStyle(Color.white.opacity(0.7))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(store.shots) { shot in
+                        ScreenshotTile(shot: shot, store: store, shelf: shelf)
+                    }
+                }
+                .frame(maxHeight: .infinity)
+            }
+        }
+    }
+}
+
+struct ScreenshotTile: View {
+    let shot: ScreenshotStore.Shot
+    @ObservedObject var store: ScreenshotStore
+    let shelf: ShelfStore
+    @State private var image: NSImage?
+    @State private var hover = false
+    @State private var copied = false
+
+    private static let formatter: RelativeDateTimeFormatter = {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .short
+        return formatter
+    }()
+
+    static func relative(_ date: Date) -> String {
+        Date().timeIntervalSince(date) < 60 ? "Just now" : formatter.localizedString(for: date, relativeTo: Date())
+    }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ZStack(alignment: .topTrailing) {
+                Group {
+                    if let image {
+                        Image(nsImage: image)
+                            .resizable()
+                            .interpolation(.high)
+                            .aspectRatio(contentMode: .fill)
+                    } else {
+                        Color.white.opacity(0.06)
+                    }
+                }
+                .frame(width: 120, height: 76)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.white.opacity(hover ? 0.35 : 0.1), lineWidth: 1)
+                )
+
+                if hover || copied {
+                    Button {
+                        store.copy(shot)
+                        copied = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
+                    } label: {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    }
+                    .buttonStyle(CircleIconButtonStyle(size: 22, filled: true))
+                    .help("Copy")
+                    .padding(4)
+                }
+            }
+            Text(Self.relative(shot.date))
+                .font(.system(size: 10.5))
+                .foregroundStyle(Color.white.opacity(0.7))
+                .lineLimit(1)
+        }
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .help(shot.url.lastPathComponent)
+        .onTapGesture(count: 2) { store.open(shot) }
+        .onTapGesture { ShelfQuickLook.shared.show(urls: [shot.url]) }
+        .onDrag { NSItemProvider(contentsOf: shot.url) ?? NSItemProvider() }
+        .contextMenu {
+            Button("Copy") { store.copy(shot) }
+            Button("Quick Look") { ShelfQuickLook.shared.show(urls: [shot.url]) }
+            Button("Open") { store.open(shot) }
+            Button("Add to Shelf") { shelf.add(urls: [shot.url]) }
+            Divider()
+            Button("Show in Finder") { store.reveal(shot) }
+        }
+        .onAppear { store.thumbnail(for: shot) { image = $0 } }
+    }
+}

@@ -9,6 +9,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
     case home
     case music
     case shelf
+    case screenshots
     case calendar
     case notes
     case clipboard
@@ -26,6 +27,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .home: return "house"
         case .music: return "music.note"
         case .shelf: return "tray.full"
+        case .screenshots: return "camera.viewfinder"
         case .calendar: return "calendar"
         case .notes: return "square.and.pencil"
         case .clipboard: return "clipboard"
@@ -42,6 +44,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .home: return "Home"
         case .music: return "Music"
         case .shelf: return "File shelf"
+        case .screenshots: return "Recent screenshots"
         case .calendar: return "Calendar"
         case .notes: return "Notes"
         case .clipboard: return "Clipboard history"

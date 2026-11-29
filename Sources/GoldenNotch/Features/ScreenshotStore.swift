@@ -1,0 +1,164 @@
+import AppKit
+import ImageIO
+import UniformTypeIdentifiers
+
+/// Your recent screenshots, read from the folder macOS saves them to (Screenshot app, Options, Save to;
+/// the Desktop unless you changed it). Finds them whether or not they were also copied to the clipboard.
+/// Only looks at that folder, only on this Mac, and only once the Screenshots tab has been opened.
+final class ScreenshotStore: ObservableObject {
+    static let shared = ScreenshotStore()
+
+    struct Shot: Identifiable, Equatable {
+        let url: URL
+        let date: Date
+        var id: URL { url }
+        var name: String { url.deletingPathExtension().lastPathComponent }
+    }
+
+    @Published private(set) var shots: [Shot] = []
+    @Published private(set) var folder: URL = ScreenshotStore.saveFolder()
+    @Published private(set) var cantRead = false
+
+    private let queue = DispatchQueue(label: "goldennotch.screenshots", qos: .utility)
+    private var watcher: DispatchSourceFileSystemObject?
+    private var pending: DispatchWorkItem?
+    private let thumbnails = NSCache<NSURL, NSImage>()
+    private var started = false
+
+    static let limit = 30
+    private static let imageTypes: Set<String> = ["png", "jpg", "jpeg", "heic", "tiff", "tif", "gif", "pdf"]
+
+    /// Starts watching. Called when the Screenshots tab first shows, so the Desktop isn't touched before.
+    func start() {
+        let current = Self.saveFolder()
+        if started, current == folder { scan(); return }
+        started = true
+        folder = current
+        watch(current)
+        scan()
+    }
+
+    // MARK: Actions
+
+    func copy(_ shot: Shot) {
+        let board = NSPasteboard.general
+        board.clearContents()
+        var objects: [NSPasteboardWriting] = []
+        if let image = NSImage(contentsOf: shot.url) { objects.append(image) }
+        objects.append(shot.url as NSURL)
+        board.writeObjects(objects)
+    }
+
+    func reveal(_ shot: Shot) {
+        NSWorkspace.shared.activateFileViewerSelecting([shot.url])
+    }
+
+    func open(_ shot: Shot) {
+        NSWorkspace.shared.open(shot.url)
+    }
+
+    func openFolder() {
+        NSWorkspace.shared.open(folder)
+    }
+
+    func thumbnail(for shot: Shot, completion: @escaping (NSImage?) -> Void) {
+        if let cached = thumbnails.object(forKey: shot.url as NSURL) { completion(cached); return }
+        queue.async { [weak self] in
+            let image = Self.makeThumbnail(shot.url, maxPixels: 360)
+            if let image { self?.thumbnails.setObject(image, forKey: shot.url as NSURL) }
+            DispatchQueue.main.async { completion(image) }
+        }
+    }
+
+    // MARK: Finding them
+
+    /// Where macOS saves screenshots: the screencapture "location" setting, or the Desktop.
+    static func saveFolder() -> URL {
+        let fm = FileManager.default
+        if let stored = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location"), !stored.isEmpty {
+            let url = URL(fileURLWithPath: (stored as NSString).expandingTildeInPath, isDirectory: true)
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue { return url }
+        }
+        return fm.urls(for: .desktopDirectory, in: .userDomainMask).first
+            ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Desktop", isDirectory: true)
+    }
+
+    /// The name screenshots start with ("Screenshot" unless changed with `defaults write com.apple.screencapture name`).
+    private static func namePrefixes() -> [String] {
+        var prefixes = ["Screenshot", "Screen Shot", "CleanShot"]
+        if let custom = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "name"), !custom.isEmpty {
+            prefixes.insert(custom, at: 0)
+        }
+        return prefixes
+    }
+
+    private func watch(_ folder: URL) {
+        watcher?.cancel()
+        watcher = nil
+        let fd = Darwin.open(folder.path, O_EVTONLY)
+        guard fd >= 0 else { return }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete], queue: queue)
+        source.setEventHandler { [weak self] in
+            DispatchQueue.main.async { self?.scheduleScan() }
+        }
+        source.setCancelHandler { Darwin.close(fd) }
+        source.resume()
+        watcher = source
+    }
+
+    /// Screenshots are written under a hidden name and renamed when done, so wait a moment.
+    private func scheduleScan() {
+        pending?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.scan() }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+    }
+
+    private func scan() {
+        let folder = self.folder
+        queue.async { [weak self] in
+            let fm = FileManager.default
+            let keys: [URLResourceKey] = [.creationDateKey, .contentModificationDateKey, .isRegularFileKey]
+            guard let urls = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else {
+                DispatchQueue.main.async { self?.cantRead = true; self?.shots = [] }
+                return
+            }
+            let prefixes = Self.namePrefixes()
+            let found: [Shot] = urls.compactMap { url in
+                guard Self.imageTypes.contains(url.pathExtension.lowercased()) else { return nil }
+                let values = try? url.resourceValues(forKeys: Set(keys))
+                guard values?.isRegularFile == true else { return nil }
+                let name = url.lastPathComponent
+                guard Self.isScreenCapture(url) || prefixes.contains(where: { name.hasPrefix($0) }) else { return nil }
+                return Shot(url: url, date: values?.creationDate ?? values?.contentModificationDate ?? .distantPast)
+            }
+            let recent = Array(found.sorted { $0.date > $1.date }.prefix(Self.limit))
+            DispatchQueue.main.async {
+                self?.cantRead = false
+                if self?.shots != recent { self?.shots = recent }
+            }
+        }
+    }
+
+    /// macOS tags its screenshots with this Spotlight attribute, whatever the file is called.
+    private static func isScreenCapture(_ url: URL) -> Bool {
+        url.withUnsafeFileSystemRepresentation { path -> Bool in
+            guard let path else { return false }
+            return getxattr(path, "com.apple.metadata:kMDItemIsScreenCapture", nil, 0, 0, 0) > 0
+        }
+    }
+
+    private static func makeThumbnail(_ url: URL, maxPixels: Int) -> NSImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return NSWorkspace.shared.icon(forFile: url.path)
+        }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+}

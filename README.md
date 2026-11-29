@@ -3,7 +3,8 @@
 A macOS app that drops down from the MacBook notch. Hover over the notch, drag a file onto it, or press Control-Option-N and it springs open into a panel with up to eleven tabs (reorder or hide them in Settings, Layout):
 
 - **Home:** what's playing (album art, a progress bar you can drag, controls), the weather, and today: the next event plus battery percent and time left.
-- **Music:** big album art with a glow in its color, scrubbing, lyrics when Apple Music has them, and a sound output picker. Music and Spotify.
+- **Music:** big album art with a glow in its color, scrubbing, lyrics when Apple Music has them, and a sound output picker. Music, Spotify and anything else macOS shows as Now Playing, like YouTube in a browser.
+- **Screenshots:** your recent screenshots from the folder macOS saves them to, whether or not they went to the clipboard. Drag one out, click to Quick Look, right-click to copy, add to the shelf or show in Finder.
 - **Shelf:** drop files on the notch to hold them, drag them back out anywhere (several at once after Command-click), AirDrop them, or let them expire after a day or a week. The first tile is the whole stack: drag it to move every file at once, or right-click it for AirDrop, Share, Zip, Copy Paths and Show in Finder. Recently Removed (the clock button) keeps the last 30 files you took off, so you can put them back. Optionally, shake a file while dragging it to open the shelf. Space opens Quick Look, Command-V pastes images, text or files from the clipboard, and right-click converts images to PNG, JPEG or HEIC, resizes them, compresses PDFs or zips files. New files go in the app's data folder under "Made on Shelf", never next to your originals.
 - **Calendar:** a month grid you can click through, the picked day's events, and a heads-up in the notch when an event starts.
 - **Notes:** quick notes saved as plain text on your Mac, and a teleprompter that scrolls a note (or the clipboard) in a strip right under the camera. It's hidden from screen sharing and recordings in apps that respect macOS's sharing setting; a few capture tools may still record it.
@@ -166,7 +167,7 @@ How GoldenNotch covers Sapphire's feature list:
 | --- | --- |
 | Live activities around the notch | Done |
 | File shelf with AirDrop | Done |
-| Music widget (art, scrubbing, controls) | Done for Music and Spotify; lyrics for Apple Music songs that have them. No synced lyrics, waveforms or "recommended tracks" |
+| Music widget (art, scrubbing, controls) | Done for Music and Spotify, and for any other app (YouTube in a browser, podcasts) through the bundled [mediaremote-adapter](Vendor/mediaremote-adapter); lyrics for Apple Music songs that have them. No synced lyrics, waveforms or "recommended tracks" |
 | Weather | Done |
 | Calendar grid and event alerts | Done |
 | Quick notes | Done |

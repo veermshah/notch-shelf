@@ -409,6 +409,8 @@ struct ExpandedView: View {
             MusicTab(nowPlaying: services.nowPlaying, audio: services.audio)
         case .shelf:
             ShelfTab(shelf: services.shelf, model: model, isDropTargeted: model.isDropTargeted)
+        case .screenshots:
+            ScreenshotsTab(store: ScreenshotStore.shared, shelf: services.shelf)
         case .calendar:
             CalendarTab(calendar: services.calendar)
         case .notes:

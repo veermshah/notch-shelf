@@ -181,7 +181,11 @@ final class ShelfQuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDe
     private var urls: [URL] = []
 
     func show(_ items: [ShelfItem]) {
-        urls = items.map(\.url)
+        show(urls: items.map(\.url))
+    }
+
+    func show(urls newURLs: [URL]) {
+        urls = newURLs
         guard !urls.isEmpty, let panel = QLPreviewPanel.shared() else { return }
         NSApp.activate(ignoringOtherApps: true)
         panel.dataSource = self

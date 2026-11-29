@@ -31,7 +31,13 @@ struct LayoutSettings: View {
     private var orderedTabs: [NotchTab] {
         let stored = tabOrder.split(separator: ",").compactMap { NotchTab(rawValue: String($0)) }.filter { $0 != .home }
         var order = stored
-        for tab in NotchTab.allCases where tab != .home && !order.contains(tab) { order.append(tab) }
+        for tab in NotchTab.allCases where tab != .home && !order.contains(tab) {
+            if tab == .screenshots, let shelf = order.firstIndex(of: .shelf) {
+                order.insert(tab, at: shelf + 1)
+            } else {
+                order.append(tab)
+            }
+        }
         return order
     }
 
@@ -157,9 +163,14 @@ struct DisplaySettings: View {
                 Caption("Handy for presentations, games and screen sharing.")
             }
 
-            Section("Music") {
+            Section {
                 Toggle("Show Apple Music", isOn: listMember($ignoredPlayers, "music", present: false))
                 Toggle("Show Spotify", isOn: listMember($ignoredPlayers, "spotify", present: false))
+                Toggle("Show other apps, like YouTube in your browser", isOn: listMember($ignoredPlayers, "other", present: false))
+            } header: {
+                Text("Music")
+            } footer: {
+                Caption("Other apps are read from macOS's own Now Playing info, the same as Control Center, on this Mac only.")
             }
         }
         .formStyle(.grouped)
