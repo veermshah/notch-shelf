@@ -55,8 +55,8 @@ const features: Feature[] = [
     badges: ["Free"],
     title: "A shelf for your files.",
     sub: "Drop it on the notch. Pick it up anywhere.",
-    body: "Drag any file to the top of your screen and the notch opens to hold it. Later, drag it out into another app or folder, or send the whole shelf with AirDrop in one go. The shelf points to your file instead of copying it, so nothing is duplicated.",
-    points: ["Drag in, drag out, anywhere", "AirDrop everything at once", "Let files clear after a day or a week, or keep them"],
+    body: "Drag any file to the top of your screen and the notch opens to hold it. Later, drag one file out, or grab the whole stack and drop every file at once, like Dropover. Took something off by mistake? It's under Recently Removed. The shelf points to your file instead of copying it, so nothing is duplicated.",
+    points: ["Drag every file out at once", "AirDrop, zip or copy paths for the whole shelf", "Recently Removed, with Restore"],
     visual: <ShelfVisual />,
     accent: ["#5b7cff", "#b14dff"],
   },
@@ -110,9 +110,10 @@ const features: Feature[] = [
     badges: ["Free", BYOK],
     title: "Ask Claude about your screen.",
     sub: "Hold a shortcut, say what you need, see where to click.",
-    body: 'Hold Control and Option and ask out loud, like "where do I turn on dark mode?" Buddy answers in the notch, reads the answer aloud, and a cursor flies to the button you need.',
+    body: 'Hold Control and Option and ask out loud, like "where do I turn on dark mode?" Buddy answers in the notch for the app and version you're using, reads the answer aloud, and a cursor flies to the button you need. For longer tasks it walks you through each click.',
     points: [
       "Off until you turn it on",
+      "Walks you through steps, one click at a time",
       "Uses your own Anthropic API key, stored in your Keychain",
       "Your voice is transcribed on your Mac",
     ],
@@ -169,8 +170,8 @@ const features: Feature[] = [
     badges: ["Free"],
     title: "The small stuff, handled.",
     sub: "Notes, clipboard history and a mirror.",
-    body: "Jot a quick note without opening an app. Find something you copied an hour ago with clipboard history, which skips passwords and stays off until you turn it on. Check your hair before a call with the camera mirror.",
-    points: ["Quick notes", "Clipboard history that skips passwords, off by default", "Camera mirror"],
+    body: "Jot a quick note without opening an app. Find something you copied an hour ago with clipboard history: search, pins, images and a shortcut you choose. It skips passwords and stays off until you turn it on. Check your hair before a call with the camera mirror.",
+    points: ["Quick notes", "Clipboard history with search and pins, off by default", "Camera mirror"],
     visual: <ExtrasVisual />,
     accent: ["#ff5c8a", "#3fb6ff"],
   },
@@ -219,7 +220,7 @@ const faqs = [
   },
   {
     q: "What leaves my Mac?",
-    a: "Only two things, and only when the feature is on. Weather sends a forecast request with your location rounded to about 1 km to Open-Meteo. Buddy, if you turn it on, sends your question and a screenshot to Anthropic using your own API key when you ask. There are no accounts, analytics or tracking.",
+    a: "Only two things, and only when the feature is on. Weather sends a forecast request with your location rounded to about 1 km to Open-Meteo. Buddy, if you turn it on, sends your question, a screenshot and which app you're using to Anthropic with your own API key when you ask. There are no accounts, analytics or tracking.",
   },
   {
     q: "What if my Mac doesn't have a notch?",
@@ -476,7 +477,7 @@ export default function Home() {
                   <span className="pv-to">to Anthropic</span>
                 </div>
                 <p>
-                  Only if you turn it on, and only when you ask: your question and a screenshot, sent with your own API key.
+                  Only if you turn it on, and only when you ask: your question, a screenshot and which app you're using, sent with your own API key.
                   Your voice is transcribed on your Mac.
                 </p>
               </article>

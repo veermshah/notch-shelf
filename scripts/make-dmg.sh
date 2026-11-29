@@ -6,7 +6,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="Brimstash"
-VERSION="${VERSION:-0.6.0}"
+VERSION="${VERSION:-0.7.0}"
 APP="$ROOT/build/$APP_NAME.app"
 DMG="$ROOT/build/Brimstash-$VERSION.dmg"
 
