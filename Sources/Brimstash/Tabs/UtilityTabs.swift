@@ -11,41 +11,38 @@ struct NotesTab: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                CardTitle(text: "Notes", symbol: "note.text")
-                Spacer()
-                Text("\(notes.text.count) characters")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Theme.tertiary)
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(notes.text, forType: .string)
-                } label: {
-                    Image(systemName: "doc.on.doc")
+        NotchCard(padding: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    CardTitle(text: "Notes", symbol: "square.and.pencil")
+                    Spacer()
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(notes.text, forType: .string)
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color(white: 0.55))
+                    }
+                    .buttonStyle(CircleIconButtonStyle(size: 22))
+                    .help("Copy all")
                 }
-                .buttonStyle(CircleIconButtonStyle(size: 22))
-                .help("Copy all")
-            }
-            ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
-                    .fill(Theme.cardFill)
-                if notes.text.isEmpty && !focused {
-                    Text("Jot something down. It stays on your Mac.")
+                .frame(height: 20)
+                ZStack(alignment: .topLeading) {
+                    if notes.text.isEmpty && !focused {
+                        Text("Jot something down. It stays on your Mac.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.tertiary)
+                            .padding(.leading, 5)
+                            .allowsHitTesting(false)
+                    }
+                    TextEditor(text: $notes.text)
                         .font(.system(size: 13))
-                        .foregroundStyle(Theme.tertiary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 11)
-                        .allowsHitTesting(false)
+                        .lineSpacing(3)
+                        .scrollContentBackground(.hidden)
+                        .scrollIndicators(.never)
+                        .focused($focused)
                 }
-                TextEditor(text: $notes.text)
-                    .font(.system(size: 13))
-                    .lineSpacing(3)
-                    .scrollContentBackground(.hidden)
-                    .scrollIndicators(.never)
-                    .focused($focused)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 7)
             }
         }
         .onChange(of: focused) { value in model.isTyping = value }
@@ -64,9 +61,13 @@ struct ClipboardTab: View {
     @FocusState private var searching: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        NotchCard(padding: 12) { content }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                CardTitle(text: "Clipboard", symbol: "doc.on.clipboard.fill")
+                CardTitle(text: "Clipboard", symbol: "doc.on.clipboard")
                 if enabled && !clipboard.entries.isEmpty {
                     HStack(spacing: 5) {
                         Image(systemName: "magnifyingglass")
@@ -96,15 +97,16 @@ struct ClipboardTab: View {
                 HintText(text: "Copy some text and it shows up here.")
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
-                    LazyVStack(alignment: .leading, spacing: 4) {
+                    LazyVStack(alignment: .leading, spacing: 5) {
                         ForEach(filtered) { entry in
                             Button {
                                 clipboard.copy(entry)
                                 copiedID = entry.id
                             } label: {
                                 HStack(spacing: 8) {
+                                    ClipKindBadge(text: entry.text)
                                     Text(entry.preview)
-                                        .font(.system(size: 12.5))
+                                        .font(ClipKind(entry.text) == .code ? .system(size: 12, design: .monospaced) : .system(size: 12.5))
                                         .lineLimit(1)
                                         .truncationMode(.tail)
                                     Spacer(minLength: 8)
@@ -113,8 +115,8 @@ struct ClipboardTab: View {
                                         .foregroundStyle(copiedID == entry.id ? ActivityTint.green.color() : Theme.tertiary)
                                         .lineLimit(1)
                                 }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 6)
                                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.06)))
                                 .contentShape(Rectangle())
                             }
@@ -156,8 +158,9 @@ struct TimerTab: View {
         HStack(alignment: .top, spacing: 10) {
             NotchCard {
                 HStack(alignment: .top, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 12) {
                         CardTitle(text: "Timer", symbol: "timer")
+                            .frame(height: 14)
                         ZStack {
                             Circle().stroke(Color.white.opacity(0.14), lineWidth: 6)
                             Circle()
@@ -183,11 +186,11 @@ struct TimerTab: View {
                             Spacer(minLength: 0)
                             HStack(spacing: 6) {
                                 Button(timer.isPaused ? "Resume" : "Pause") { timer.togglePause() }
-                                    .buttonStyle(PillButtonStyle(prominent: true, tint: ActivityTint.orange.color(), width: 72))
+                                    .buttonStyle(PillButtonStyle(prominent: true, tint: ActivityTint.orange.color(), width: 84))
                                 Button("+1 min") { timer.addMinute() }
-                                    .buttonStyle(PillButtonStyle(width: 72))
+                                    .buttonStyle(PillButtonStyle(width: 84))
                                 Button("Cancel") { timer.cancel() }
-                                    .buttonStyle(PillButtonStyle(width: 72))
+                                    .buttonStyle(PillButtonStyle(width: 84))
                             }
                         } else {
                             LazyVGrid(columns: Array(repeating: GridItem(.fixed(58), spacing: 6), count: 4), spacing: 6) {
@@ -202,8 +205,8 @@ struct TimerTab: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .padding(.top, 20)
-                    .frame(maxHeight: .infinity, alignment: .topLeading)
+                    .padding(.top, 26)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
             .frame(width: 410)
@@ -211,7 +214,8 @@ struct TimerTab: View {
             NotchCard {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack {
-                        CardTitle(text: "Eye Breaks", symbol: "eye.fill")
+                        CardTitle(text: "Eye Breaks", symbol: "eye")
+                            .frame(height: 14)
                         Spacer()
                         Toggle("", isOn: $eyeBreaks)
                             .toggleStyle(NotchSwitchStyle())
@@ -358,5 +362,53 @@ final class CameraPreviewView: NSView {
         sessionQueue.async {
             if session.isRunning { session.stopRunning() }
         }
+    }
+}
+
+/// What a copied snippet looks like, for the small badge in front of it.
+enum ClipKind: Equatable {
+    case link, color, code, text
+
+    init(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") {
+            self = .link
+        } else if trimmed.range(of: "^#[0-9A-Fa-f]{6}$", options: .regularExpression) != nil {
+            self = .color
+        } else if trimmed.range(of: "[{}();=]|^(git|npm|cd|ls|swift|brew) ", options: .regularExpression) != nil {
+            self = .code
+        } else {
+            self = .text
+        }
+    }
+}
+
+struct ClipKindBadge: View {
+    let text: String
+
+    var body: some View {
+        Group {
+            switch ClipKind(text) {
+            case .color:
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(Self.color(from: text))
+                    .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color.white.opacity(0.2), lineWidth: 0.5))
+            case .link:
+                Image(systemName: "link")
+            case .code:
+                Image(systemName: "chevron.left.forwardslash.chevron.right")
+            case .text:
+                Image(systemName: "text.alignleft")
+            }
+        }
+        .font(.system(size: 9.5, weight: .semibold))
+        .foregroundStyle(Color(white: 0.55))
+        .frame(width: 16, height: 16)
+    }
+
+    private static func color(from hex: String) -> Color {
+        let digits = hex.trimmingCharacters(in: .whitespacesAndNewlines).dropFirst()
+        let value = UInt32(digits, radix: 16) ?? 0
+        return Color(red: Double((value >> 16) & 0xFF) / 255, green: Double((value >> 8) & 0xFF) / 255, blue: Double(value & 0xFF) / 255)
     }
 }

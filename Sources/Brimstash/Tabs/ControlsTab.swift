@@ -30,10 +30,10 @@ private struct CaffeinateTile: View {
                 withAnimation(Theme.spring) { caffeinate.toggle() }
             } label: {
                 Image(systemName: "cup.and.saucer.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(caffeinate.isActive ? Color.black : Color.white)
-                    .frame(width: 36, height: 36)
-                    .background(Circle().fill(caffeinate.isActive ? tint : Color.white.opacity(0.12)))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(caffeinate.isActive ? tint : Color(white: 0.6))
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(caffeinate.isActive ? tint.opacity(0.18) : Color.white.opacity(0.1)))
             }
             .buttonStyle(.plain)
             VStack(alignment: .leading, spacing: 1) {
@@ -65,6 +65,7 @@ private struct CaffeinateTile: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.cardFill))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.cardStroke, lineWidth: 1))
     }
 
     private var statusText: String {
@@ -79,11 +80,16 @@ private struct SoundTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(spacing: 4) {
                 CardTitle(text: "Sound", symbol: "speaker.wave.2.fill")
                 Spacer()
+                Text(audio.outputs.first(where: { $0.id == audio.defaultOutput })?.name ?? "No output")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Theme.secondary)
+                    .lineLimit(1)
                 OutputMenu(audio: audio)
             }
+            .frame(height: 22)
             HStack(spacing: 8) {
                 Button {
                     audio.setMuted(!audio.isMuted)
@@ -92,21 +98,16 @@ private struct SoundTile: View {
                         .font(.system(size: 11, weight: .semibold))
                 }
                 .buttonStyle(CircleIconButtonStyle(size: 22))
-                Slider(
-                    value: Binding(get: { audio.isMuted ? 0 : audio.volume }, set: { audio.setVolume($0) }),
-                    in: 0...1
-                )
-                .controlSize(.small)
-                .tint(.white)
+                VolumeSlider(value: audio.isMuted ? 0 : audio.volume) { audio.setVolume($0) }
+                Image(systemName: "speaker.wave.3.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color(white: 0.55))
             }
-            Text(audio.outputs.first(where: { $0.id == audio.defaultOutput })?.name ?? "No output")
-                .font(.system(size: 10.5))
-                .foregroundStyle(Theme.tertiary)
-                .lineLimit(1)
         }
         .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.cardFill))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.cardStroke, lineWidth: 1))
     }
 }
 
@@ -146,9 +147,10 @@ private struct BluetoothCard: View {
                                         if bluetooth.busyID == device.id {
                                             ProgressView().controlSize(.mini)
                                         } else if device.isConnected {
-                                            Text("Connected")
-                                                .font(.system(size: 10.5))
-                                                .foregroundStyle(Theme.tertiary)
+                                            Circle()
+                                                .fill(ActivityTint.green.color())
+                                                .frame(width: 6, height: 6)
+                                                .help("Connected")
                                         } else {
                                             Text("Connect")
                                                 .font(.system(size: 10.5, weight: .medium))
@@ -201,12 +203,12 @@ private struct ShortcutsCard: View {
                                 ShortcutRow(name: name, isRunning: shortcuts.running == name) { shortcuts.run(name) }
                             }
                         }
-                        .padding(.bottom, 14)
+                        .padding(.bottom, 16)
                     }
                     .mask(
                         VStack(spacing: 0) {
                             Color.black
-                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 14)
+                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 18)
                         }
                     )
                 }
@@ -225,11 +227,12 @@ private struct ShortcutRow: View {
     var body: some View {
         Button(action: run) {
             HStack(spacing: 8) {
-                Image(systemName: "square.stack.3d.up.fill")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.5))
+                let style = Self.style(for: name)
+                Image(systemName: style.symbol)
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Color.white)
                     .frame(width: 18, height: 18)
-                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white.opacity(0.1)))
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(style.color))
                 Text(name)
                     .font(.system(size: 12))
                     .lineLimit(1)
@@ -239,8 +242,8 @@ private struct ShortcutRow: View {
                     ProgressView().controlSize(.mini)
                 } else {
                     Image(systemName: "play.fill")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(Color.white.opacity(isHovering ? 0.9 : 0.3))
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Color.white.opacity(isHovering ? 0.9 : 0.5))
                 }
             }
             .padding(.horizontal, 6)
@@ -250,5 +253,61 @@ private struct ShortcutRow: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovering = $0 }
+    }
+
+    /// The Shortcuts command line doesn't give a shortcut's own icon, so each name gets a steady color and a glyph
+    /// guessed from its words.
+    private static func style(for name: String) -> (symbol: String, color: Color) {
+        let lower = name.lowercased()
+        let symbol: String
+        if lower.contains("focus") { symbol = "moon.fill" }
+        else if lower.contains("water") || lower.contains("drink") { symbol = "drop.fill" }
+        else if lower.contains("screenshot") || lower.contains("photo") || lower.contains("image") { symbol = "photo.fill" }
+        else if lower.contains("meeting") || lower.contains("note") { symbol = "note.text" }
+        else if lower.contains("light") || lower.contains("home") { symbol = "lightbulb.fill" }
+        else if lower.contains("music") || lower.contains("play") { symbol = "music.note" }
+        else { symbol = "square.stack.3d.up.fill" }
+        let palette: [Color] = [
+            Color(red: 0.36, green: 0.42, blue: 0.95), Color(red: 0.20, green: 0.68, blue: 0.95),
+            Color(red: 0.95, green: 0.45, blue: 0.35), Color(red: 0.62, green: 0.40, blue: 0.92),
+            Color(red: 0.95, green: 0.70, blue: 0.20), Color(red: 0.25, green: 0.75, blue: 0.55),
+        ]
+        let hash = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
+        return (symbol, palette[hash % palette.count])
+    }
+}
+
+/// A volume slider drawn by Brimstash, so the knob stays white when the panel isn't the key window.
+private struct VolumeSlider: View {
+    let value: Double
+    var onChange: (Double) -> Void
+    @State private var dragValue: Double?
+
+    var body: some View {
+        GeometryReader { proxy in
+            let shown = min(max(dragValue ?? value, 0), 1)
+            let knob: CGFloat = 14
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.16)).frame(height: 4)
+                Capsule().fill(Color.white.opacity(0.9)).frame(width: max(4, (proxy.size.width - knob) * shown + knob / 2), height: 4)
+                Circle()
+                    .fill(Color.white)
+                    .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
+                    .frame(width: knob, height: knob)
+                    .offset(x: (proxy.size.width - knob) * shown)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        let next = min(max((drag.location.x - knob / 2) / max(proxy.size.width - knob, 1), 0), 1)
+                        dragValue = next
+                        onChange(next)
+                    }
+                    .onEnded { _ in dragValue = nil }
+            )
+        }
+        .frame(height: 18)
     }
 }

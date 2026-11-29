@@ -54,8 +54,8 @@ struct MusicTab: View {
                                     Spacer()
                                     Text("-" + TimeText.clock(max(duration - elapsed, 0)))
                                 }
-                                .font(.system(size: 10.5, weight: .medium, design: .rounded).monospacedDigit())
-                                .foregroundStyle(Theme.tertiary)
+                                .font(.system(size: 11, weight: .medium, design: .rounded).monospacedDigit())
+                                .foregroundStyle(Color(white: 0.58))
                             }
                         }
                         .padding(.top, 16)
@@ -74,9 +74,9 @@ struct MusicTab: View {
                                 } label: {
                                     Image(systemName: "quote.bubble.fill")
                                         .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(showLyrics ? tint : Color.white.opacity(0.75))
+                                        .foregroundStyle(showLyrics ? tint : Color(white: 0.6))
                                         .frame(width: 26, height: 26)
-                                        .background(Circle().fill(Color.white.opacity(showLyrics ? 0.16 : 0.1)))
+                                        .background(Circle().fill(Color.white.opacity(showLyrics ? 0.16 : 0)))
                                 }
                                 .buttonStyle(.plain)
                                 .help("Lyrics")
@@ -137,9 +137,8 @@ struct OutputMenu: View {
         } label: {
             Image(systemName: currentSymbol)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color.white.opacity(0.75))
+                .foregroundStyle(Color(white: 0.6))
                 .frame(width: 26, height: 26)
-                .background(Circle().fill(Color.white.opacity(0.1)))
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -176,24 +175,34 @@ struct CalendarTab: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
             HStack(alignment: .top, spacing: 12) {
-                MonthGrid(calendar: calendar)
-                    .frame(width: 300)
-                NotchCard(padding: 12) {
+                NotchCard(padding: 10) {
+                    MonthGrid(calendar: calendar)
+                }
+                .frame(width: 300)
+                NotchCard(padding: 10) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(dayTitle)
                             .font(.system(size: 13, weight: .semibold))
+                            .frame(height: 18)
                         if calendar.dayEvents.isEmpty {
                             Text("No events")
                                 .font(.system(size: 12))
                                 .foregroundStyle(Theme.secondary)
                         } else {
                             ScrollView(.vertical, showsIndicators: false) {
-                                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .leading), GridItem(.flexible(), alignment: .leading)], alignment: .leading, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 8) {
                                     ForEach(calendar.dayEvents) { event in
                                         EventRow(event: event)
                                     }
                                 }
+                                .padding(.bottom, 12)
                             }
+                            .mask(
+                                VStack(spacing: 0) {
+                                    Color.black
+                                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 16)
+                                }
+                            )
                         }
                     }
                 }
@@ -226,7 +235,7 @@ private struct MonthGrid: View {
         let month = calendar.shownMonth
         let weeks = Self.weeks(for: month, calendar: cal)
         let symbols = Self.weekdaySymbols(calendar: cal)
-        let rowHeight: CGFloat = weeks.count > 5 ? 19 : 22
+        let rowHeight: CGFloat = weeks.count > 5 ? 17 : 20
 
         VStack(spacing: 0) {
             HStack {
@@ -239,7 +248,7 @@ private struct MonthGrid: View {
                     .buttonStyle(CircleIconButtonStyle(size: 20))
             }
             .font(.system(size: 10, weight: .bold))
-            .frame(height: 20)
+            .frame(height: 18)
 
             HStack(spacing: 0) {
                 ForEach(Array(symbols.enumerated()), id: \.offset) { _, symbol in
@@ -249,8 +258,8 @@ private struct MonthGrid: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            .padding(.top, 6)
-            .padding(.bottom, 4)
+            .padding(.top, 4)
+            .padding(.bottom, 2)
 
             ForEach(weeks.indices, id: \.self) { row in
                 HStack(spacing: 0) {
@@ -269,7 +278,7 @@ private struct MonthGrid: View {
         let isToday = cal.isDateInToday(cell.date)
         let isSelected = cal.isDate(cell.date, inSameDayAs: calendar.selectedDay)
         let busy = cell.inMonth && calendar.busyDays.contains(cell.day)
-        let circle = size - 5
+        let circle = size - 1
         return Button {
             withAnimation(Theme.spring) { calendar.select(day: cell.date) }
         } label: {
@@ -282,9 +291,9 @@ private struct MonthGrid: View {
                 )
                 .overlay(alignment: .bottom) {
                     Circle()
-                        .fill(isToday ? Color.white : Color.white.opacity(0.55))
-                        .frame(width: 3, height: 3)
-                        .offset(y: 4)
+                        .fill(isToday ? Color.white : Color.white.opacity(0.6))
+                        .frame(width: 4, height: 4)
+                        .offset(y: isToday ? -2 : 3)
                         .opacity(busy ? 1 : 0)
                 }
                 .frame(height: size)

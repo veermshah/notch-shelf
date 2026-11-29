@@ -34,9 +34,9 @@ struct MiniPlayerCard: View {
         let tint = ActivityTint.accent.color(accent: nowPlaying.accent)
         NotchCard {
             if showMusic, let track = nowPlaying.track {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 12) {
-                        ArtworkView(image: nowPlaying.artwork, fallbackIcon: track.player.icon, size: 72, radius: 14, glow: tint)
+                        ArtworkView(image: nowPlaying.artwork, fallbackIcon: track.player.icon, size: 60, radius: 13, glow: tint)
                             .onTapGesture { showTab(.music) }
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 8) {
@@ -46,29 +46,37 @@ struct MiniPlayerCard: View {
                                 if track.isPlaying {
                                     EqualizerBars(color: tint, barCount: 4, maxHeight: 10)
                                 }
+                                Spacer(minLength: 4)
+                                Image(nsImage: track.player.icon)
+                                    .resizable()
+                                    .frame(width: 16, height: 16)
+                                    .help("Playing in \(track.player.rawValue)")
                             }
-                            HStack(spacing: 5) {
-                                if nowPlaying.artwork != nil {
-                                    Image(nsImage: track.player.icon)
-                                        .resizable()
-                                        .frame(width: 13, height: 13)
-                                }
-                                Text(track.artist)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(Theme.secondary)
-                                    .lineLimit(1)
-                            }
+                            Text(track.artist)
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.secondary)
+                                .lineLimit(1)
                         }
-                        .frame(height: 72)
+                        .frame(height: 60)
                     }
                     if let duration = track.duration, duration > 0 {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
-                            Scrubber(elapsed: track.elapsed(at: context.date), duration: duration, tint: tint) { seconds in
-                                nowPlaying.seek(to: seconds)
+                            let elapsed = track.elapsed(at: context.date)
+                            VStack(spacing: 2) {
+                                Scrubber(elapsed: elapsed, duration: duration, tint: tint) { seconds in
+                                    nowPlaying.seek(to: seconds)
+                                }
+                                HStack {
+                                    Text(TimeText.clock(elapsed))
+                                    Spacer()
+                                    Text("-" + TimeText.clock(max(duration - elapsed, 0)))
+                                }
+                                .font(.system(size: 10, weight: .medium, design: .rounded).monospacedDigit())
+                                .foregroundStyle(Color(white: 0.55))
                             }
                         }
                     }
-                    MediaControls(nowPlaying: nowPlaying, isPlaying: track.isPlaying, size: 16)
+                    MediaControls(nowPlaying: nowPlaying, isPlaying: track.isPlaying, size: 14)
                         .frame(maxWidth: .infinity)
                 }
             } else {
@@ -147,13 +155,14 @@ struct WeatherCard: View {
                             .font(.system(size: 40, weight: .semibold, design: .rounded))
                             .contentTransition(.numericText())
                         Image(systemName: WeatherCode.symbol(now.code, isDay: now.isDay))
-                            .symbolRenderingMode(.multicolor)
+                            .symbolRenderingMode(.hierarchical)
                             .font(.system(size: 22))
+                            .foregroundStyle(Color.white.opacity(0.9))
                     }
-                    Spacer(minLength: 0)
                     Text(WeatherCode.description(now.code))
                         .font(.system(size: 12, weight: .medium))
                         .lineLimit(1)
+                    Spacer(minLength: 0)
                     HStack(spacing: 8) {
                         if let high = now.high { Label("\(Int(high.rounded()))°", systemImage: "arrow.up") }
                         if let low = now.low { Label("\(Int(low.rounded()))°", systemImage: "arrow.down") }
@@ -232,15 +241,23 @@ struct TodayCard: View {
 struct BatteryCard: View {
     @ObservedObject var battery: BatteryMonitor
 
+    private var healthLine: String {
+        var parts: [String] = []
+        if let health = battery.state.healthPercent { parts.append("Health \(health)%") }
+        if let cycles = battery.state.cycleCount { parts.append("\(cycles) cycles") }
+        return parts.isEmpty ? "Battery" : parts.joined(separator: " · ")
+    }
+
     var body: some View {
         NotchCard(padding: 10) {
             if battery.state.hasBattery {
                 HStack(spacing: 10) {
-                    BatteryRing(state: battery.state, size: 32)
+                    BatteryRing(state: battery.state, size: 34, showsPercent: true)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("\(battery.state.percent)%")
-                            .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
                         Text(battery.state.summary)
+                            .font(.system(size: 13, weight: .semibold))
+                            .lineLimit(1)
+                        Text(healthLine)
                             .font(.system(size: 11))
                             .foregroundStyle(Theme.secondary)
                             .lineLimit(1)
@@ -261,6 +278,7 @@ struct BatteryCard: View {
 struct BatteryRing: View {
     let state: BatteryMonitor.State
     var size: CGFloat = 38
+    var showsPercent = false
 
     var body: some View {
         ZStack {
@@ -269,7 +287,10 @@ struct BatteryRing: View {
                 .trim(from: 0, to: CGFloat(state.percent) / 100)
                 .stroke(color, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            if state.isCharging || state.isPluggedIn {
+            if showsPercent {
+                Text("\(state.percent)")
+                    .font(.system(size: size * 0.32, weight: .bold, design: .rounded).monospacedDigit())
+            } else if state.isCharging || state.isPluggedIn {
                 Image(systemName: "bolt.fill")
                     .font(.system(size: size * 0.32, weight: .bold))
                     .foregroundStyle(color)
@@ -321,9 +342,13 @@ struct ShelfTab: View {
     var isDropTargeted: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        NotchCard(padding: 12) { content }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
-                CardTitle(text: shelf.items.isEmpty ? "File Shelf" : "File Shelf · \(shelf.items.count)", symbol: "tray.full.fill")
+                CardTitle(text: shelf.items.isEmpty ? "File Shelf" : "File Shelf · \(shelf.items.count)", symbol: "tray.full")
                 Spacer()
                 if !shelf.items.isEmpty {
                     Button { shelf.airDropAll() } label: {
@@ -337,11 +362,11 @@ struct ShelfTab: View {
             }
 
             ZStack {
-                RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
-                    .fill(Color.white.opacity(isDropTargeted ? 0.1 : 0.05))
-                RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.white.opacity(isDropTargeted ? 0.08 : 0))
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(
-                        Color.white.opacity(isDropTargeted ? 0.55 : (shelf.items.isEmpty ? 0.18 : 0.06)),
+                        Color.white.opacity(isDropTargeted ? 0.55 : (shelf.items.isEmpty ? 0.18 : 0)),
                         style: StrokeStyle(lineWidth: 1.5, dash: shelf.items.isEmpty || isDropTargeted ? [6, 5] : [])
                     )
 
@@ -393,13 +418,9 @@ struct ShelfItemView: View {
             Text(item.name)
                 .font(.system(size: 11))
                 .foregroundStyle(Color.white.opacity(0.88))
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
+                .lineLimit(1)
                 .truncationMode(.middle)
-                .frame(width: 88, height: 28, alignment: .top)
-            Text(item.url.pathExtension.uppercased())
-                .font(.system(size: 9.5, weight: .medium))
-                .foregroundStyle(Theme.tertiary)
+                .frame(width: 92)
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 6)
@@ -456,7 +477,7 @@ private struct DropMoreTile: View {
                 .font(.system(size: 10.5))
         }
         .foregroundStyle(Color.white.opacity(0.35))
-        .frame(width: 88, height: 104)
+        .frame(width: 92, height: 92)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.14), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))

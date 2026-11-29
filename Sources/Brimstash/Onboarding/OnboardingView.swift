@@ -80,7 +80,7 @@ struct OnboardingView: View {
                     .buttonStyle(OnboardingButtonStyle(prominent: true))
                     .keyboardShortcut(.defaultAction)
             } else {
-                Button(step == .welcome ? "Get Started" : "Continue") { go(1) }
+                Button("Continue") { go(1) }
                     .buttonStyle(OnboardingButtonStyle(prominent: true))
                     .keyboardShortcut(.defaultAction)
             }
@@ -405,7 +405,7 @@ private struct NotchDemo: View {
 
             NotchShape(topRadius: open ? 9 : 4, bottomRadius: open ? 20 : 7)
                 .fill(Color.black)
-                .frame(width: open ? 360 : 96, height: open ? 120 : 14)
+                .frame(width: open ? 380 : 96, height: open ? 96 : 14)
                 .shadow(color: .black.opacity(open ? 0.45 : 0), radius: 10, y: 6)
                 .overlay(alignment: .bottom) {
                     if open {
@@ -451,7 +451,7 @@ private struct NotchDemo: View {
 
     private func miniCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         content()
-            .frame(maxWidth: .infinity, minHeight: 58, maxHeight: 58)
+            .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 56)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.08)))
     }
 }

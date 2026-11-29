@@ -25,7 +25,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .music: return "music.note"
         case .shelf: return "tray.full"
         case .calendar: return "calendar"
-        case .notes: return "note.text"
+        case .notes: return "square.and.pencil"
         case .clipboard: return "doc.on.clipboard"
         case .timer: return "timer"
         case .controls: return "slider.horizontal.3"
@@ -113,7 +113,7 @@ final class NotchViewModel: ObservableObject {
         }
         let bannerHeight: CGFloat = activity.detail != nil ? 30 : 0
         if hasNotch {
-            let side: CGFloat = (activity.wide || activity.detail != nil) ? 96 : 54
+            let side: CGFloat = (activity.wide || activity.detail != nil) ? 92 : 58
             return CGSize(width: notchSize.width + side * 2 + ears, height: notchSize.height + bannerHeight)
         }
         let width: CGFloat = activity.detail != nil ? 320 : (activity.wide ? 240 : 150)
@@ -265,7 +265,7 @@ final class NotchWindowController: NSObject {
             ), for: 3)
         }
         services.calendar.onEventStart = { [weak self] event in
-            self?.showPeek(NotchActivity(symbol: "calendar", text: "Starting", tint: .red, wide: true, detail: event.title), for: 6)
+            self?.showPeek(NotchActivity(symbol: "calendar", text: "Now", tint: .red, wide: true, detail: event.title), for: 6)
         }
         services.eyeBreak.onBreakStart = { [weak self] in
             if Prefs.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now) }

@@ -30,31 +30,7 @@ struct BuddyTab: View {
     }
 
     private var chat: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                CardTitle(text: "Buddy", symbol: "sparkles")
-                Spacer()
-                Button {
-                    includeScreen.toggle()
-                } label: {
-                    Label(includeScreen ? "Sees screen" : "Screen off", systemImage: includeScreen ? "eye.fill" : "eye.slash")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(includeScreen ? 0.75 : 0.45))
-                }
-                .buttonStyle(.plain)
-                .help(includeScreen ? "Claude will see your screen" : "Screen is not shared")
-                Button {
-                    buddy.newChat()
-                } label: {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.75))
-                }
-                .buttonStyle(.plain)
-                .help("New chat")
-            }
-            .frame(height: 18)
-
+        VStack(alignment: .leading, spacing: 8) {
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -67,7 +43,16 @@ struct BuddyTab: View {
                         StatusLine(buddy: buddy)
                         Color.clear.frame(height: 1).id("bottom")
                     }
+                    .padding(.top, 14)
                 }
+                .pinnedToBottom()
+                .mask(
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14)
+                        Color.black
+                    }
+                )
+                .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
                 .onChange(of: buddy.turns) { _ in
                     proxy.scrollTo("bottom", anchor: .bottom)
                 }
@@ -94,16 +79,38 @@ struct BuddyTab: View {
                     .focused($fieldFocused)
                     .onSubmit(send)
 
+                Button {
+                    includeScreen.toggle()
+                } label: {
+                    Image(systemName: includeScreen ? "eye.fill" : "eye.slash")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color(white: includeScreen ? 0.75 : 0.45))
+                        .frame(width: 22, height: 22)
+                }
+                .buttonStyle(.plain)
+                .help(includeScreen ? "Claude will see your screen" : "Screen is not shared")
+
+                Button {
+                    buddy.newChat()
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color(white: 0.6))
+                        .frame(width: 22, height: 22)
+                }
+                .buttonStyle(.plain)
+                .help("New chat")
+
                 let hasText = !draft.trimmingCharacters(in: .whitespaces).isEmpty
                 Button(action: send) {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(hasText ? Color.black : Color.white.opacity(0.4))
+                        .foregroundStyle(hasText ? Color.black : Color(white: 0.4))
                         .frame(width: 22, height: 22)
-                        .background(Circle().fill(hasText ? Color.white : Color.white.opacity(0.1)))
+                        .background(Circle().fill(hasText ? Color.white : Color(white: 0.16)))
                 }
                 .buttonStyle(.plain)
-                .disabled(!hasText)
+                .help("Send")
             }
             .padding(.leading, 6)
             .padding(.trailing, 4)
@@ -189,5 +196,17 @@ private struct StatusLine: View {
         }
         .font(.system(size: 11, weight: .medium))
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private extension View {
+    /// Starts the transcript at its newest message (macOS 14 and later; older versions scroll there on change).
+    @ViewBuilder
+    func pinnedToBottom() -> some View {
+        if #available(macOS 14.0, *) {
+            self.defaultScrollAnchor(.bottom)
+        } else {
+            self
+        }
     }
 }
