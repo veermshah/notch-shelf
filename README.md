@@ -1,17 +1,21 @@
 # Brimstash
 
-A personal macOS app that drops down from the MacBook notch. Hover over the notch, drag a file onto it, or press Control-Option-N and it opens into a panel with tabs:
+A macOS app that drops down from the MacBook notch. Hover over the notch, drag a file onto it, or press Control-Option-N and it springs open into a panel with ten tabs:
 
-- **Home:** weather, battery (percent and time left or time to full), and the **shelf**: drop files on the notch to hold them, drag them back out anywhere. Double-click to open; right-click for Show in Finder, Copy Path, AirDrop or Remove. An AirDrop button sends everything on the shelf.
-- **Music and calendar:** what's playing in Music or Spotify with play, pause, skip and a progress bar, plus the rest of today's events from Calendar.
-- **Clipboard history:** the last 25 things you copied, one click to copy again.
-- **Timer:** one-click 1 to 60 minute timers that count down beside the notch and chime when done.
-- **Mirror:** a quick camera preview before a call.
-- **Buddy:** ask Claude about what's on your screen, by voice or by typing (see below).
+- **Home:** what's playing (album art, a progress bar you can drag, controls), the weather, and today: the next event plus battery percent and time left.
+- **Music:** big album art with a glow in its color, scrubbing, lyrics when Apple Music has them, and a sound output picker. Music and Spotify.
+- **Shelf:** drop files on the notch to hold them, drag them back out anywhere, AirDrop them, or let them expire after a day or a week.
+- **Calendar:** a month grid you can click through, the picked day's events, and a heads-up in the notch when an event starts.
+- **Notes:** quick notes saved as plain text on your Mac.
+- **Clipboard:** the last 200 things you copied, searchable, one click to copy again (off by default, memory only, skips passwords).
+- **Timer:** one-click timers and 20-20-20 eye break reminders.
+- **Controls:** keep the Mac awake, volume and output device, Bluetooth quick connect for paired devices, and your Shortcuts.
+- **Mirror:** a quick camera check before a call.
+- **Buddy:** ask Claude about your screen by voice or typing, or circle anything with Control-Option-S (see below).
 
-While collapsed, the notch shows small live activities beside the camera: a music equalizer while something plays, the timer countdown, how many files are on the shelf, a charging flash when you plug in, low battery warnings at 20% and 10%, "Added" when a file lands on the shelf, and Buddy's listening and thinking states.
+While closed, the notch shows live activities beside the camera: album art and an equalizer tinted to match while music plays, the timer, keep-awake, shelf count, a charging flash, low battery, the new song when it changes, volume changes, Bluetooth devices connecting, events starting, eye breaks, and Buddy listening or thinking. Some drop a line below the notch like a notification.
 
-Other touches: adjustable hover delay, a haptic tap when it opens, a pin button to keep it open, shelf files that can expire after a day or a week, `open -a "Brimstash" somefile` puts a file on the shelf, and a menu bar menu with Add Files to Shelf, Ask Buddy and a 25-minute focus timer.
+Other touches: spring animations, a hover delay you can set, a haptic tap when it opens, a pin to keep it open, window snapping with Control-Option shortcuts (opt-in), battery health and cycle count, `open -a "Brimstash" somefile` puts a file on the shelf, and a menu bar menu with Add Files to Shelf, Ask Buddy, Circle to Search, Keep Mac Awake and a 25-minute focus timer.
 
 It runs as a menu bar app (tray icon at the top right, no Dock icon).
 
@@ -23,17 +27,20 @@ Inspired by [Clicky](https://github.com/farzaa/clicky) (MIT), written from scrat
 2. Hold **Control-Option-Space**, ask your question out loud, and let go. Or type in the Buddy tab.
 3. Claude answers in the notch, reads the answer aloud with the built-in macOS voice, and when it helps, a blue cursor flies to the button or menu it's talking about.
 
+**Circle to search:** with Buddy on, press Control-Option-S, drag around anything on screen and let go. Only the area you circled is captured and sent, and Buddy explains it in the notch.
+
 Model: Claude Opus 5.5 by default, with Sonnet 5.5 and Haiku 5.5 in Settings. Requests use low effort for quick answers, and server-side fallback on Opus and Sonnet so a rare safety decline is retried on another model. Each question is billed to your Anthropic API account.
 
 ## Privacy: what leaves your Mac
 
-No accounts, analytics, telemetry, crash reporting or cloud sync. There are exactly three kinds of network request:
+No accounts, analytics, telemetry, crash reporting or cloud sync. There are exactly four kinds of network request, and two are off unless you turn them on:
 
 | Request | Sent to | What it contains | When |
 | --- | --- | --- | --- |
 | Forecast | `api.open-meteo.com` | Latitude and longitude rounded to 2 decimals (about 1 km), °F or °C | At launch, every 30 minutes, after waking from sleep, and on Refresh Weather |
 | City search | `geocoding-api.open-meteo.com` | The city name you type in Settings | Only when you press Set City |
-| Buddy question | `api.anthropic.com` | Your API key (as the auth header), your question as text, a JPEG screenshot of the display under your pointer (Brimstash's own windows left out, at most 1568 px wide) if "Let Claude see the screen" is on, and the text of the last few questions and answers in the current chat | Only when Buddy is on and you ask something |
+| Buddy question | `api.anthropic.com` | Your API key (as the auth header), your question as text, a JPEG screenshot of the display under your pointer (Brimstash's own windows left out, at most 1568 px wide) if "Let Claude see the screen" is on, or only the area you circled, and the text of the last few questions and answers in the current chat | Only when Buddy is on and you ask something |
+| Spotify album art | `i.scdn.co` (Spotify's image server) | A request for the current song's cover image | Only if you turn on "Load Spotify album art", once per song |
 
 Every request uses an ephemeral session (no cookies, no cache). The servers also see your IP address, as with any web request.
 
@@ -43,12 +50,14 @@ What does not leave your Mac:
 - **Spoken answers.** Read aloud with the built-in macOS voices.
 - **Screenshots** are taken only at the moment you ask, sent once, and not saved. While it captures, the notch shows a red "Seeing screen" indicator (and macOS shows its own screen recording indicator).
 - **Clipboard history** is off by default, kept in memory only, cleared when you quit, and skips items that password managers mark as concealed.
-- **Calendar, music, camera:** read on this Mac. The camera runs only while the Mirror tab is open.
+- **Calendar, music, camera:** read on this Mac. Apple Music album art and lyrics are read from the Music app. The camera runs only while the Mirror tab is open.
+- **Notes, Bluetooth, sound, Shortcuts, battery health, window snapping:** all local. Notes are a text file in the app's data folder.
 - **Location:** if you choose "Use this Mac's location", macOS Location Services works out where you are (Apple's system service, under Apple's privacy policy). The app rounds it before sending it to Open-Meteo. Choose "Use a city" to skip Location Services.
 
 Stored on your Mac:
 
 - Shelf: `~/Library/Application Support/Brimstash/shelf.json` (file paths and bookmarks, not copies of your files).
+- Notes: `~/Library/Application Support/Brimstash/notes.txt`.
 - Settings: macOS preferences (`defaults read com.veermshah.brimstash`).
 - Claude API key: your login Keychain, item "com.veermshah.brimstash".
 
@@ -61,9 +70,11 @@ Each is asked the first time you use the feature that needs it:
 - Calendars (only after you turn the calendar on)
 - Camera (Mirror tab)
 - Microphone and Speech Recognition (Buddy voice)
-- Screen Recording (Buddy seeing your screen; macOS may need the app restarted after you allow it)
+- Screen Recording (Buddy seeing your screen and circle to search; macOS may need the app restarted after you allow it)
+- Bluetooth (only after you turn on Bluetooth quick connect)
+- Accessibility (only after you turn on window snapping, which moves other apps' windows)
 
-No Accessibility or Input Monitoring permission is needed: the shortcuts use the system hotkey API.
+No Input Monitoring permission is needed: the shortcuts use the system hotkey API. Volume changes are read through Core Audio, which needs no permission.
 
 ## Install (download)
 
@@ -80,7 +91,7 @@ In the GitHub Actions tab, run the **Release** workflow and give it a version li
 
 ## Website
 
-`site/` is a one-page Next.js site for the app, deployed on Vercel at https://brimstash.veermickey.com (project root directory `site`, deploys on every push to `main`). The name, tagline, URL and version live in `site/app/brand.ts`. The download is `site/public/Brimstash.dmg`: after a new release, replace that file with the new .dmg and bump `VERSION` in `brand.ts`.
+`site/` is a one-page Next.js site for the app (the notch pictures on it are HTML and CSS illustrations, not screenshots), deployed on Vercel at https://brimstash.veermickey.com (project root directory `site`, deploys on every push to `main`). The name, tagline, URL and version live in `site/app/brand.ts`. The download is `site/public/Brimstash.dmg`: after a new release, replace that file with the new .dmg and bump `VERSION` in `brand.ts`.
 
 ```bash
 cd site && npm install && npm run dev
@@ -107,6 +118,11 @@ To work on it in Xcode: `open Package.swift`, then Run. Running from Xcode skips
 | --- | --- |
 | Control-Option-N | Open or close the panel (stays open until you press it again) |
 | Control-Option-Space (hold) | Talk to Buddy; let go to ask |
+| Control-Option-S | Circle to search (with Buddy on) |
+| Control-Option-← / → | Snap the front window to the left or right half (snapping on) |
+| Control-Option-↑ / ↓ | Full screen, or centered |
+| Control-Option-D / F / G | Left, middle or right third |
+| Control-Option-E / T | Left or right two thirds |
 
 ## How it works
 
@@ -117,13 +133,43 @@ To work on it in Xcode: `open Package.swift`, then Run. Running from Xcode skips
 
 ## Ideas borrowed from other notch apps
 
-Feature ideas (not code) came from [boring.notch](https://github.com/TheBoredTeam/boring.notch), [Atoll](https://github.com/Ebullioscopic/Atoll) (GPL v3), [NotchDrop](https://github.com/Lakr233/NotchDrop) (MIT), [mew-notch](https://github.com/monuk7735/mew-notch) (GPL v3) and [Clicky](https://github.com/farzaa/clicky) (MIT). No source code was copied from any of them.
+Feature ideas (not code) came from [Sapphire](https://sapphire-app.tech) (AGPL v3), [boring.notch](https://github.com/TheBoredTeam/boring.notch), [Atoll](https://github.com/Ebullioscopic/Atoll) (GPL v3), [NotchDrop](https://github.com/Lakr233/NotchDrop) (MIT), [mew-notch](https://github.com/monuk7735/mew-notch) (GPL v3) and [Clicky](https://github.com/farzaa/clicky) (MIT). No source code, text or images were copied from any of them. Sapphire's AGPL license would require this app to be open source under the same license, so only its ideas are used.
 
-Left out on purpose: replacing the volume and brightness HUD (needs an event tap and Accessibility permission), lock screen widgets and system stats (more moving parts than they're worth here), album artwork for Spotify (would add a network request to Spotify's image servers), and auto-updates (would add a network request).
+How Brimstash covers Sapphire's feature list:
+
+| Sapphire feature | Brimstash |
+| --- | --- |
+| Live activities around the notch | Done |
+| File shelf with AirDrop | Done |
+| Music widget (art, scrubbing, controls) | Done for Music and Spotify; lyrics for Apple Music songs that have them. No synced lyrics, waveforms or "recommended tracks" |
+| Weather | Done |
+| Calendar grid and event alerts | Done |
+| Quick notes | Done |
+| Clipboard history | Done (200 items, memory only) |
+| Mirror camera | Done |
+| Caffeinate | Done |
+| 20-20-20 eye breaks | Done |
+| Bluetooth fast connect and connect notices | Done |
+| Shortcuts | Done |
+| Snap zones | Partly: keyboard shortcuts for halves, thirds, two thirds, full and center; no drag-to-zone overlay or custom layouts |
+| Ask about your screen (Blip Live, Gemini) | Done with Claude: Buddy, by voice or typing |
+| Circle to search | Done (sends the circled area to Claude) |
+| Volume HUD with Spotify controls | Partly: volume shows in the notch; the system's own HUD still appears, since replacing it needs an event tap |
+| Multi audio (per-app volume and EQ, multi-device) | Partly: output device switching and volume only. Per-app volume and EQ need an audio driver |
+| Battery management | Partly: health, cycle count and time left. An 80% charge limit needs a privileged helper that writes to the SMC, which is risky to ship unsigned |
+| Notch banner notifications | Partly: Brimstash's own alerts drop down from the notch. Other apps' notifications have no public API |
+| Agent that acts across your apps (Blip) | Skipped for now: Buddy answers and points but doesn't click or type for you |
+| Face ID unlock | Skipped: unlocking macOS from an app means replacing the login authorization, which would weaken security |
+| Sports and finance live activities | Skipped: needs a licensed live data feed (paid), and would add network requests |
+| Brightness boost (XDR headroom) | Skipped: needs an always-on EDR overlay that can wash out the display and drain the battery |
+| Android Nearby Share | Skipped: a large protocol to implement and maintain |
+| Lock screen widgets | Skipped: macOS has no public API for the lock screen |
+| Menu bar customization | Skipped: hiding other apps' menu bar icons needs private window server tricks |
 
 ## Known gaps
 
-- Compiles cleanly with Swift 6.1 on a GitHub macOS 15 runner, but has not been run on a real MacBook yet. Expect to tune the look, hover feel, drag and drop, and the music and Buddy flows.
+- Compiles cleanly with Swift 6.1 on a GitHub macOS 15 runner, but has not been run on a real MacBook yet. Expect to tune the look, hover feel, drag and drop, and the music, Buddy, Bluetooth, snapping and circle to search flows.
+- Album art and lyrics come from AppleScript; Apple Music only gives lyrics for songs that store them, and they aren't timed.
 - Dragging a file out of the shelf leaves it on the shelf; remove it with the x, Clear, or the expiry setting.
 - Rebuilding changes the ad hoc signature, so macOS may ask again for permissions (and the Keychain may ask once before reading the API key) after a rebuild.
 - If Control-Option-N or Control-Option-Space is already used by another app, the shortcut won't register.
