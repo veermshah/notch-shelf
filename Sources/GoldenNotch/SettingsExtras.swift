@@ -31,13 +31,7 @@ struct LayoutSettings: View {
     private var orderedTabs: [NotchTab] {
         let stored = tabOrder.split(separator: ",").compactMap { NotchTab(rawValue: String($0)) }.filter { $0 != .home }
         var order = stored
-        for tab in NotchTab.allCases where tab != .home && !order.contains(tab) {
-            if tab == .screenshots, let shelf = order.firstIndex(of: .shelf) {
-                order.insert(tab, at: shelf + 1)
-            } else {
-                order.append(tab)
-            }
-        }
+        order = Prefs.completeTabOrder(order)
         return order
     }
 
@@ -421,6 +415,7 @@ struct ClipboardSection: View {
     @AppStorage(Prefs.Extra.clipboardLimit) private var limit = 200
     @AppStorage(Prefs.Extra.clipboardHotKey) private var hotKey = HotKeySpec.clipboardDefault.stored
     @AppStorage(Prefs.Extra.clipboardPersist) private var persist = true
+    @AppStorage(Prefs.Extra.clipboardInNotch) private var inNotch = false
     @AppStorage(Prefs.Extra.clipboardIgnoredApps) private var ignoredStored: String = ClipboardHistory.defaultIgnoredApps.joined(separator: ",")
     @State private var recording = false
     @State private var monitor: Any?
@@ -444,6 +439,10 @@ struct ClipboardSection: View {
                 if hotKey != HotKeySpec.clipboardDefault.stored {
                     Button("Reset") { hotKey = HotKeySpec.clipboardDefault.stored }
                 }
+            }
+            Picker("The shortcut opens", selection: $inNotch) {
+                Text("A window in the middle of the screen").tag(false)
+                Text("The notch").tag(true)
             }
             Picker("Remember", selection: $limit) {
                 Text("50 items").tag(50)
@@ -594,5 +593,97 @@ struct AppGuidesSheet: View {
 
     private func reload() {
         guides = AppGuides.all()
+    }
+}
+
+/// Which calendars show in the notch, grouped by account, plus how to add Google Calendar.
+struct CalendarPicker: View {
+    @ObservedObject var calendar: CalendarService
+    @AppStorage(Prefs.Extra.hiddenCalendars) private var hidden = ""
+    @State private var expanded = false
+
+    private var accounts: [String] {
+        var seen: [String] = []
+        for item in calendar.calendars where !seen.contains(item.account) { seen.append(item.account) }
+        return seen
+    }
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            ForEach(accounts, id: \.self) { account in
+                Text(account)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 4)
+                ForEach(calendar.calendars.filter { $0.account == account }) { item in
+                    Toggle(isOn: listMember($hidden, item.id, present: false)) {
+                        HStack(spacing: 6) {
+                            Circle().fill(Color(nsColor: item.color ?? .gray)).frame(width: 8, height: 8)
+                            Text(item.title)
+                        }
+                    }
+                }
+            }
+            if calendar.calendars.isEmpty {
+                Caption("No calendars yet. Allow calendar access when macOS asks, or add an account below.")
+            }
+        } label: {
+            let shown = calendar.calendars.filter { !hidden.split(separator: ",").map(String.init).contains($0.id) }.count
+            Text("Calendars: \(shown) of \(calendar.calendars.count) shown")
+        }
+        .onAppear { calendar.refresh() }
+        .onChange(of: hidden) { _ in calendar.refresh() }
+        HStack {
+            Caption("Google Calendar: add your Google account in System Settings, Internet Accounts, and turn on Calendars. It shows up here by itself.")
+            Spacer()
+            Button("Open Internet Accounts") {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+        }
+    }
+}
+
+/// The to-do list: on this Mac, or one of your Apple Reminders lists.
+struct TodoSettings: View {
+    @ObservedObject var store = TodoStore.shared
+    @AppStorage(Prefs.Extra.todosUseReminders) private var useReminders = false
+    @AppStorage(Prefs.Extra.todosRemindersList) private var listID = ""
+    @State private var message: String?
+
+    var body: some View {
+        Section {
+            Toggle("Use Apple Reminders", isOn: Binding(
+                get: { useReminders },
+                set: { on in
+                    if on {
+                        store.enableReminders { granted in
+                            useReminders = granted
+                            message = granted ? "Your open to-dos are now in Reminders." : "GoldenNotch can't open Reminders. Allow it in System Settings, Privacy & Security, Reminders."
+                        }
+                    } else {
+                        useReminders = false
+                        store.disableReminders()
+                        message = "Your open to-dos are saved on this Mac again. Reminders keeps its copies."
+                    }
+                }
+            ))
+            if useReminders {
+                Picker("List", selection: $listID) {
+                    Text("Default list").tag("")
+                    ForEach(store.reminderLists, id: \.id) { list in
+                        Text(list.title).tag(list.id)
+                    }
+                }
+                .onAppear { store.loadReminderLists() }
+                .onChange(of: listID) { _ in store.reload() }
+            }
+            if let message { Caption(message) }
+        } header: {
+            Text("To-do list")
+        } footer: {
+            Caption("Off: your to-dos are saved on this Mac only. On: the list is a Reminders list, so it syncs to your iPhone and anywhere Reminders syncs. Turning it on moves your open to-dos into that list. Reordering works only for the list on this Mac.")
+        }
     }
 }

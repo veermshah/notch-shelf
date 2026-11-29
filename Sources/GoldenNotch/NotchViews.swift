@@ -415,6 +415,8 @@ struct ExpandedView: View {
             CalendarTab(calendar: services.calendar)
         case .notes:
             NotesTab(notes: services.notes, model: model, prompter: services.prompter)
+        case .todos:
+            TodosTab(store: TodoStore.shared, model: model)
         case .clipboard:
             ClipboardTab(clipboard: services.clipboard, model: model, paste: { entry, plain in
                 ClipboardPaster.paste(entry, plain: plain, clipboard: services.clipboard, model: model)

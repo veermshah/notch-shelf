@@ -1,7 +1,9 @@
 import AppKit
 import EventKit
 
-/// Today's remaining events from the Calendar app, read on this Mac with EventKit. Off by default.
+/// Today's remaining events from every calendar the Calendar app knows, read on this Mac with EventKit:
+/// iCloud, and Google, Exchange or others added in System Settings, Internet Accounts. Off by default.
+/// Calendars can be left out in Settings.
 final class CalendarService: ObservableObject {
     enum Access {
         case notDetermined
@@ -30,6 +32,29 @@ final class CalendarService: ObservableObject {
     /// Days of the shown month (1 to 31) that have at least one event.
     @Published private(set) var busyDays: Set<Int> = []
     @Published private(set) var shownMonth = Calendar.current.dateInterval(of: .month, for: Date())?.start ?? Date()
+
+    struct CalendarInfo: Identifiable {
+        let id: String
+        let title: String
+        let account: String
+        let color: NSColor?
+    }
+
+    /// Every calendar on this Mac, grouped by account in Settings.
+    @Published private(set) var calendars: [CalendarInfo] = []
+
+    /// The calendars to read, or nil for all of them.
+    private func shownCalendars() -> [EKCalendar]? {
+        let hidden = Prefs.hiddenCalendars
+        guard !hidden.isEmpty else { return nil }
+        return store.calendars(for: .event).filter { !hidden.contains($0.calendarIdentifier) }
+    }
+
+    private func loadCalendarList() {
+        calendars = store.calendars(for: .event)
+            .map { CalendarInfo(id: $0.calendarIdentifier, title: $0.title, account: $0.source?.title ?? "Other", color: $0.color) }
+            .sorted { ($0.account, $0.title) < ($1.account, $1.title) }
+    }
 
     /// Called when one of today's events starts, for a heads-up in the notch.
     var onEventStart: ((Event) -> Void)?
@@ -113,7 +138,9 @@ final class CalendarService: ObservableObject {
             dayEvents = []
             return
         }
-        let predicate = store.predicateForEvents(withStart: selectedDay, end: end, calendars: nil)
+        let chosen = shownCalendars()
+        if chosen?.isEmpty == true { dayEvents = []; return }
+        let predicate = store.predicateForEvents(withStart: selectedDay, end: end, calendars: chosen)
         dayEvents = store.events(matching: predicate)
             .sorted { $0.startDate < $1.startDate }
             .prefix(8)
@@ -127,7 +154,9 @@ final class CalendarService: ObservableObject {
             busyDays = []
             return
         }
-        let predicate = store.predicateForEvents(withStart: interval.start, end: interval.end, calendars: nil)
+        let chosen = shownCalendars()
+        if chosen?.isEmpty == true { busyDays = []; return }
+        let predicate = store.predicateForEvents(withStart: interval.start, end: interval.end, calendars: chosen)
         var days = Set<Int>()
         for event in store.events(matching: predicate) {
             var day = max(event.startDate, interval.start)
@@ -159,12 +188,15 @@ final class CalendarService: ObservableObject {
             if !busyDays.isEmpty { busyDays = [] }
             return
         }
+        loadCalendarList()
         loadDay()
         loadMonth()
+        let chosen = shownCalendars()
+        if chosen?.isEmpty == true { events = []; return }
         let now = Date()
         let calendar = Calendar.current
         guard let endOfDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) else { return }
-        let predicate = store.predicateForEvents(withStart: now, end: endOfDay, calendars: nil)
+        let predicate = store.predicateForEvents(withStart: now, end: endOfDay, calendars: chosen)
         let found = store.events(matching: predicate)
             .filter { !$0.isAllDay && $0.endDate > now }
             .sorted { $0.startDate < $1.startDate }

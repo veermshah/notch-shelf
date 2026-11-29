@@ -146,6 +146,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>The Mirror tab shows your camera so you can check how you look. Nothing is recorded.</string>
     <key>NSDesktopFolderUsageDescription</key>
     <string>GoldenNotch shows your recent screenshots, which macOS saves to the Desktop unless you picked another folder. It only looks at screenshots, and nothing leaves your Mac.</string>
+    <key>NSRemindersUsageDescription</key>
+    <string>If you turn on Use Apple Reminders, GoldenNotch's to-do list reads and edits one Reminders list you pick.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>If you turn on Use Apple Reminders, GoldenNotch's to-do list reads and edits one Reminders list you pick.</string>
     <key>NSCalendarsUsageDescription</key>
     <string>GoldenNotch shows the rest of today's events in the notch.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>

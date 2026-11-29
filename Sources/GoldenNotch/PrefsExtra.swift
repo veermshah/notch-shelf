@@ -36,6 +36,10 @@ extension Prefs {
         static let clipboardIgnoredApps = "clipboardIgnoredApps"
         static let clipboardHotKey = "clipboardHotKey"
         static let clipboardPersist = "clipboardPersist"
+        static let hiddenCalendars = "hiddenCalendars"
+        static let todosUseReminders = "todosUseReminders"
+        static let clipboardInNotch = "clipboardInNotch"
+        static let todosRemindersList = "todosRemindersList"
         static let shelfShake = "shelfShake"
     }
 
@@ -118,17 +122,29 @@ extension Prefs {
         PanelWidth(rawValue: defaults.string(forKey: Extra.panelWidth) ?? "") ?? .standard
     }
 
-    /// The tabs to show, in order. Home always comes first and can't be hidden.
-    static var visibleTabs: [NotchTab] {
-        let stored = list(Extra.tabOrder).compactMap(NotchTab.init(rawValue:))
+    /// Tabs added in later versions go next to a related tab for people who already arranged theirs.
+    private static let newTabAnchors: [NotchTab: NotchTab] = [.screenshots: .shelf, .todos: .notes]
+
+    /// The saved order plus any tab it doesn't have yet.
+    static func completeTabOrder(_ stored: [NotchTab]) -> [NotchTab] {
         var order = stored.filter { $0 != .home }
         for tab in NotchTab.allCases where tab != .home && !order.contains(tab) {
-            if tab == .screenshots, let shelf = order.firstIndex(of: .shelf) {
-                order.insert(tab, at: shelf + 1)
+            if let anchor = newTabAnchors[tab], let index = order.firstIndex(of: anchor) {
+                order.insert(tab, at: index + 1)
+            } else if let agents = order.firstIndex(of: .agents) {
+                order.insert(tab, at: agents)
             } else {
                 order.append(tab)
             }
         }
+        return order
+    }
+
+    /// The tabs to show, in order. Home always comes first and can't be hidden.
+    static var visibleTabs: [NotchTab] {
+        let stored = list(Extra.tabOrder).compactMap(NotchTab.init(rawValue:))
+        var order = stored.filter { $0 != .home }
+        order = completeTabOrder(order)
         let hidden = Set(list(Extra.hiddenTabs))
         return [.home] + order.filter {
             !hidden.contains($0.rawValue) && ($0 != .agents || agentsEnabled) && ($0 != .buddy || Prefs.buddyEnabled)
@@ -161,6 +177,17 @@ extension Prefs {
     static var clipboardHotKey: HotKeySpec {
         defaults.string(forKey: Extra.clipboardHotKey).flatMap(HotKeySpec.init(stored:)) ?? .clipboardDefault
     }
+    /// The clipboard shortcut opens the notch instead of the window in the middle of the screen.
+    static var clipboardInNotch: Bool { bool(Extra.clipboardInNotch, default: false) }
+
+    /// The to-do list lives in Apple Reminders instead of on this Mac only.
+    static var todosUseReminders: Bool { bool(Extra.todosUseReminders, default: false) }
+    /// The Reminders list to use (identifier); empty means your default list.
+    static var todosRemindersList: String { defaults.string(forKey: Extra.todosRemindersList) ?? "" }
+
+    /// Calendars (by identifier) left out of the Calendar tab and event heads-ups.
+    static var hiddenCalendars: Set<String> { Set(list(Extra.hiddenCalendars)) }
+
     /// Keep clipboard history after quitting, restarting or updating. On by default.
     static var clipboardPersist: Bool { bool(Extra.clipboardPersist, default: true) }
     static var clipboardLimit: Int { (defaults.object(forKey: Extra.clipboardLimit) as? Int) ?? 200 }

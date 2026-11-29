@@ -62,37 +62,78 @@ struct SettingsView: View {
     var agents: AgentCenter?
     var updates: UpdateService?
 
+    @State private var settingsTab = SettingsPage.general
+    @State private var search = ""
+    @State private var jumpTo: String?
+
     var body: some View {
-        TabView {
-            Form {
-                weatherSection
-                notchSection
-                musicSection
-                controlsSection
-                ClipboardSection()
-                FeatureToggles()
-                if let updates {
-                    UpdateSection(updates: updates)
+        VStack(spacing: 0) {
+            SettingsSearchField(text: $search)
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 6)
+            if search.trimmingCharacters(in: .whitespaces).isEmpty {
+                tabs
+            } else {
+                SettingsSearchResults(query: search, hasAgents: agents != nil) { item in
+                    search = ""
+                    settingsTab = item.page
+                    jumpTo = item.section
                 }
-                buddySection
-                generalSection
-                privacySection
+            }
+        }
+        .frame(width: 560, height: 760)
+    }
+
+    private var tabs: some View {
+        TabView(selection: $settingsTab) {
+            ScrollViewReader { proxy in
+            Form {
+                Group {
+                    weatherSection.id("weather")
+                    notchSection.id("notch")
+                    musicSection.id("music")
+                    controlsSection.id("controls")
+                    ClipboardSection().id("clipboard")
+                    TodoSettings().id("todos")
+                }
+                FeatureToggles().id("features")
+                if let updates {
+                    UpdateSection(updates: updates).id("updates")
+                }
+                buddySection.id("buddy")
+                generalSection.id("general")
+                privacySection.id("privacy")
             }
             .formStyle(.grouped)
+            .onAppear { scroll(proxy) }
+            .onChange(of: jumpTo) { _ in scroll(proxy) }
+            }
             .tabItem { Label(updates?.readyVersion == nil ? "General" : "General •", systemImage: "gearshape") }
+            .tag(SettingsPage.general)
 
             LayoutSettings()
                 .tabItem { Label("Layout", systemImage: "square.grid.2x2") }
+                .tag(SettingsPage.layout)
 
             DisplaySettings()
                 .tabItem { Label("Displays", systemImage: "display") }
+                .tag(SettingsPage.displays)
 
             if let agents {
                 AgentSettings(agents: agents)
                     .tabItem { Label("Claude Code", systemImage: "chevron.left.forwardslash.chevron.right") }
+                    .tag(SettingsPage.agents)
             }
         }
-        .frame(width: 560, height: 720)
+    }
+
+    private func scroll(_ proxy: ScrollViewProxy) {
+        guard let target = jumpTo else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            withAnimation { proxy.scrollTo(target, anchor: .top) }
+            jumpTo = nil
+        }
     }
 
     // MARK: Sections
@@ -158,6 +199,9 @@ struct SettingsView: View {
                 }
             Toggle("Heads-up in the notch when an event starts", isOn: $eventAlerts)
                 .disabled(!calendarEnabled)
+            if calendarEnabled {
+                CalendarPicker(calendar: calendar)
+            }
             Text("Shortcut: Control-Option-N opens or closes the panel.")
                 .font(.caption)
                 .foregroundStyle(.secondary)

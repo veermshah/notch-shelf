@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let nowPlaying = NowPlayingService()
     private let calendar = CalendarService()
     private let clipboard = ClipboardHistory()
+    private lazy var clipboardPanel = ClipboardPanelController(clipboard: clipboard)
     private let timer = TimerService()
     private let caffeinate = CaffeinateService()
     private let eyeBreak = EyeBreakService()
@@ -214,7 +215,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func hotKeyPressed(_ note: Notification) {
         guard let id = note.userInfo?["id"] as? UInt32 else { return }
         if id == Self.clipboardKeyID {
-            notchController?.showClipboard()
+            if Prefs.clipboardInNotch {
+                notchController?.showClipboard()
+            } else {
+                clipboardPanel.toggle()
+            }
             return
         }
         guard id == Self.allowKeyID || id == Self.denyKeyID, let request = agents.requests.first else { return }

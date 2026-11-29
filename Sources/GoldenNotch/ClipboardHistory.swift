@@ -373,8 +373,12 @@ extension ClipboardHistory {
 /// just copied and you press Command-V yourself.
 enum ClipboardPaster {
     static func paste(_ entry: ClipboardHistory.Entry, plain: Bool, clipboard: ClipboardHistory, model: NotchViewModel) {
+        paste(entry, plain: plain, clipboard: clipboard, close: { model.requestCollapse?() })
+    }
+
+    static func paste(_ entry: ClipboardHistory.Entry, plain: Bool, clipboard: ClipboardHistory, close: () -> Void) {
         clipboard.copy(entry, plainText: plain)
-        model.requestCollapse?()
+        close()
         guard AXIsProcessTrusted() else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             let source = CGEventSource(stateID: .combinedSessionState)

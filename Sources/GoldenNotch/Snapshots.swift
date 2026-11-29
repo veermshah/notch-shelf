@@ -299,6 +299,12 @@ enum SnapshotRenderer {
         eyeBreak.preview(nextBreak: now.addingTimeInterval(12 * 60))
 
         let notes = NotesStore(folder: folder)
+        TodoStore.shared.preview([
+            .init(title: "Send the demo video to the team"),
+            .init(title: "Book a dentist appointment"),
+            .init(title: "Pick up oat milk and lemons"),
+            .init(title: "Reply to the landlord about the boiler", done: true, doneAt: Date()),
+        ])
         notes.text = "GoldenNotch 0.5\n- check volume HUD on external display\n- try circle search on a PDF\n- record the demo for the site\n\nGroceries: coffee, oat milk, lemons"
 
         let audio = AudioService()
