@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Wraps build/Notch Shelf.app in a disk image with a shortcut to /Applications,
+# Wraps build/Brimstash.app in a disk image with a shortcut to /Applications,
 # so installing is: open the .dmg, drag the app onto Applications.
 # Usage: ./scripts/make-dmg.sh   (run ./scripts/build-app.sh first)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP_NAME="Notch Shelf"
-VERSION="${VERSION:-0.3.0}"
+APP_NAME="Brimstash"
+VERSION="${VERSION:-0.4.0}"
 APP="$ROOT/build/$APP_NAME.app"
-DMG="$ROOT/build/NotchShelf-$VERSION.dmg"
+DMG="$ROOT/build/Brimstash-$VERSION.dmg"
 
 if [[ ! -d "$APP" ]]; then
     echo "Missing $APP. Run ./scripts/build-app.sh first." >&2

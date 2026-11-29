@@ -7,8 +7,8 @@ import Foundation
 final class HotKeyCenter {
     static let shared = HotKeyCenter()
 
-    static let pressed = Notification.Name("NotchShelfHotKeyPressed")
-    static let released = Notification.Name("NotchShelfHotKeyReleased")
+    static let pressed = Notification.Name("BrimstashHotKeyPressed")
+    static let released = Notification.Name("BrimstashHotKeyReleased")
 
     private var refs: [UInt32: EventHotKeyRef] = [:]
     private var handlerInstalled = false

@@ -2,7 +2,7 @@ import AppKit
 
 /// What is playing in Music or Spotify, read with AppleScript through /usr/bin/osascript.
 /// Only asks apps that are already running, so it never launches them.
-/// The first time, macOS asks whether Notch Shelf may control that app (Automation permission).
+/// The first time, macOS asks whether Brimstash may control that app (Automation permission).
 final class NowPlayingService: ObservableObject {
     enum Player: String, CaseIterable {
         case spotify = "Spotify"
@@ -57,7 +57,7 @@ final class NowPlayingService: ObservableObject {
     @Published private(set) var track: Track?
     @Published private(set) var permissionDenied = false
 
-    private let queue = DispatchQueue(label: "notchshelf.nowplaying")
+    private let queue = DispatchQueue(label: "brimstash.nowplaying")
     private var timer: Timer?
     private var interval: TimeInterval = 4
     private var inFlight = false

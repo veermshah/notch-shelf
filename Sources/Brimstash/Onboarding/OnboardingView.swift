@@ -205,7 +205,7 @@ private struct ExtrasStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             StepHeader(symbol: "slider.horizontal.3", title: "Extras", subtitle: "Turn on what you want. You can change any of this later in Settings.")
-            ToggleRow(symbol: "music.note", title: "Music in the notch", detail: "Shows what's playing in Music or Spotify, with controls. macOS asks once to let Notch Shelf control them.", isOn: $showMusic)
+            ToggleRow(symbol: "music.note", title: "Music in the notch", detail: "Shows what's playing in Music or Spotify, with controls. macOS asks once to let Brimstash control them.", isOn: $showMusic)
             ToggleRow(symbol: "calendar", title: "Today's calendar", detail: calendarDetail, isOn: $calendarEnabled)
                 .onChange(of: calendarEnabled) { enabled in
                     if enabled { calendar.enable() }
@@ -320,7 +320,7 @@ private struct DoneStep: View {
                 .font(.system(size: 14))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Color.white.opacity(0.75))
-            Toggle("Open Notch Shelf when I log in", isOn: $launchAtLogin)
+            Toggle("Open Brimstash when I log in", isOn: $launchAtLogin)
                 .toggleStyle(.switch)
                 .onChange(of: launchAtLogin) { enabled in
                     if enabled {

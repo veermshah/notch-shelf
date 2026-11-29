@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds "Notch Shelf.app" into ./build from the Swift package.
+# Builds "Brimstash.app" into ./build from the Swift package.
 # Usage: ./scripts/build-app.sh            (builds for this Mac's chip)
 #        UNIVERSAL=1 ./scripts/build-app.sh (Apple silicon and Intel, needs full Xcode)
 set -euo pipefail
@@ -7,10 +7,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-APP_NAME="Notch Shelf"
-EXECUTABLE="NotchShelf"
-BUNDLE_ID="com.veermshah.notchshelf"
-VERSION="${VERSION:-0.3.0}"
+APP_NAME="Brimstash"
+EXECUTABLE="Brimstash"
+BUNDLE_ID="com.veermshah.brimstash"
+VERSION="${VERSION:-0.4.0}"
 
 ARCH_FLAGS=()
 if [[ "${UNIVERSAL:-0}" == "1" ]]; then
@@ -70,9 +70,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSLocationUsageDescription</key>
-    <string>Notch Shelf uses your approximate location only to show the local weather.</string>
+    <string>Brimstash uses your approximate location only to show the local weather.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>Notch Shelf uses your approximate location only to show the local weather.</string>
+    <string>Brimstash uses your approximate location only to show the local weather.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Buddy listens only while you hold Control-Option-Space, so you can ask Claude a question out loud.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
@@ -80,11 +80,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSCameraUsageDescription</key>
     <string>The Mirror tab shows your camera so you can check how you look. Nothing is recorded.</string>
     <key>NSCalendarsUsageDescription</key>
-    <string>Notch Shelf shows the rest of today's events in the notch.</string>
+    <string>Brimstash shows the rest of today's events in the notch.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>Notch Shelf shows the rest of today's events in the notch.</string>
+    <string>Brimstash shows the rest of today's events in the notch.</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>Notch Shelf reads what's playing in Music or Spotify and sends play, pause and skip.</string>
+    <string>Brimstash reads what's playing in Music or Spotify and sends play, pause and skip.</string>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>

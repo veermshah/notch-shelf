@@ -3,7 +3,7 @@ import Security
 
 /// Stores your Claude API key in the macOS login Keychain (this device only). It is never written to disk elsewhere.
 enum Keychain {
-    static let service = "com.veermshah.notchshelf"
+    static let service = "com.veermshah.brimstash"
     static let apiKeyAccount = "anthropic-api-key"
 
     @discardableResult

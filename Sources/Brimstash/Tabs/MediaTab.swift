@@ -51,7 +51,7 @@ struct NowPlayingCard: View {
                 }
                 .frame(maxWidth: .infinity)
             } else if nowPlaying.permissionDenied {
-                HintText(text: "Allow Notch Shelf to control Music or Spotify in System Settings, Privacy & Security, Automation.")
+                HintText(text: "Allow Brimstash to control Music or Spotify in System Settings, Privacy & Security, Automation.")
             } else {
                 HintText(text: "Nothing playing in Music or Spotify.")
             }

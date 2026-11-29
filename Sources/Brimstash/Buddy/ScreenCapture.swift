@@ -5,7 +5,7 @@ import ScreenCaptureKit
 import UniformTypeIdentifiers
 
 /// One screenshot of the display under the pointer, taken only when you ask Buddy something.
-/// Notch Shelf's own windows are left out of the picture.
+/// Brimstash's own windows are left out of the picture.
 enum ScreenCapture {
     enum CaptureError: Error {
         case noDisplay

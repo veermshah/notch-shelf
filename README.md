@@ -1,4 +1,4 @@
-# Notch Shelf
+# Brimstash
 
 A personal macOS app that drops down from the MacBook notch. Hover over the notch, drag a file onto it, or press Control-Option-N and it opens into a panel with tabs:
 
@@ -11,7 +11,7 @@ A personal macOS app that drops down from the MacBook notch. Hover over the notc
 
 While collapsed, the notch shows small live activities beside the camera: a music equalizer while something plays, the timer countdown, how many files are on the shelf, a charging flash when you plug in, low battery warnings at 20% and 10%, "Added" when a file lands on the shelf, and Buddy's listening and thinking states.
 
-Other touches: adjustable hover delay, a haptic tap when it opens, a pin button to keep it open, shelf files that can expire after a day or a week, `open -a "Notch Shelf" somefile` puts a file on the shelf, and a menu bar menu with Add Files to Shelf, Ask Buddy and a 25-minute focus timer.
+Other touches: adjustable hover delay, a haptic tap when it opens, a pin button to keep it open, shelf files that can expire after a day or a week, `open -a "Brimstash" somefile` puts a file on the shelf, and a menu bar menu with Add Files to Shelf, Ask Buddy and a 25-minute focus timer.
 
 It runs as a menu bar app (tray icon at the top right, no Dock icon).
 
@@ -33,7 +33,7 @@ No accounts, analytics, telemetry, crash reporting or cloud sync. There are exac
 | --- | --- | --- | --- |
 | Forecast | `api.open-meteo.com` | Latitude and longitude rounded to 2 decimals (about 1 km), °F or °C | At launch, every 30 minutes, after waking from sleep, and on Refresh Weather |
 | City search | `geocoding-api.open-meteo.com` | The city name you type in Settings | Only when you press Set City |
-| Buddy question | `api.anthropic.com` | Your API key (as the auth header), your question as text, a JPEG screenshot of the display under your pointer (Notch Shelf's own windows left out, at most 1568 px wide) if "Let Claude see the screen" is on, and the text of the last few questions and answers in the current chat | Only when Buddy is on and you ask something |
+| Buddy question | `api.anthropic.com` | Your API key (as the auth header), your question as text, a JPEG screenshot of the display under your pointer (Brimstash's own windows left out, at most 1568 px wide) if "Let Claude see the screen" is on, and the text of the last few questions and answers in the current chat | Only when Buddy is on and you ask something |
 
 Every request uses an ephemeral session (no cookies, no cache). The servers also see your IP address, as with any web request.
 
@@ -48,9 +48,9 @@ What does not leave your Mac:
 
 Stored on your Mac:
 
-- Shelf: `~/Library/Application Support/NotchShelf/shelf.json` (file paths and bookmarks, not copies of your files).
-- Settings: macOS preferences (`defaults read com.veermshah.notchshelf`).
-- Claude API key: your login Keychain, item "com.veermshah.notchshelf".
+- Shelf: `~/Library/Application Support/Brimstash/shelf.json` (file paths and bookmarks, not copies of your files).
+- Settings: macOS preferences (`defaults read com.veermshah.brimstash`).
+- Claude API key: your login Keychain, item "com.veermshah.brimstash".
 
 ## Permissions macOS may ask for
 
@@ -67,9 +67,9 @@ No Accessibility or Input Monitoring permission is needed: the shortcuts use the
 
 ## Install (download)
 
-1. Download `NotchShelf-<version>.dmg` from the [Releases page](https://github.com/veermshah/notch-shelf/releases/latest).
-2. Open it and drag **Notch Shelf** onto **Applications**.
-3. Open it from Applications. This build is not notarized by Apple yet, so the first time macOS blocks it. Go to System Settings, Privacy & Security, scroll down and click **Open Anyway**, then confirm. (Or run `xattr -dr com.apple.quarantine "/Applications/Notch Shelf.app"`.)
+1. Download `Brimstash-<version>.dmg` from the [Releases page](https://github.com/veermshah/notch-shelf/releases/latest).
+2. Open it and drag **Brimstash** onto **Applications**.
+3. Open it from Applications. This build is not notarized by Apple yet, so the first time macOS blocks it. Go to System Settings, Privacy & Security, scroll down and click **Open Anyway**, then confirm. (Or run `xattr -dr com.apple.quarantine "/Applications/Brimstash.app"`.)
 4. A welcome tour walks you through the notch, the weather, the extras and Buddy, asking for each permission only if you want that feature. You can rerun it from the menu bar icon (Welcome Tour).
 
 The release .dmg is a universal build (Apple silicon and Intel). The repo is private, so the download only works for people with access until it's made public.
@@ -94,10 +94,10 @@ Requirements: macOS 13 Ventura or later (Buddy's screenshots need macOS 14 Sonom
 git clone https://github.com/veermshah/notch-shelf.git
 cd notch-shelf
 ./scripts/build-app.sh
-open "build/Notch Shelf.app"
+open "build/Brimstash.app"
 ```
 
-The script builds a release binary with `swift build`, wraps it in `build/Notch Shelf.app` with an Info.plist (menu bar only, permission texts), and signs it ad hoc so it runs locally. To keep it, drag the app into `/Applications`, then turn on Open at login in Settings.
+The script builds a release binary with `swift build`, wraps it in `build/Brimstash.app` with an Info.plist (menu bar only, permission texts), and signs it ad hoc so it runs locally. To keep it, drag the app into `/Applications`, then turn on Open at login in Settings.
 
 To work on it in Xcode: `open Package.swift`, then Run. Running from Xcode skips the Info.plist, so permission prompts (location, microphone, camera) may not appear there; use the built app for those.
 

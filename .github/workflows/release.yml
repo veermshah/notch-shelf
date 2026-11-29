@@ -34,13 +34,13 @@ jobs:
         run: UNIVERSAL=1 ./scripts/build-app.sh
       - name: Check app
         run: |
-          lipo -info "build/Notch Shelf.app/Contents/MacOS/NotchShelf"
-          codesign --verify --verbose "build/Notch Shelf.app"
+          lipo -info "build/Brimstash.app/Contents/MacOS/Brimstash"
+          codesign --verify --verbose "build/Brimstash.app"
       - name: Make disk image
         run: ./scripts/make-dmg.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: NotchShelf-${{ env.VERSION }}
+          name: Brimstash-${{ env.VERSION }}
           path: build/*.dmg
       - name: Publish release
         if: github.ref_type == 'tag' || inputs.version != ''
@@ -49,5 +49,5 @@ jobs:
         run: |
           gh release create "v$VERSION" build/*.dmg \
             --target "$GITHUB_SHA" \
-            --title "Notch Shelf $VERSION" \
-            --notes "Download the .dmg, drag Notch Shelf to Applications. First open: System Settings, Privacy & Security, Open Anyway (this build isn't notarized by Apple yet)."
+            --title "Brimstash $VERSION" \
+            --notes "Download the .dmg, drag Brimstash to Applications. First open: System Settings, Privacy & Security, Open Anyway (this build isn't notarized by Apple yet)."

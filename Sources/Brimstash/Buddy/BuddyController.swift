@@ -3,7 +3,7 @@ import AVFoundation
 import Carbon.HIToolbox
 
 /// Buddy: ask Claude about what's on your screen, by voice (push-to-talk) or by typing.
-/// Inspired by Clicky (github.com/farzaa/clicky, MIT); written from scratch for Notch Shelf.
+/// Inspired by Clicky (github.com/farzaa/clicky, MIT); written from scratch for Brimstash.
 ///
 /// Off by default. When you ask something, and only then, it sends to Anthropic:
 /// your question as text, a screenshot of the display under your pointer (if that option is on),
@@ -343,7 +343,7 @@ final class BuddyController: NSObject, ObservableObject {
         guard #available(macOS 14.0, *) else { return nil }
         guard CGPreflightScreenCaptureAccess() else {
             CGRequestScreenCaptureAccess()
-            notice = "To let Claude see your screen, allow Screen Recording for Notch Shelf in System Settings. Asking without the screen for now."
+            notice = "To let Claude see your screen, allow Screen Recording for Brimstash in System Settings. Asking without the screen for now."
             return nil
         }
         let mouse = NSEvent.mouseLocation

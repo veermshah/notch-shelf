@@ -8,7 +8,7 @@ import Foundation
 /// - A forecast request to api.open-meteo.com with latitude and longitude rounded to 2 decimals
 ///   (about 1 km) and your unit choice. Sent at launch, every 30 minutes, after wake, and on refresh.
 /// - A search request to geocoding-api.open-meteo.com with the city name you type, only when you set a city.
-/// Requests use an ephemeral session: no cookies, no cache, and a plain "NotchShelf" user agent.
+/// Requests use an ephemeral session: no cookies, no cache, and a plain "Brimstash" user agent.
 final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegate {
     struct Current: Equatable {
         var temperature: Double
@@ -46,7 +46,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         config.urlCache = nil
         config.httpCookieStorage = nil
         config.httpShouldSetCookies = false
-        config.httpAdditionalHeaders = ["User-Agent": "NotchShelf"]
+        config.httpAdditionalHeaders = ["User-Agent": "Brimstash"]
         config.timeoutIntervalForRequest = 15
         session = URLSession(configuration: config)
         super.init()

@@ -47,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Files opened with Notch Shelf (for example `open -a "Notch Shelf" file.pdf`) go on the shelf.
+    /// Files opened with Brimstash (for example `open -a "Brimstash" file.pdf`) go on the shelf.
     func application(_ sender: NSApplication, open urls: [URL]) {
         shelf.add(urls: urls)
     }
@@ -56,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setUpStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName: "tray.full", accessibilityDescription: "Notch Shelf")
+        item.button?.image = NSImage(systemSymbolName: "tray.full", accessibilityDescription: "Brimstash")
 
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -73,7 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         addItem(to: menu, title: "Settings…", action: #selector(openSettingsFromMenu), key: ",")
         addItem(to: menu, title: "Welcome Tour…", action: #selector(showOnboarding), key: "")
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quit Notch Shelf", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: "Quit Brimstash", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 
         item.menu = menu
         statusItem = item
@@ -169,7 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 onShelfRetentionChange: { [weak self] in self?.shelf.refresh() }
             )
             let window = NSWindow(contentViewController: NSHostingController(rootView: view))
-            window.title = "Notch Shelf Settings"
+            window.title = "Brimstash Settings"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             window.center()

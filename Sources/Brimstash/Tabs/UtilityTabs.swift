@@ -154,7 +154,7 @@ private struct CameraPreview: NSViewRepresentable {
 final class CameraPreviewView: NSView {
     private let session = AVCaptureSession()
     private let previewLayer: AVCaptureVideoPreviewLayer
-    private let sessionQueue = DispatchQueue(label: "notchshelf.camera")
+    private let sessionQueue = DispatchQueue(label: "brimstash.camera")
 
     override init(frame frameRect: NSRect) {
         previewLayer = AVCaptureVideoPreviewLayer(session: session)

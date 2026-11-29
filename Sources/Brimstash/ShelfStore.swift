@@ -13,7 +13,7 @@ struct ShelfItem: Identifiable, Codable, Equatable {
     var name: String { url.lastPathComponent }
 }
 
-/// Keeps the shelf in ~/Library/Application Support/NotchShelf/shelf.json. Nothing leaves the Mac.
+/// Keeps the shelf in ~/Library/Application Support/Brimstash/shelf.json. Nothing leaves the Mac.
 final class ShelfStore: ObservableObject {
     @Published private(set) var items: [ShelfItem] = []
 
@@ -22,7 +22,7 @@ final class ShelfStore: ObservableObject {
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        let folder = base.appendingPathComponent("NotchShelf", isDirectory: true)
+        let folder = base.appendingPathComponent("Brimstash", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         storeURL = folder.appendingPathComponent("shelf.json")
         load()

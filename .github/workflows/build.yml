@@ -21,5 +21,5 @@ jobs:
         run: ./scripts/build-app.sh
       - name: Check bundle
         run: |
-          plutil -lint "build/Notch Shelf.app/Contents/Info.plist"
-          codesign --verify --verbose "build/Notch Shelf.app"
+          plutil -lint "build/Brimstash.app/Contents/Info.plist"
+          codesign --verify --verbose "build/Brimstash.app"
