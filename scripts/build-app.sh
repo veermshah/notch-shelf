@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds "Notch Shelf.app" into ./build from the Swift package.
-# Usage: ./scripts/build-app.sh
+# Usage: ./scripts/build-app.sh            (builds for this Mac's chip)
+#        UNIVERSAL=1 ./scripts/build-app.sh (Apple silicon and Intel, needs full Xcode)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -9,16 +10,33 @@ cd "$ROOT"
 APP_NAME="Notch Shelf"
 EXECUTABLE="NotchShelf"
 BUNDLE_ID="com.veermshah.notchshelf"
-VERSION="0.2.0"
+VERSION="${VERSION:-0.3.0}"
+
+ARCH_FLAGS=()
+if [[ "${UNIVERSAL:-0}" == "1" ]]; then
+    ARCH_FLAGS=(--arch arm64 --arch x86_64)
+fi
 
 echo "Building $EXECUTABLE (release)..."
-swift build -c release --product "$EXECUTABLE"
-BIN_DIR="$(swift build -c release --show-bin-path)"
+swift build -c release --product "$EXECUTABLE" "${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}"
+BIN_DIR="$(swift build -c release --show-bin-path "${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}")"
 
 APP="$ROOT/build/$APP_NAME.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/$EXECUTABLE" "$APP/Contents/MacOS/$EXECUTABLE"
+
+# App icon: Resources/AppIcon.png (1024 px) turned into an .icns.
+if [[ -f "$ROOT/Resources/AppIcon.png" ]]; then
+    ICONSET="$(mktemp -d)/AppIcon.iconset"
+    mkdir -p "$ICONSET"
+    for size in 16 32 128 256 512; do
+        sips -z $size $size "$ROOT/Resources/AppIcon.png" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
+        double=$((size * 2))
+        sips -z $double $double "$ROOT/Resources/AppIcon.png" --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
+    done
+    iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+fi
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -29,6 +47,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>en</string>
     <key>CFBundleExecutable</key>
     <string>$EXECUTABLE</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>$BUNDLE_ID</string>
     <key>CFBundleInfoDictionaryVersion</key>

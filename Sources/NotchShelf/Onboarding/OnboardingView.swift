@@ -1,0 +1,456 @@
+import AppKit
+import AVFoundation
+import Combine
+import CoreLocation
+import ServiceManagement
+import Speech
+import SwiftUI
+
+/// First-run walkthrough: what the notch does, then each permission, one at a time, each optional.
+struct OnboardingView: View {
+    @ObservedObject var weather: WeatherService
+    @ObservedObject var calendar: CalendarService
+    @ObservedObject var buddy: BuddyController
+    var onFinish: () -> Void
+
+    enum Step: Int, CaseIterable {
+        case welcome, shelf, weather, extras, buddy, done
+    }
+
+    @State private var step: Step = .welcome
+
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [Color(red: 0.07, green: 0.07, blue: 0.10), Color(red: 0.13, green: 0.10, blue: 0.20)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                Group {
+                    switch step {
+                    case .welcome: WelcomeStep()
+                    case .shelf: ShelfStep()
+                    case .weather: WeatherStep(weather: weather)
+                    case .extras: ExtrasStep(calendar: calendar)
+                    case .buddy: BuddyStep(buddy: buddy)
+                    case .done: DoneStep()
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.horizontal, 48)
+                .padding(.top, 36)
+                .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
+                .id(step)
+
+                footer
+                    .padding(.horizontal, 32)
+                    .padding(.bottom, 24)
+            }
+        }
+        .frame(width: 680, height: 520)
+        .foregroundStyle(Color.white)
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var footer: some View {
+        HStack {
+            if step != .welcome {
+                Button("Back") { go(-1) }
+                    .buttonStyle(OnboardingButtonStyle(prominent: false))
+            }
+            Spacer()
+            HStack(spacing: 6) {
+                ForEach(Step.allCases, id: \.rawValue) { item in
+                    Capsule()
+                        .fill(Color.white.opacity(item == step ? 0.9 : 0.25))
+                        .frame(width: item == step ? 18 : 6, height: 6)
+                }
+            }
+            Spacer()
+            if step == .done {
+                Button("Start Using It", action: onFinish)
+                    .buttonStyle(OnboardingButtonStyle(prominent: true))
+                    .keyboardShortcut(.defaultAction)
+            } else {
+                Button(step == .welcome ? "Get Started" : "Continue") { go(1) }
+                    .buttonStyle(OnboardingButtonStyle(prominent: true))
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+    }
+
+    private func go(_ delta: Int) {
+        guard let next = Step(rawValue: step.rawValue + delta) else { return }
+        withAnimation(.easeInOut(duration: 0.3)) { step = next }
+    }
+}
+
+// MARK: Steps
+
+private struct WelcomeStep: View {
+    @State private var open = false
+
+    var body: some View {
+        VStack(spacing: 22) {
+            NotchDemo(open: open)
+                .frame(height: 150)
+                .onAppear {
+                    withAnimation(.spring(response: 0.6, dampingFraction: 0.75).delay(0.4)) { open = true }
+                }
+            Text("Your notch, upgraded")
+                .font(.system(size: 30, weight: .bold, design: .rounded))
+            Text("Hover over the notch and it opens into a little panel with a file shelf, the weather, your battery, music, a timer and more. Everything stays on your Mac.")
+                .font(.system(size: 14))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(Color.white.opacity(0.75))
+                .frame(maxWidth: 460)
+        }
+    }
+}
+
+private struct ShelfStep: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            StepHeader(symbol: "tray.and.arrow.down.fill", title: "Drop files on the notch", subtitle: "Drag any file to the top of your screen. The notch opens and holds it until you drag it out somewhere else, AirDrop it, or clear it.")
+            VStack(alignment: .leading, spacing: 10) {
+                Tip(symbol: "cursorarrow.motionlines", text: "Hover over the notch to open the panel. Move away and it closes.")
+                Tip(symbol: "keyboard", text: "Control-Option-N opens or closes it from anywhere.")
+                Tip(symbol: "square.grid.2x2", text: "Tabs along the top: Home, Music and calendar, Clipboard, Timer, Mirror and Buddy.")
+                Tip(symbol: "menubar.rectangle", text: "The tray icon in your menu bar has Settings, Add Files and Quit.")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct WeatherStep: View {
+    @ObservedObject var weather: WeatherService
+    @AppStorage(Prefs.Key.locationMode) private var locationMode = Prefs.LocationMode.automatic.rawValue
+    @AppStorage(Prefs.Key.units) private var units = Prefs.Units.fahrenheit.rawValue
+    @AppStorage(Prefs.Key.cityLabel) private var cityLabel = ""
+    @State private var cityQuery = ""
+    @State private var message: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            StepHeader(symbol: "cloud.sun.fill", title: "Weather", subtitle: "Pick where to show the weather for. Only a rough location (about 1 km) is sent to the free Open-Meteo service.")
+            HStack(spacing: 10) {
+                Button {
+                    locationMode = Prefs.LocationMode.automatic.rawValue
+                    weather.refresh()
+                } label: {
+                    Label("Use My Location", systemImage: "location.fill")
+                }
+                .buttonStyle(OnboardingButtonStyle(prominent: locationMode == Prefs.LocationMode.automatic.rawValue))
+
+                TextField("Or type a city", text: $cityQuery)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 200)
+                    .onSubmit(setCity)
+                Button("Set City", action: setCity)
+                    .buttonStyle(OnboardingButtonStyle(prominent: false))
+            }
+            Picker("", selection: $units) {
+                Text("°F").tag(Prefs.Units.fahrenheit.rawValue)
+                Text("°C").tag(Prefs.Units.celsius.rawValue)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 120)
+            .onChange(of: units) { _ in weather.refresh() }
+
+            Group {
+                if let now = weather.current {
+                    Label("\(Int(now.temperature.rounded()))° and \(WeatherCode.description(now.code).lowercased()) at \(now.place)", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(Color.green)
+                } else if let message = message ?? weather.message {
+                    Label(message, systemImage: "info.circle")
+                        .foregroundStyle(Color.white.opacity(0.7))
+                }
+            }
+            .font(.system(size: 13))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func setCity() {
+        let query = cityQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        message = "Looking up \(query)..."
+        weather.geocode(query) { result in
+            switch result {
+            case .success(let city):
+                Prefs.city = city
+                cityLabel = city.label
+                locationMode = Prefs.LocationMode.city.rawValue
+                message = nil
+                weather.refresh()
+            case .failure(let error):
+                message = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct ExtrasStep: View {
+    @ObservedObject var calendar: CalendarService
+    @AppStorage(Prefs.Key.showMusic) private var showMusic = true
+    @AppStorage(Prefs.Key.calendarEnabled) private var calendarEnabled = false
+    @AppStorage(Prefs.Key.clipboardEnabled) private var clipboardEnabled = false
+    @AppStorage(Prefs.Key.batteryAlerts) private var batteryAlerts = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            StepHeader(symbol: "slider.horizontal.3", title: "Extras", subtitle: "Turn on what you want. You can change any of this later in Settings.")
+            ToggleRow(symbol: "music.note", title: "Music in the notch", detail: "Shows what's playing in Music or Spotify, with controls. macOS asks once to let Notch Shelf control them.", isOn: $showMusic)
+            ToggleRow(symbol: "calendar", title: "Today's calendar", detail: calendarDetail, isOn: $calendarEnabled)
+                .onChange(of: calendarEnabled) { enabled in
+                    if enabled { calendar.enable() }
+                }
+            ToggleRow(symbol: "doc.on.clipboard", title: "Clipboard history", detail: "Keeps the last 25 things you copied, in memory only. Skips passwords.", isOn: $clipboardEnabled)
+            ToggleRow(symbol: "bolt.fill", title: "Charging and low battery alerts", detail: "A quick flash in the notch when you plug in or drop to 20% and 10%.", isOn: $batteryAlerts)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var calendarDetail: String {
+        switch calendar.access {
+        case .granted: return "Allowed. Shows the rest of today's events."
+        case .denied: return "Calendar access is off. Allow it in System Settings, Privacy & Security, Calendars."
+        case .notDetermined: return "Shows the rest of today's events. macOS will ask for access."
+        }
+    }
+}
+
+private struct BuddyStep: View {
+    @ObservedObject var buddy: BuddyController
+    @AppStorage(Prefs.Key.buddyEnabled) private var enabled = false
+    @State private var keyDraft = ""
+    @State private var voiceAllowed = SpeechInput.hasPermissions
+    @State private var screenAllowed = CGPreflightScreenCaptureAccess()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            StepHeader(symbol: "sparkles", title: "Buddy, powered by Claude (optional)", subtitle: "Hold Control-Option-Space and ask about anything on your screen. Claude answers in the notch, reads it aloud, and can point at the right button. Uses your own Anthropic API key.")
+
+            Toggle(isOn: $enabled) {
+                Text("Turn on Buddy").font(.system(size: 13, weight: .semibold))
+            }
+            .toggleStyle(.switch)
+            .onChange(of: enabled) { _ in buddy.updateHotKey() }
+
+            if enabled {
+                HStack(spacing: 10) {
+                    PermissionBadge(done: buddy.hasAPIKey)
+                    if buddy.hasAPIKey {
+                        Text("API key saved in your Keychain").font(.system(size: 13))
+                    } else {
+                        SecureField("Paste your Claude API key (sk-ant-...)", text: $keyDraft)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit(saveKey)
+                        Button("Save", action: saveKey)
+                            .buttonStyle(OnboardingButtonStyle(prominent: false))
+                    }
+                }
+                HStack(spacing: 10) {
+                    PermissionBadge(done: voiceAllowed)
+                    Text("Microphone and speech recognition (on-device)").font(.system(size: 13))
+                    Spacer()
+                    if !voiceAllowed {
+                        Button("Allow") {
+                            SpeechInput.requestPermissions { granted in
+                                Task { @MainActor in voiceAllowed = granted }
+                            }
+                        }
+                        .buttonStyle(OnboardingButtonStyle(prominent: false))
+                    }
+                }
+                HStack(spacing: 10) {
+                    PermissionBadge(done: screenAllowed)
+                    Text("Screen Recording, so Claude can see your screen").font(.system(size: 13))
+                    Spacer()
+                    if !screenAllowed {
+                        Button("Allow") {
+                            CGRequestScreenCaptureAccess()
+                            screenAllowed = CGPreflightScreenCaptureAccess()
+                        }
+                        .buttonStyle(OnboardingButtonStyle(prominent: false))
+                    }
+                }
+                Text("Sent to Anthropic only when you ask: your question as text, a screenshot of the screen under your pointer, and the recent chat. Your voice never leaves your Mac. If you just allowed Screen Recording, macOS may ask you to quit and reopen the app.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.white.opacity(0.55))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            voiceAllowed = SpeechInput.hasPermissions
+            screenAllowed = CGPreflightScreenCaptureAccess()
+        }
+    }
+
+    private func saveKey() {
+        let key = keyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return }
+        if Keychain.save(key, account: Keychain.apiKeyAccount) {
+            keyDraft = ""
+            buddy.refreshKeyState()
+        }
+    }
+}
+
+private struct DoneStep: View {
+    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var open = false
+
+    var body: some View {
+        VStack(spacing: 20) {
+            NotchDemo(open: open)
+                .frame(height: 130)
+                .onAppear {
+                    withAnimation(.spring(response: 0.6, dampingFraction: 0.75).delay(0.3)) { open = true }
+                }
+            Text("You're all set")
+                .font(.system(size: 28, weight: .bold, design: .rounded))
+            Text("Move your pointer to the notch to try it. Drag a file up there to put it on the shelf.")
+                .font(.system(size: 14))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(Color.white.opacity(0.75))
+            Toggle("Open Notch Shelf when I log in", isOn: $launchAtLogin)
+                .toggleStyle(.switch)
+                .onChange(of: launchAtLogin) { enabled in
+                    if enabled {
+                        try? SMAppService.mainApp.register()
+                    } else {
+                        try? SMAppService.mainApp.unregister()
+                    }
+                    launchAtLogin = SMAppService.mainApp.status == .enabled
+                }
+        }
+    }
+}
+
+// MARK: Pieces
+
+/// A little animated notch that opens to show the panel.
+private struct NotchDemo: View {
+    var open: Bool
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            RoundedRectangle(cornerRadius: 14)
+                .fill(Color.white.opacity(0.06))
+                .frame(width: 420, height: 150)
+            NotchShape(bottomRadius: open ? 18 : 8)
+                .fill(Color.black)
+                .frame(width: open ? 300 : 110, height: open ? 104 : 22)
+                .overlay(alignment: .bottom) {
+                    if open {
+                        HStack(spacing: 18) {
+                            Image(systemName: "sun.max.fill").symbolRenderingMode(.multicolor)
+                            Text("72°").font(.system(size: 16, weight: .semibold, design: .rounded))
+                            Image(systemName: "battery.75").foregroundStyle(Color.green)
+                            Image(systemName: "doc.fill")
+                            Image(systemName: "photo.fill")
+                        }
+                        .font(.system(size: 18))
+                        .padding(.bottom, 22)
+                        .transition(.opacity)
+                    }
+                }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+private struct StepHeader: View {
+    let symbol: String
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 30))
+                .foregroundStyle(Color.purple)
+            Text(title)
+                .font(.system(size: 24, weight: .bold, design: .rounded))
+            Text(subtitle)
+                .font(.system(size: 13))
+                .foregroundStyle(Color.white.opacity(0.72))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private struct Tip: View {
+    let symbol: String
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: symbol)
+                .frame(width: 22)
+                .foregroundStyle(Color.purple)
+            Text(text)
+                .font(.system(size: 13))
+                .foregroundStyle(Color.white.opacity(0.85))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private struct ToggleRow: View {
+    let symbol: String
+    let title: String
+    let detail: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: symbol)
+                .frame(width: 22)
+                .foregroundStyle(Color.purple)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(detail)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.white.opacity(0.6))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            Toggle("", isOn: $isOn)
+                .toggleStyle(.switch)
+                .labelsHidden()
+        }
+    }
+}
+
+private struct PermissionBadge: View {
+    let done: Bool
+
+    var body: some View {
+        Image(systemName: done ? "checkmark.circle.fill" : "circle")
+            .foregroundStyle(done ? Color.green : Color.white.opacity(0.4))
+    }
+}
+
+struct OnboardingButtonStyle: ButtonStyle {
+    var prominent: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13, weight: .semibold))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(
+                Capsule().fill(prominent ? Color.white : Color.white.opacity(configuration.isPressed ? 0.25 : 0.12))
+            )
+            .foregroundStyle(prominent ? Color.black : Color.white)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+    }
+}

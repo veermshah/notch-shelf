@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var notchController: NotchWindowController?
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
+    private var onboardingWindow: NSWindow?
     private var pinItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -40,6 +41,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         nowPlaying.start()
         clipboard.start()
         calendar.refresh()
+
+        if !Prefs.onboardingDone {
+            showOnboarding()
+        }
     }
 
     /// Files opened with Notch Shelf (for example `open -a "Notch Shelf" file.pdf`) go on the shelf.
@@ -66,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         addItem(to: menu, title: "Refresh Weather", action: #selector(refreshWeather), key: "")
         menu.addItem(.separator())
         addItem(to: menu, title: "Settings…", action: #selector(openSettingsFromMenu), key: ",")
+        addItem(to: menu, title: "Welcome Tour…", action: #selector(showOnboarding), key: "")
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit Notch Shelf", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 
@@ -117,6 +123,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openSettingsFromMenu() {
         openSettings()
+    }
+
+    // MARK: Onboarding
+
+    @objc func showOnboarding() {
+        if onboardingWindow == nil {
+            let view = OnboardingView(
+                weather: weather,
+                calendar: calendar,
+                buddy: buddy,
+                onFinish: { [weak self] in self?.finishOnboarding() }
+            )
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.title = "Welcome"
+            window.styleMask = [.titled, .closable, .fullSizeContentView]
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            window.isMovableByWindowBackground = true
+            window.isReleasedWhenClosed = false
+            window.center()
+            onboardingWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        onboardingWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    private func finishOnboarding() {
+        Prefs.onboardingDone = true
+        onboardingWindow?.close()
+        onboardingWindow = nil
+        // Show off the notch once so it's obvious where everything lives.
+        notchController?.show(tab: .home, holdFor: 4)
     }
 
     // MARK: Settings window

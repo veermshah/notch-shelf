@@ -1,0 +1,44 @@
+name: Release
+
+# Builds a universal (Apple silicon and Intel) .dmg and attaches it to a GitHub release.
+# Runs when a version tag like v0.3.0 is pushed, or by hand from the Actions tab.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Version from tag
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          else
+            echo "VERSION=0.0.0-dev" >> "$GITHUB_ENV"
+          fi
+      - name: Build universal app
+        run: UNIVERSAL=1 ./scripts/build-app.sh
+      - name: Check app
+        run: |
+          lipo -info "build/Notch Shelf.app/Contents/MacOS/NotchShelf"
+          codesign --verify --verbose "build/Notch Shelf.app"
+      - name: Make disk image
+        run: ./scripts/make-dmg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NotchShelf-${{ env.VERSION }}
+          path: build/*.dmg
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" build/*.dmg \
+            --title "Notch Shelf $VERSION" \
+            --notes "Download the .dmg, drag Notch Shelf to Applications. First open: System Settings, Privacy & Security, Open Anyway (this build isn't notarized by Apple yet)."

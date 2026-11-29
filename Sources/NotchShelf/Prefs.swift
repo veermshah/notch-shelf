@@ -21,6 +21,8 @@ enum Prefs {
         static let buddyModel = "buddyModel"
         static let buddySpeak = "buddySpeak"
         static let buddyIncludeScreen = "buddyIncludeScreen"
+
+        static let onboardingDone = "onboardingDone"
     }
 
     enum LocationMode: String {
@@ -118,6 +120,11 @@ enum Prefs {
 
     static var clipboardEnabled: Bool { bool(Key.clipboardEnabled, default: false) }
     static var calendarEnabled: Bool { bool(Key.calendarEnabled, default: false) }
+
+    static var onboardingDone: Bool {
+        get { bool(Key.onboardingDone, default: false) }
+        set { defaults.set(newValue, forKey: Key.onboardingDone) }
+    }
 
     // MARK: Buddy (Claude)
 
