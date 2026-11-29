@@ -14,6 +14,8 @@ enum BuddyVoice {
             .filter { $0.language.hasPrefix("en") && !isRobotic($0) }
             .sorted { a, b in
                 if a.quality.rawValue != b.quality.rawValue { return a.quality.rawValue > b.quality.rawValue }
+                // With only the basic voices installed, Samantha is the most natural one.
+                if a.quality == .default, (a.name == "Samantha") != (b.name == "Samantha") { return a.name == "Samantha" }
                 let ra = regionRank(a, home: region), rb = regionRank(b, home: region)
                 if ra != rb { return ra < rb }
                 let na = nameRank(a), nb = nameRank(b)
@@ -92,7 +94,16 @@ enum BuddyVoice {
 
     // MARK: Ranking
 
+    /// The Novelty, MacinTalk and Eloquence voices, by name, in case a macOS version labels them differently.
+    private static let roboticNames: Set<String> = [
+        "Albert", "Bad News", "Bahh", "Bells", "Boing", "Bubbles", "Cellos", "Good News", "Jester", "Organ",
+        "Superstar", "Trinoids", "Whisper", "Wobble", "Zarvox", "Deranged", "Hysterical", "Pipe Organ",
+        "Fred", "Junior", "Kathy", "Ralph", "Princess", "Agnes", "Bruce", "Vicki", "Victoria",
+        "Eddy", "Flo", "Grandma", "Grandpa", "Reed", "Rocko", "Sandy", "Shelley",
+    ]
+
     private static func isRobotic(_ voice: AVSpeechSynthesisVoice) -> Bool {
+        if voice.quality == .default, roboticNames.contains(voice.name) { return true }
         if #available(macOS 14.0, *), voice.voiceTraits.contains(.isNoveltyVoice) { return true }
         let id = voice.identifier
         if id.contains("com.apple.eloquence.") { return true }
