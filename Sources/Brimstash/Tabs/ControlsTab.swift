@@ -198,7 +198,7 @@ private struct ShortcutsCard: View {
                     HintText(text: "Your Shortcuts show up here. Make some in the Shortcuts app.")
                 } else {
                     ScrollView(.vertical, showsIndicators: false) {
-                        VStack(spacing: 3) {
+                        VStack(spacing: 2) {
                             ForEach(shortcuts.names, id: \.self) { name in
                                 ShortcutRow(name: name, isRunning: shortcuts.running == name) { shortcuts.run(name) }
                             }
@@ -208,7 +208,7 @@ private struct ShortcutsCard: View {
                     .mask(
                         VStack(spacing: 0) {
                             Color.black
-                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 18)
+                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 12)
                         }
                     )
                 }
@@ -247,7 +247,7 @@ private struct ShortcutRow: View {
                 }
             }
             .padding(.horizontal, 6)
-            .frame(height: 26)
+            .frame(height: 24)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(isHovering ? 0.1 : 0.04)))
             .contentShape(Rectangle())
         }

@@ -148,8 +148,8 @@ struct CollapsedActivityView: View {
         } else {
             Image(systemName: activity.symbol)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(tint)
-                .symbolRenderingMode(.monochrome)
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(tint, tint)
                 .frame(width: 20, height: 20)
         }
     }
@@ -159,7 +159,7 @@ struct CollapsedActivityView: View {
         if let level = activity.level {
             HStack(spacing: 6) {
                 LevelMeter(level: level, tint: tint)
-                    .frame(width: 40, height: 6)
+                    .frame(width: 30, height: 6)
                 Text(activity.text.isEmpty ? "\(Int((level * 100).rounded()))" : activity.text)
                         .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
                         .foregroundStyle(Color.white.opacity(0.9))
@@ -299,7 +299,7 @@ struct TopBar: View {
                         Image(systemName: tab.symbol)
                             .symbolVariant(model.tab == tab ? .fill : .none)
                             .font(.system(size: 13, weight: .medium))
-                            .frame(width: 30, height: 26)
+                            .frame(width: 26, height: 24)
                             .background {
                                 if model.tab == tab {
                                     Capsule()
@@ -352,14 +352,14 @@ private struct StatusCluster: View {
             } else if buddy.isCapturingScreen {
                 Label("Seeing screen", systemImage: "camera.viewfinder").foregroundStyle(ActivityTint.red.color())
             }
-            if timer.isRunning && model.tab != .timer {
+            if timer.isRunning {
                 Label(timer.displayText, systemImage: "timer")
             }
             if caffeinate.isActive {
                 Image(systemName: "cup.and.saucer.fill")
                     .help("Keeping your Mac awake")
             }
-            if battery.state.hasBattery && model.tab != .home {
+            if battery.state.hasBattery {
                 BatteryGlyph(state: battery.state)
                     .help(battery.state.summary)
             }

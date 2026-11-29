@@ -146,23 +146,24 @@ struct WeatherCard: View {
         NotchCard {
             VStack(alignment: .leading, spacing: 4) {
                 if let now = weather.current {
-                    Text(now.place)
-                        .font(.system(size: 12, weight: .semibold))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("\(Int(now.temperature.rounded()))°")
-                            .font(.system(size: 40, weight: .semibold, design: .rounded))
-                            .contentTransition(.numericText())
+                    HStack(alignment: .top) {
+                        Text(now.place)
+                            .font(.system(size: 12, weight: .semibold))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Spacer(minLength: 4)
                         Image(systemName: WeatherCode.symbol(now.code, isDay: now.isDay))
-                            .symbolRenderingMode(.hierarchical)
-                            .font(.system(size: 22))
-                            .foregroundStyle(Color.white.opacity(0.9))
+                            .symbolRenderingMode(.multicolor)
+                            .font(.system(size: 26))
                     }
+                    Text("\(Int(now.temperature.rounded()))°")
+                        .font(.system(size: 46, weight: .semibold, design: .rounded))
+                        .contentTransition(.numericText())
+                        .padding(.top, -6)
+                    Spacer(minLength: 0)
                     Text(WeatherCode.description(now.code))
                         .font(.system(size: 12, weight: .medium))
                         .lineLimit(1)
-                    Spacer(minLength: 0)
                     HStack(spacing: 8) {
                         if let high = now.high { Label("\(Int(high.rounded()))°", systemImage: "arrow.up") }
                         if let low = now.low { Label("\(Int(low.rounded()))°", systemImage: "arrow.down") }
@@ -310,8 +311,30 @@ struct BatteryRing: View {
 
 struct EventRow: View {
     let event: CalendarService.Event
+    /// In the wide agenda the times sit in a right-hand column instead of under the title.
+    var timesOnRight = false
 
     var body: some View {
+        if timesOnRight {
+            HStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(event.color.map { Color(nsColor: $0) } ?? ActivityTint.blue.color())
+                    .frame(width: 3, height: 18)
+                Text(event.title)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text(timeText)
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(event.isNow ? ActivityTint.green.color() : Theme.secondary)
+            }
+            .opacity(event.end < Date() && !event.isAllDay ? 0.45 : 1)
+        } else {
+            stacked
+        }
+    }
+
+    private var stacked: some View {
         HStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 1.5)
                 .fill(event.color.map { Color(nsColor: $0) } ?? ActivityTint.blue.color())
@@ -383,17 +406,24 @@ struct ShelfTab: View {
                     }
                     .foregroundStyle(Color.white.opacity(0.7))
                 } else {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(shelf.items) { item in
-                                ShelfItemView(item: item, shelf: shelf)
-                                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    HStack(spacing: 8) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 4) {
+                                ForEach(shelf.items) { item in
+                                    ShelfItemView(item: item, shelf: shelf)
+                                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                                }
                             }
-                            DropMoreTile()
+                            .frame(maxHeight: .infinity)
+                            .animation(Theme.spring, value: shelf.items.map(\.id))
                         }
-                        .padding(.horizontal, 10)
-                        .frame(maxHeight: .infinity)
-                        .animation(Theme.spring, value: shelf.items.map(\.id))
+                        .mask(
+                            HStack(spacing: 0) {
+                                Color.black
+                                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 16)
+                            }
+                        )
+                        DropMoreTile()
                     }
                 }
             }
@@ -473,11 +503,12 @@ private struct DropMoreTile: View {
         VStack(spacing: 6) {
             Image(systemName: "plus")
                 .font(.system(size: 16, weight: .medium))
-            Text("Drop more")
+            Text("Drop here")
                 .font(.system(size: 10.5))
+                .lineLimit(1)
         }
         .foregroundStyle(Color.white.opacity(0.35))
-        .frame(width: 92, height: 92)
+        .frame(width: 84, height: 84)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.14), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))

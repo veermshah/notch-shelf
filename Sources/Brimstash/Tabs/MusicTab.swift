@@ -11,8 +11,9 @@ struct MusicTab: View {
     var body: some View {
         let tint = ActivityTint.accent.color(accent: nowPlaying.accent)
         if showMusic, let track = nowPlaying.track {
-            HStack(alignment: .top, spacing: 18) {
-                ArtworkView(image: nowPlaying.artwork, fallbackIcon: track.player.icon, size: 148, radius: 22, glow: tint)
+            NotchCard(padding: 0) {
+            HStack(alignment: .center, spacing: 18) {
+                ArtworkView(image: nowPlaying.artwork, fallbackIcon: track.player.icon, size: 126, radius: 18, glow: tint)
                     .animation(.spring(response: 0.5, dampingFraction: 0.8), value: nowPlaying.artwork != nil)
 
                 VStack(alignment: .leading, spacing: 0) {
@@ -74,7 +75,7 @@ struct MusicTab: View {
                                 } label: {
                                     Image(systemName: "quote.bubble.fill")
                                         .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(showLyrics ? tint : Color(white: 0.6))
+                                        .foregroundStyle(showLyrics ? tint : Color(white: 0.7))
                                         .frame(width: 26, height: 26)
                                         .background(Circle().fill(Color.white.opacity(showLyrics ? 0.16 : 0)))
                                 }
@@ -88,7 +89,8 @@ struct MusicTab: View {
                 }
                 .frame(maxHeight: .infinity, alignment: .center)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background(alignment: .leading) {
                 // A soft wash of the album's color behind the art.
                 Circle()
@@ -97,6 +99,8 @@ struct MusicTab: View {
                     .blur(radius: 70)
                     .offset(x: -60)
                     .allowsHitTesting(false)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
             }
         } else {
             VStack(spacing: 8) {
@@ -136,8 +140,8 @@ struct OutputMenu: View {
             }
         } label: {
             Image(systemName: currentSymbol)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color(white: 0.6))
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color(white: 0.7))
                 .frame(width: 26, height: 26)
         }
         .menuStyle(.borderlessButton)
@@ -192,7 +196,7 @@ struct CalendarTab: View {
                             ScrollView(.vertical, showsIndicators: false) {
                                 VStack(alignment: .leading, spacing: 8) {
                                     ForEach(calendar.dayEvents) { event in
-                                        EventRow(event: event)
+                                        EventRow(event: event, timesOnRight: true)
                                     }
                                 }
                                 .padding(.bottom, 12)
@@ -235,7 +239,7 @@ private struct MonthGrid: View {
         let month = calendar.shownMonth
         let weeks = Self.weeks(for: month, calendar: cal)
         let symbols = Self.weekdaySymbols(calendar: cal)
-        let rowHeight: CGFloat = weeks.count > 5 ? 17 : 20
+        let rowHeight: CGFloat = weeks.count > 5 ? 18 : 20
 
         VStack(spacing: 0) {
             HStack {
@@ -258,8 +262,8 @@ private struct MonthGrid: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            .padding(.top, 4)
-            .padding(.bottom, 2)
+            .padding(.top, 3)
+            .padding(.bottom, 1)
 
             ForEach(weeks.indices, id: \.self) { row in
                 HStack(spacing: 0) {
@@ -278,26 +282,25 @@ private struct MonthGrid: View {
         let isToday = cal.isDateInToday(cell.date)
         let isSelected = cal.isDate(cell.date, inSameDayAs: calendar.selectedDay)
         let busy = cell.inMonth && calendar.busyDays.contains(cell.day)
-        let circle = size - 1
+        let circle = size - 4
         return Button {
             withAnimation(Theme.spring) { calendar.select(day: cell.date) }
         } label: {
-            Text("\(cell.day)")
-                .font(.system(size: 11, weight: isToday ? .bold : .regular, design: .rounded).monospacedDigit())
-                .foregroundStyle(isToday ? Color.white : Color.white.opacity(cell.inMonth ? 0.88 : 0.28))
-                .frame(width: circle, height: circle)
-                .background(
-                    Circle().fill(isToday ? ActivityTint.red.color() : (isSelected ? Color.white.opacity(0.18) : .clear))
-                )
-                .overlay(alignment: .bottom) {
-                    Circle()
-                        .fill(isToday ? Color.white : Color.white.opacity(0.6))
-                        .frame(width: 4, height: 4)
-                        .offset(y: isToday ? -2 : 3)
-                        .opacity(busy ? 1 : 0)
-                }
-                .frame(height: size)
-                .contentShape(Rectangle())
+            VStack(spacing: 1) {
+                Text("\(cell.day)")
+                    .font(.system(size: 10.5, weight: isToday ? .bold : .regular, design: .rounded).monospacedDigit())
+                    .foregroundStyle(isToday ? Color.white : Color.white.opacity(cell.inMonth ? 0.88 : 0.28))
+                    .frame(width: circle, height: circle)
+                    .background(
+                        Circle().fill(isToday ? ActivityTint.red.color() : (isSelected ? Color.white.opacity(0.18) : .clear))
+                    )
+                Circle()
+                    .fill(Color.white.opacity(0.6))
+                    .frame(width: 3, height: 3)
+                    .opacity(busy && !isToday ? 1 : 0)
+            }
+            .frame(height: size, alignment: .top)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

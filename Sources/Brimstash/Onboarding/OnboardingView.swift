@@ -61,7 +61,9 @@ struct OnboardingView: View {
         HStack {
             if step == .welcome {
                 Button("Skip Tour", action: onFinish)
-                    .buttonStyle(OnboardingButtonStyle(prominent: false))
+                    .buttonStyle(.plain)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.6))
             } else {
                 Button("Back") { go(-1) }
                     .buttonStyle(OnboardingButtonStyle(prominent: false))
@@ -114,7 +116,7 @@ private struct WelcomeStep: View {
                 .foregroundStyle(Color.white.opacity(0.68))
                 .frame(maxWidth: 540)
         }
-        .padding(.bottom, 36)
+        .padding(.bottom, 8)
     }
 }
 
@@ -399,9 +401,6 @@ private struct NotchDemo: View {
                 endPoint: .topTrailing
             )
             .frame(width: 440, height: 160)
-            .overlay(alignment: .top) {
-                Rectangle().fill(Color.black.opacity(0.18)).frame(height: 12)
-            }
 
             NotchShape(topRadius: open ? 9 : 4, bottomRadius: open ? 20 : 7)
                 .fill(Color.black)

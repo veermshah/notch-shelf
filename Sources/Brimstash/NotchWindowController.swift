@@ -113,7 +113,7 @@ final class NotchViewModel: ObservableObject {
         }
         let bannerHeight: CGFloat = activity.detail != nil ? 30 : 0
         if hasNotch {
-            let side: CGFloat = (activity.wide || activity.detail != nil) ? 92 : 58
+            let side: CGFloat = 74
             return CGSize(width: notchSize.width + side * 2 + ears, height: notchSize.height + bannerHeight)
         }
         let width: CGFloat = activity.detail != nil ? 320 : (activity.wide ? 240 : 150)
@@ -355,7 +355,7 @@ final class NotchWindowController: NSObject {
         if buddy.phase == .listening {
             activity = NotchActivity(symbol: "mic.fill", text: "Listening", tint: .red, wide: true)
         } else if buddy.isCapturingScreen {
-            activity = NotchActivity(symbol: "camera.viewfinder", text: "Seeing screen", tint: .red, wide: true)
+            activity = NotchActivity(symbol: "camera.viewfinder", text: "Looking", tint: .red, wide: true)
         } else if buddy.phase == .thinking || buddy.phase == .answering {
             activity = NotchActivity(symbol: "sparkles", text: "Thinking", tint: .purple, wide: true)
         } else if services.eyeBreak.isOnBreak {

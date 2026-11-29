@@ -172,6 +172,7 @@ struct TimerTab: View {
                                 .font(.system(size: 20, weight: .semibold, design: .rounded).monospacedDigit())
                                 .contentTransition(.numericText(countsDown: true))
                         }
+                        .padding(3)
                         .frame(width: 96, height: 96)
                     }
                     VStack(alignment: .leading, spacing: 8) {
@@ -183,7 +184,7 @@ struct TimerTab: View {
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(Theme.secondary)
                             }
-                            Spacer(minLength: 0)
+                            .padding(.bottom, 6)
                             HStack(spacing: 6) {
                                 Button(timer.isPaused ? "Resume" : "Pause") { timer.togglePause() }
                                     .buttonStyle(PillButtonStyle(prominent: true, tint: ActivityTint.orange.color(), width: 84))
@@ -206,7 +207,7 @@ struct TimerTab: View {
                         }
                     }
                     .padding(.top, 26)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 }
             }
             .frame(width: 410)
