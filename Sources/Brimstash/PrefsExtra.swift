@@ -30,6 +30,8 @@ extension Prefs {
         static let deviceBatteries = "deviceBatteries"
         static let lowDeviceBattery = "lowDeviceBattery"
         static let hideFromCapture = "hideFromCapture"
+        static let agentsFollowPointer = "agentsFollowPointer"
+        static let hoverOpens = "hoverOpens"
     }
 
     enum FullScreenMode: String, CaseIterable, Identifiable {
@@ -134,6 +136,9 @@ extension Prefs {
     static var deviceBatteries: Bool { bool(Extra.deviceBatteries, default: true) }
     /// Keep the notch out of screen shares and recordings (macOS's window sharing setting).
     static var hideFromCapture: Bool { bool(Extra.hideFromCapture, default: true) }
+    static var agentsFollowPointer: Bool { bool(Extra.agentsFollowPointer, default: true) }
+    /// Off: the notch opens on a click instead of when the pointer touches it.
+    static var hoverOpens: Bool { bool(Extra.hoverOpens, default: true) }
     static var lowDeviceBattery: Double { defaults.object(forKey: Extra.lowDeviceBattery) as? Double ?? 20 }
 }
 

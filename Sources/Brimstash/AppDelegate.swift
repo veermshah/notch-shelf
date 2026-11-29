@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 import Combine
+import Carbon.HIToolbox
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -66,9 +67,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         notchController = controller
         servicesForMirrors = services
 
-        agents.onChange = { [weak controller] in controller?.recomputeActivity() }
-        agents.onRequest = { [weak controller] in
-            controller?.show(tab: .agents, holdFor: Prefs.agentsTimeout)
+        agents.onChange = { [weak self] in self?.agentsChanged() }
+        NotificationCenter.default.addObserver(self, selector: #selector(hotKeyPressed(_:)), name: HotKeyCenter.pressed, object: nil)
+        agents.onRequest = { [weak self] in
+            guard let self else { return }
+            self.agentsChanged()
+            // With a copy on every display, open the one you're looking at.
+            let point = NSEvent.mouseLocation
+            let target = self.mirrors.first { mirror in
+                NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) }).map {
+                    ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == mirror.screenID
+                } ?? false
+            } ?? self.notchController
+            target?.show(tab: .agents, holdFor: Prefs.agentsTimeout)
         }
         agents.onDone = { [weak controller] session in
             controller?.showPeek(NotchActivity(symbol: "checkmark.circle.fill", text: "Done", tint: .green, wide: true, detail: session.project, subtitle: "Claude finished", kind: .agents), for: 4)
@@ -145,12 +156,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Coding agents
 
+    private static let allowKeyID: UInt32 = 5
+    private static let denyKeyID: UInt32 = 6
+
+    private func agentsChanged() {
+        let waiting = !agents.requests.isEmpty
+        notchController?.followPointer = waiting && Prefs.agentsFollowPointer
+        // Control-Option-Command-Y and -N answer the first request, and exist only while one waits.
+        if waiting {
+            let mods = UInt32(controlKey | optionKey | cmdKey)
+            let allow = HotKeyCenter.shared.register(id: Self.allowKeyID, keyCode: UInt32(kVK_ANSI_Y), modifiers: mods)
+            let deny = HotKeyCenter.shared.register(id: Self.denyKeyID, keyCode: UInt32(kVK_ANSI_N), modifiers: mods)
+            if agents.answerKeysWork != (allow && deny) { agents.answerKeysWork = allow && deny }
+        } else {
+            HotKeyCenter.shared.unregister(id: Self.allowKeyID)
+            HotKeyCenter.shared.unregister(id: Self.denyKeyID)
+        }
+        notchController?.recomputeActivity()
+    }
+
+    @objc private func hotKeyPressed(_ note: Notification) {
+        guard let id = note.userInfo?["id"] as? UInt32, id == Self.allowKeyID || id == Self.denyKeyID,
+              let request = agents.requests.first else { return }
+        let allow = id == Self.allowKeyID
+        agents.decide(request, allow ? .allow : .deny)
+        notchController?.showPeek(NotchActivity(symbol: allow ? "checkmark.circle.fill" : "xmark.circle.fill", text: allow ? "Allowed" : "Denied", tint: allow ? .good : .info, wide: true, kind: .agents), for: 1.5)
+    }
+
     private func agentActivity(_ urgency: NotchWindowController.AgentUrgency) -> NotchActivity? {
         guard Prefs.agentsEnabled else { return nil }
         switch urgency {
         case .urgent:
             if let request = agents.requests.first {
-                return NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .needsYou, wide: true, detail: request.project, subtitle: AgentCenter.verb(for: request.tool), kind: .agents, deadline: request.receivedAt.addingTimeInterval(Prefs.agentsTimeout))
+                return NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .needsYou, wide: true, detail: agents.label(for: request), subtitle: AgentCenter.verb(for: request.tool), kind: .agents, deadline: request.receivedAt.addingTimeInterval(Prefs.agentsTimeout), code: request.detail.isEmpty ? request.tool : request.detail, keyHint: agents.answerKeysWork ? "⌃⌥⌘Y Allow · ⌃⌥⌘N Deny" : nil)
             }
             let waiting = agents.sessions.filter { $0.state == .waiting }
             guard !waiting.isEmpty else { return nil }

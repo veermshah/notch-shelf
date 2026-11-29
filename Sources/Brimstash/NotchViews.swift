@@ -35,13 +35,18 @@ struct NotchRootView: View {
                 .transition(.blurScale)
             }
         }
-        .frame(width: size.width, height: size.height)
+        // Top-aligned, so a tab that's a little too tall can never push the tab row up.
+        .frame(width: size.width, height: size.height, alignment: .top)
         .clipShape(shape)
         .overlay(
             shape.stroke(Color.white.opacity(model.isDropTargeted ? 0.35 : 0), lineWidth: 1.5)
         )
         .shadow(color: .black.opacity(model.isExpanded ? 0.55 : 0), radius: 16, y: 8)
         .contentShape(Rectangle())
+        .onTapGesture {
+            // With hover-to-open turned off, a click opens it.
+            if !model.isExpanded { model.requestExpand?() }
+        }
         .onDrop(of: [UTType.fileURL], isTargeted: $model.isDropTargeted) { providers in
             services.shelf.add(providers: providers)
             return true
@@ -134,6 +139,26 @@ struct CollapsedActivityView: View {
                     .frame(height: 26)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
+            if let code = activity.code {
+                // The exact command, so you can decide without opening the panel.
+                HStack(spacing: 8) {
+                    Text(code)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(Color.white.opacity(0.78))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    if let hint = activity.keyHint {
+                        Text(hint)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Theme.tertiary)
+                            .fixedSize()
+                    }
+                }
+                .padding(.horizontal, 18)
+                .frame(height: 20)
+                .padding(.bottom, 2)
+            }
         }
     }
 
@@ -177,7 +202,7 @@ struct CollapsedActivityView: View {
     @ViewBuilder
     private func trailingContent(tint: Color) -> some View {
         if activity.kind == .privacy {
-            PrivacyDot()
+            EmptyView()
         } else if let level = activity.level {
             HStack(spacing: 6) {
                 LevelMeter(level: level, tint: tint)
@@ -457,7 +482,7 @@ private struct StatusCluster: View {
             } else if buddy.isCapturingScreen {
                 Label("Seeing screen", systemImage: "camera.viewfinder").foregroundStyle(ActivityTint.privacy.color())
             }
-            if timer.isRunning {
+            if timer.isRunning, model.tab != .timer {
                 HStack(spacing: 4) {
                     ZStack {
                         Circle().stroke(Color.white.opacity(0.18), lineWidth: 2)
@@ -472,10 +497,14 @@ private struct StatusCluster: View {
                 .help("Timer, \(timer.displayText) left")
             }
             if caffeinate.isActive {
-                Image(systemName: "cup.and.saucer.fill")
-                    .help("Keeping your Mac awake")
+                Button { withAnimation(Motion.spring(response: 0.35, dampingFraction: 0.85)) { model.tab = .controls } } label: {
+                    Label("Awake", systemImage: "cup.and.saucer")
+                }
+                .buttonStyle(.plain)
+                .help("Keeping your Mac awake. Click for Keep Awake.")
             }
-            if battery.state.hasBattery, !(model.tab == .home && !Prefs.list(Prefs.Extra.hiddenHomeCards).contains(HomeCard.battery.rawValue)) {
+            // macOS already shows the battery in the menu bar; here it only appears when it's low.
+            if battery.state.hasBattery, battery.state.percent <= 20, !(battery.state.isCharging || battery.state.isPluggedIn) {
                 BatteryGlyph(state: battery.state)
                     .help(battery.state.summary)
             }

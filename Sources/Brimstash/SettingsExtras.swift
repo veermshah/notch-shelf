@@ -63,7 +63,7 @@ struct LayoutSettings: View {
             } header: {
                 Text("Tabs")
             } footer: {
-                Text("Drag to reorder. Home always comes first. Coding agents shows up once it's on.")
+                Caption("Drag to reorder. Home always comes first. Coding agents shows up once it's on.")
             }
 
             Section("Home") {
@@ -88,7 +88,7 @@ struct LayoutSettings: View {
             } header: {
                 Text("Show in the closed notch")
             } footer: {
-                Text("Turn off anything you'd rather not see while the notch is closed.")
+                Caption("Turn off anything you'd rather not see while the notch is closed.")
             }
         }
         .formStyle(.grouped)
@@ -103,6 +103,8 @@ struct DisplaySettings: View {
     @AppStorage(Prefs.Extra.hiddenApps) private var hiddenApps = ""
     @AppStorage(Prefs.Extra.ignoredPlayers) private var ignoredPlayers = ""
     @AppStorage(Prefs.Extra.hideFromCapture) private var hideFromCapture = true
+    @AppStorage(Prefs.Extra.agentsEnabled) private var agentsEnabled = false
+    @AppStorage(Prefs.Extra.agentsFollowPointer) private var followPointer = true
 
     private var apps: [String] { hiddenApps.split(separator: ",").map(String.init) }
 
@@ -113,15 +115,24 @@ struct DisplaySettings: View {
             } header: {
                 Text("Screen sharing")
             } footer: {
-                Text("Calls and screenshots won't show the notch, clipboard or notes. A few capture tools ignore this; add those apps below.")
+                Caption("Calls and screenshots won't show the notch, clipboard or notes. A few capture tools ignore this; add those apps below.")
             }
 
-            Section("Where") {
+            Section {
                 Picker("Show on", selection: $showOn) {
                     ForEach(Prefs.ShowOn.allCases) { Text($0.title).tag($0.rawValue) }
                 }
+                if agentsEnabled {
+                    Toggle("Claude Code requests follow your pointer", isOn: $followPointer)
+                }
                 Picker("In full screen apps", selection: $fullScreen) {
                     ForEach(Prefs.FullScreenMode.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+            } header: {
+                Text("Where")
+            } footer: {
+                if agentsEnabled && followPointer {
+                    Caption("Requests show on the display you're using, even over full screen apps. Apps in the list below still hide them. Hidden from screen shares like the rest of Brimstash.")
                 }
             }
 
@@ -143,7 +154,7 @@ struct DisplaySettings: View {
             } header: {
                 Text("Hide while these apps are in front")
             } footer: {
-                Text("Handy for presentations, games and screen sharing.")
+                Caption("Handy for presentations, games and screen sharing.")
             }
 
             Section("Music") {
@@ -196,6 +207,11 @@ struct AgentSettings: View {
         Form {
             Section {
                 Toggle("Show Claude Code sessions in the notch", isOn: $enabled)
+                if enabled && !installed {
+                    Label("Not connected yet, so nothing reaches the notch. Use Review and Connect below.", systemImage: "exclamationmark.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Text("When Claude Code wants to run something, Allow Once or Deny right from the notch. Nothing is ever allowed for you, and Brimstash only talks to Claude Code on this Mac.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -210,7 +226,7 @@ struct AgentSettings: View {
                     if installed {
                         Button("Disconnect", action: uninstall)
                     } else {
-                        Button("Connect…") { showPreview = true }
+                        Button("Review and Connect…") { showPreview = true }
                             .disabled(!enabled)
                     }
                 }
@@ -225,7 +241,7 @@ struct AgentSettings: View {
             } header: {
                 Text("Claude Code")
             } footer: {
-                Text("Connect adds a few lines to Claude Code's settings file, after backing it up. Disconnect takes out only those lines.")
+                Caption("Connect shows the exact lines first, then adds them to your user settings, ~/.claude/settings.json, next to any hooks you already have. Nothing is replaced and a backup is saved first. Project settings aren't touched. Disconnect removes only Brimstash's lines.")
             }
         }
         .formStyle(.grouped)
@@ -257,7 +273,7 @@ struct AgentSettings: View {
     }
 }
 
-private struct HookPreview: View {
+struct HookPreview: View {
     var onInstall: () -> Void
     var onCancel: () -> Void
 
@@ -358,5 +374,19 @@ struct FeatureToggles: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// A Settings footer: small, gray, and left-aligned under its section.
+struct Caption: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

@@ -51,7 +51,7 @@ What does not leave your Mac:
 - **Your voice.** Buddy uses Apple's speech recognizer with on-device recognition required, so audio never leaves the Mac. If on-device recognition isn't available, voice is turned off rather than sent to Apple, and you can still type.
 - **Spoken answers.** Read aloud with the built-in macOS voices.
 - **Screenshots** are taken only at the moment you ask, sent once, and not saved. While it captures, the notch shows a red "Seeing screen" indicator (and macOS shows its own screen recording indicator).
-- **Clipboard history** is off by default, kept in memory only, cleared when you quit, and skips items that password managers mark as concealed.
+- **Clipboard history** is off by default, kept in memory only, cleared when you quit, and skips items that password managers mark as concealed and anything that looks like an API key, token or secret line (like `sk-...`, `ghp_...` or `API_KEY=...`).
 - **Calendar, music, camera:** read on this Mac. Apple Music album art and lyrics are read from the Music app. The camera runs only while the Mirror tab is open.
 - **Notes, Bluetooth, sound, Shortcuts, battery health, window snapping:** all local. Notes are a text file in the app's data folder.
 - **Coding agents** (off until you turn it on and press Install): Claude Code's hooks send each session's folder, state and permission requests to Brimstash over a Unix socket at `~/Library/Application Support/Brimstash/agents.sock` that only your user can open. Nothing is allowed for you, and if you don't answer, Claude Code asks in the terminal as usual. Install backs up `~/.claude/settings.json` first; Remove takes out only Brimstash's lines.

@@ -55,6 +55,25 @@ final class ClipboardHistory: ObservableObject {
         entries.removeAll()
     }
 
+    /// API keys, tokens and secret lines copied from a terminal or a dashboard are never kept.
+    static func looksSecret(_ text: String) -> Bool {
+        if text.contains("-----BEGIN") { return true }
+        let oneLine = !text.contains("\n")
+        if oneLine, !text.contains(" ") {
+            let prefixes = ["sk-", "ghp_", "gho_", "ghu_", "ghs_", "github_pat_", "glpat-", "xoxb-", "xoxp-", "xoxa-", "AKIA", "ASIA", "AIza", "eyJ", "npm_", "pypi-"]
+            if prefixes.contains(where: { text.hasPrefix($0) }) { return true }
+        }
+        // NAME=value lines, like an .env file, where the name says it's secret.
+        for line in text.split(separator: "\n") {
+            let parts = line.split(separator: "=", maxSplits: 1)
+            guard parts.count == 2 else { continue }
+            let name = parts[0].trimmingCharacters(in: .whitespaces).uppercased().replacingOccurrences(of: "EXPORT ", with: "")
+            guard !name.contains(" "), !parts[1].trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+            if ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD"].contains(where: { name.contains($0) }) { return true }
+        }
+        return false
+    }
+
     private func poll() {
         let count = pasteboard.changeCount
         guard count != lastChangeCount else { return }
@@ -70,7 +89,7 @@ final class ClipboardHistory: ObservableObject {
         guard types.isDisjoint(with: Self.skippedTypes) else { return }
         guard let text = pasteboard.string(forType: .string) else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, text.count <= 20_000 else { return }
+        guard !trimmed.isEmpty, text.count <= 20_000, !Self.looksSecret(trimmed) else { return }
 
         entries.removeAll { $0.text == text }
         let app = NSWorkspace.shared.frontmostApplication?.localizedName

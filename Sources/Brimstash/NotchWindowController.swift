@@ -102,6 +102,10 @@ struct NotchActivity: Equatable {
     var kind: ActivityKind = .other
     /// When an answer is due (a Claude Code request): the closed notch shows a ring that drains until then.
     var deadline: Date? = nil
+    /// The exact command or path a Claude Code request is about, shown under the banner.
+    var code: String? = nil
+    /// The keys that answer it, shown beside the command ("⌃⌥⌘Y Allow · ⌃⌥⌘N Deny").
+    var keyHint: String? = nil
 }
 
 /// Shared state between the window controller and the SwiftUI views.
@@ -115,6 +119,8 @@ final class NotchViewModel: ObservableObject {
     @Published var notchSize = CGSize(width: 200, height: 32)
     @Published var topInset: CGFloat = 32
     @Published var tab: NotchTab = .home
+    /// Opens the panel (a click on the closed notch).
+    var requestExpand: (() -> Void)?
     /// The tab icon under the pointer, whose name shows below it.
     @Published var hoveredTab: NotchTab?
     @Published var activity: NotchActivity?
@@ -140,12 +146,12 @@ final class NotchViewModel: ObservableObject {
         guard let activity else {
             return CGSize(width: notchSize.width + ears, height: notchSize.height)
         }
-        let bannerHeight: CGFloat = activity.detail != nil ? 30 : 0
+        let bannerHeight: CGFloat = (activity.detail != nil ? 30 : 0) + (activity.code != nil ? 20 : 0)
         if hasNotch {
-            let side: CGFloat = 82
+            let side: CGFloat = activity.code != nil ? 110 : 82
             return CGSize(width: notchSize.width + side * 2 + ears, height: notchSize.height + bannerHeight)
         }
-        let width: CGFloat = activity.detail != nil ? 320 : (activity.wide ? 240 : 150)
+        let width: CGFloat = activity.code != nil ? 420 : (activity.detail != nil ? 320 : (activity.wide ? 240 : 150))
         return CGSize(width: width + ears, height: 24 + bannerHeight)
     }
 
@@ -215,10 +221,22 @@ final class NotchWindowController: NSObject {
 
     var isPinned: Bool { model.isPinned }
 
+    /// While a Claude Code request waits, the notch moves to the display with the pointer (Settings, Displays).
+    var followPointer = false {
+        didSet {
+            guard followPointer != oldValue else { return }
+            if model.isExpanded { relayoutAfterCollapse = true } else { layout() }
+            applyVisibility()
+        }
+    }
+    private var relayoutAfterCollapse = false
+
     /// Set for the extra copies on other displays ("Show on: All displays"); nil means follow Settings.
     private let fixedScreen: NSScreen?
     private enum Suppression { case none, activitiesOnly, hidden }
     private var suppression: Suppression = .none
+    /// Whether the suppression comes from a full screen app (a Claude Code request still shows then).
+    private var suppressedByFullScreen = false
 
     var screenID: CGDirectDisplayID? {
         screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
@@ -234,6 +252,7 @@ final class NotchWindowController: NSObject {
     func start() {
         layout()
         observeSystem()
+        model.requestExpand = { [weak self] in self?.expand() }
         shelfKeys.start(
             shelf: services.shelf,
             isShelfShowing: { [weak self] in self?.model.isExpanded == true && self?.model.tab == .shelf },
@@ -322,7 +341,7 @@ final class NotchWindowController: NSObject {
                 self?.showPeek(NotchActivity(
                     symbol: device.symbol,
                     text: lowest.map { "\($0)%" } ?? (connected ? "Connected" : "Disconnected"),
-                    tint: low ? .needsYou : (connected ? .blue : .white),
+                    tint: low ? .needsYou : .info,
                     wide: true,
                     level: lowest.map { Double($0) / 100 },
                     detail: device.name,
@@ -380,6 +399,7 @@ final class NotchWindowController: NSObject {
     func startMirror(of source: NotchWindowController) {
         layout()
         observeSystem()
+        model.requestExpand = { [weak self] in self?.expand() }
         source.model.$activity
             .receive(on: RunLoop.main)
             .sink { [weak self] activity in
@@ -446,11 +466,13 @@ final class NotchWindowController: NSObject {
     @objc func updateVisibility() {
         let front = NSWorkspace.shared.frontmostApplication
         var next: Suppression = .none
+        suppressedByFullScreen = false
         if let id = front?.bundleIdentifier, Prefs.hiddenApps.contains(id) {
             next = .hidden
         } else if Prefs.fullScreenMode != .show, let screen, let pid = front?.processIdentifier,
                   pid != ProcessInfo.processInfo.processIdentifier, Self.isFullScreen(pid: pid, on: screen) {
             next = Prefs.fullScreenMode == .hide ? .hidden : .activitiesOnly
+            suppressedByFullScreen = true
         }
         suppression = next
         model.expandSuppressed = next != .none
@@ -460,12 +482,15 @@ final class NotchWindowController: NSObject {
 
     private func applyVisibility() {
         guard let panel else { return }
-        let visible: Bool
+        var visible: Bool
         switch suppression {
         case .none: visible = true
         case .activitiesOnly: visible = model.activity != nil || model.isExpanded
         case .hidden: visible = model.isExpanded && model.isPinned
         }
+        // A waiting Claude Code request shows over full screen apps when it follows the pointer.
+        let urgentAsk = model.activity?.kind == .agents && model.activity?.deadline != nil
+        if !visible, suppressedByFullScreen, urgentAsk, Prefs.agentsFollowPointer { visible = true }
         if visible {
             if !panel.isVisible { panel.orderFrontRegardless() }
         } else if panel.isVisible {
@@ -565,7 +590,7 @@ final class NotchWindowController: NSObject {
             candidates.append(NotchActivity(symbol: "cup.and.saucer.fill", text: "Awake", tint: .yellow, wide: true, kind: .awake))
         }
         if !services.shelf.items.isEmpty {
-            candidates.append(NotchActivity(symbol: "tray.full.fill", text: "\(services.shelf.items.count)", tint: .blue, kind: .shelf))
+            candidates.append(NotchActivity(symbol: "tray.full.fill", text: "\(services.shelf.items.count)", tint: .info, kind: .shelf))
         }
         if Prefs.privacyDot, model.micInUse || model.cameraInUse {
             // Alone it's just the symbol and a small dot; with anything else showing, the dot rides along on the right.
@@ -603,7 +628,7 @@ final class NotchWindowController: NSObject {
     private func shelfCountChanged(_ count: Int) {
         if count > lastShelfCount, !model.isExpanded {
             let added = count - lastShelfCount
-            showPeek(NotchActivity(symbol: "tray.and.arrow.down.fill", text: added == 1 ? "Added" : "+\(added)", tint: .blue, wide: true, kind: .shelf))
+            showPeek(NotchActivity(symbol: "tray.and.arrow.down.fill", text: added == 1 ? "Added" : "+\(added)", tint: .info, wide: true, kind: .shelf))
         }
         lastShelfCount = count
     }
@@ -629,7 +654,7 @@ final class NotchWindowController: NSObject {
 
     private func targetScreen() -> NSScreen? {
         if let fixedScreen { return fixedScreen }
-        if Prefs.showOn == .pointer {
+        if Prefs.showOn == .pointer || followPointer {
             let point = NSEvent.mouseLocation
             if let under = NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) }) { return under }
         }
@@ -725,7 +750,13 @@ final class NotchWindowController: NSObject {
     }
 
     @objc private func finishCollapse() {
-        if !model.isExpanded { applyFrame() }
+        guard !model.isExpanded else { return }
+        if relayoutAfterCollapse {
+            relayoutAfterCollapse = false
+            layout()
+        } else {
+            applyFrame()
+        }
     }
 
     // MARK: Pointer tracking
@@ -736,7 +767,7 @@ final class NotchWindowController: NSObject {
         let now = Date()
 
         // "Display with the pointer": follow the pointer to another display while closed.
-        if fixedScreen == nil, !model.isExpanded, Prefs.showOn == .pointer, !NSMouseInRect(point, screen.frame, false),
+        if fixedScreen == nil, !model.isExpanded, Prefs.showOn == .pointer || followPointer, !NSMouseInRect(point, screen.frame, false),
            NSScreen.screens.contains(where: { NSMouseInRect(point, $0.frame, false) }) {
             layout()
             return
@@ -772,7 +803,7 @@ final class NotchWindowController: NSObject {
             if hovering != model.isHovering {
                 withAnimation(Motion.spring(response: 0.3, dampingFraction: 0.7)) { model.isHovering = hovering }
             }
-            if hovering && !model.expandSuppressed {
+            if hovering && !model.expandSuppressed && Prefs.hoverOpens {
                 if let since = insideSince {
                     if now.timeIntervalSince(since) >= Prefs.hoverDelay {
                         insideSince = nil

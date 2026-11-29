@@ -127,7 +127,7 @@ private struct WelcomeStep: View {
 private struct ShelfStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            StepHeader(symbol: "tray.and.arrow.down.fill", title: "Hover to open, drop to keep", subtitle: "Move your pointer to the notch and it opens. Drag a file up there and the shelf holds it. The file stays where it was.")
+            StepHeader(symbol: "tray.and.arrow.down.fill", title: "Hover to open, drop to keep", subtitle: "Move your pointer to the notch and it opens. Drag a file up there and the shelf holds it. The file stays where it was. If hovering gets in the way, Settings can make it open only on a click.")
             TabLegend()
             VStack(alignment: .leading, spacing: 10) {
                 Tip(symbol: "keyboard", text: "Control-Option-N opens or closes it from anywhere.")
@@ -216,13 +216,13 @@ private struct ExtrasStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            StepHeader(symbol: "slider.horizontal.3", title: "In the notch", subtitle: "Turn on what you want. You can change any of this later in Settings.")
+            StepHeader(symbol: "rectangle.topthird.inset.filled", title: "In the notch", subtitle: "Turn on what you want. You can change any of this later in Settings.")
             ToggleRow(symbol: "music.note", title: "Music in the notch", detail: "Shows what's playing in Music or Spotify, with controls. macOS asks once to let Brimstash control them.", isOn: $showMusic)
             ToggleRow(symbol: "calendar", title: "Today's calendar", detail: calendarDetail, isOn: $calendarEnabled)
                 .onChange(of: calendarEnabled) { enabled in
                     if enabled { calendar.enable() }
                 }
-            ToggleRow(symbol: "doc.on.clipboard", title: "Clipboard history", detail: "Keeps the last 200 things you copied, in memory only. Skips passwords.", isOn: $clipboardEnabled)
+            ToggleRow(symbol: "doc.on.clipboard", title: "Clipboard history", detail: "Keeps the last 200 things you copied, in memory only. Skips passwords and anything that looks like an API key or token.", isOn: $clipboardEnabled)
             ToggleRow(symbol: "bolt.fill", title: "Charging and low battery alerts", detail: "A quick flash in the notch when you plug in or drop to 20% and 10%.", isOn: $batteryAlerts)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -243,7 +243,16 @@ private struct ControlsStep: View {
     @AppStorage(Prefs.Key.eyeBreaks) private var eyeBreaks = false
     @AppStorage(Prefs.Key.bluetoothEnabled) private var bluetoothEnabled = false
     @AppStorage(Prefs.Key.snapEnabled) private var snapEnabled = false
+    @AppStorage(Prefs.Extra.agentsEnabled) private var agentsEnabled = false
     @State private var trusted = WindowSnapper.isTrusted
+    @State private var hooksInstalled = ClaudeHooksInstaller.isInstalled
+    @State private var showHooks = false
+
+    private var agentsDetail: String {
+        hooksInstalled
+            ? "Connected. Requests show on the display you're using."
+            : "Allow or deny Claude Code's requests from the notch. You review the exact change to Claude Code's settings before anything is written."
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -258,8 +267,21 @@ private struct ControlsStep: View {
                 .onChange(of: snapEnabled) { enabled in
                     if enabled && !WindowSnapper.isTrusted { WindowSnapper.requestAccess() }
                 }
+            ToggleRow(symbol: "chevron.left.forwardslash.chevron.right", title: "Claude Code requests", detail: agentsDetail, isOn: $agentsEnabled)
+            if agentsEnabled && !hooksInstalled {
+                Button("Review and Connect…") { showHooks = true }
+                    .buttonStyle(OnboardingButtonStyle(prominent: false))
+                    .padding(.leading, 34)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .sheet(isPresented: $showHooks) {
+            HookPreview(onInstall: {
+                showHooks = false
+                _ = try? ClaudeHooksInstaller.install()
+                hooksInstalled = ClaudeHooksInstaller.isInstalled
+            }, onCancel: { showHooks = false })
+        }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
             trusted = WindowSnapper.isTrusted
         }
@@ -282,7 +304,7 @@ private struct BuddyStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            StepHeader(symbol: "sparkles", title: "Buddy, powered by Claude", subtitle: "Hold Control and Option and ask about anything on your screen. Claude answers in the notch and can point at the right button. Buddy is optional. Everything else works without it.")
+            StepHeader(symbol: "sparkles", title: "Buddy, powered by Claude", subtitle: "Hold Control and Option and ask about anything on your screen. Claude answers in the notch and can point at the right button. Buddy is optional. Everything else works without it. Only holding Control and Option by themselves starts it. Shortcuts like Control-Option-N never do.")
             Text("Sent to Anthropic only when you ask: your question as text, a screenshot of the screen under your pointer (or just the area you circled), and the recent chat. Your voice never leaves your Mac.")
                 .font(.system(size: 12))
                 .foregroundStyle(Color.white.opacity(0.6))
@@ -292,7 +314,7 @@ private struct BuddyStep: View {
                 Text("Turn on Buddy").font(.system(size: 13, weight: .semibold))
                 Spacer()
                 Toggle("", isOn: $enabled)
-                    .toggleStyle(.switch)
+                    .toggleStyle(NotchSwitchStyle(size: CGSize(width: 36, height: 22)))
                     .labelsHidden()
             }
             .onChange(of: enabled) { _ in buddy.updateHotKey() }
@@ -350,7 +372,7 @@ private struct BuddyStep: View {
                     Text("Circle to search: Control-Option-S, then draw around anything").font(.system(size: 13))
                     Spacer()
                     Toggle("", isOn: $circleSearch)
-                        .toggleStyle(.switch)
+                        .toggleStyle(NotchSwitchStyle(size: CGSize(width: 36, height: 22)))
                         .labelsHidden()
                 }
                 Text("If you just allowed Screen Recording, macOS may ask you to quit and reopen Brimstash.")
@@ -394,8 +416,12 @@ private struct DoneStep: View {
                 .foregroundStyle(Color.white.opacity(0.75))
             Tip(symbol: "text.aligncenter", text: "Write a note, then press Control-Option-P to read it under your camera.")
                 .fixedSize()
-            Toggle("Open Brimstash when I log in", isOn: $launchAtLogin)
-                .toggleStyle(.switch)
+            HStack(spacing: 10) {
+                Text("Open Brimstash when I log in").font(.system(size: 13))
+                Toggle("", isOn: $launchAtLogin)
+                    .toggleStyle(NotchSwitchStyle(size: CGSize(width: 36, height: 22)))
+                    .labelsHidden()
+            }
                 .onChange(of: launchAtLogin) { enabled in
                     if enabled {
                         try? SMAppService.mainApp.register()
@@ -453,7 +479,7 @@ private struct NotchDemo: View {
                                 ZStack {
                                     Circle().stroke(Color.white.opacity(0.15), lineWidth: 3)
                                     Circle().trim(from: 0, to: 0.84)
-                                        .stroke(Color(red: 0.30, green: 0.85, blue: 0.45), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                                        .stroke(Color.white.opacity(0.9), style: StrokeStyle(lineWidth: 3, lineCap: .round))
                                         .rotationEffect(.degrees(-90))
                                 }
                                 .frame(width: 30, height: 30)
@@ -481,22 +507,19 @@ private struct NotchDemo: View {
 private struct TabLegend: View {
     var body: some View {
         let tabs = NotchTab.allCases.filter { $0 != .agents }
-        let half = (tabs.count + 1) / 2
-        HStack(alignment: .top, spacing: 28) {
-            ForEach([Array(tabs.prefix(half)), Array(tabs.dropFirst(half))], id: \.self) { column in
-                VStack(alignment: .leading, spacing: 7) {
-                    ForEach(column) { tab in
-                        HStack(spacing: 8) {
-                            Image(systemName: tab.symbol)
-                                .font(.system(size: 14))
-                                .frame(width: 20)
-                                .foregroundStyle(Color.white.opacity(0.85))
-                            Text(tab.title)
-                                .font(.system(size: 12))
-                                .foregroundStyle(Color.white.opacity(0.8))
-                        }
-                    }
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .leading), count: 3), alignment: .leading, spacing: 6) {
+            ForEach(tabs) { tab in
+                HStack(spacing: 8) {
+                    Image(systemName: tab.symbol)
+                        .font(.system(size: 14))
+                        .frame(width: 20, height: 22)
+                        .foregroundStyle(Color.white.opacity(0.85))
+                    Text(tab.title)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.white.opacity(0.8))
+                        .lineLimit(1)
                 }
+                .frame(height: 22)
             }
         }
         .padding(12)
@@ -515,6 +538,7 @@ private struct StepHeader: View {
             Image(systemName: symbol)
                 .font(.system(size: 30))
                 .foregroundStyle(Color.purple)
+                .frame(width: 36, height: 36, alignment: .leading)
             Text(title)
                 .font(.system(size: 24, weight: .bold, design: .rounded))
             Text(subtitle)
@@ -562,7 +586,7 @@ private struct ToggleRow: View {
             }
             Spacer()
             Toggle("", isOn: $isOn)
-                .toggleStyle(.switch)
+                .toggleStyle(NotchSwitchStyle(size: CGSize(width: 36, height: 22)))
                 .labelsHidden()
         }
     }

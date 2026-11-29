@@ -131,7 +131,7 @@ private struct BluetoothCard: View {
                 } else if bluetooth.devices.isEmpty {
                     HintText(text: "No paired devices. If macOS asked for Bluetooth access, allow it in System Settings, Privacy & Security, Bluetooth.")
                 } else {
-                    ScrollView(.vertical, showsIndicators: false) {
+                    FadingScroll(bottom: 16) {
                         VStack(spacing: 3) {
                             ForEach(bluetooth.devices) { device in
                                 Button { bluetooth.toggle(device) } label: {
@@ -140,18 +140,18 @@ private struct BluetoothCard: View {
                                             .font(.system(size: 11, weight: .semibold))
                                             .foregroundStyle(device.isConnected ? Color.white : Color.white.opacity(0.6))
                                             .frame(width: 24, height: 24)
-                                            .background(Circle().fill(device.isConnected ? ActivityTint.blue.color() : Color.white.opacity(0.1)))
+                                            .background(Circle().fill(device.isConnected ? Color.white.opacity(0.22) : Color.white.opacity(0.1)))
                                         Text(device.name)
                                             .font(.system(size: 12))
                                             .lineLimit(1)
                                         Spacer(minLength: 4)
                                         if bluetooth.busyID == device.id {
                                             ProgressView().controlSize(.mini)
-                                        } else if device.isConnected, let level = batteries.battery(for: device.name)?.short {
-                                            Text(level)
+                                        } else if device.isConnected, let level = batteries.battery(for: device.name)?.lowest {
+                                            Text("\(level)%")
                                                 .font(.system(size: 10.5, weight: .medium).monospacedDigit())
                                                 .foregroundStyle(Theme.secondary)
-                                                .help(batteries.battery(for: device.name)?.long ?? "")
+                                                .help(batteries.battery(for: device.name)?.compact ?? "")
                                             Circle()
                                                 .fill(ActivityTint.green.color())
                                                 .frame(width: 6, height: 6)
@@ -206,7 +206,7 @@ private struct ShortcutsCard: View {
                 if shortcuts.names.isEmpty {
                     HintText(text: "Your Shortcuts show up here. Make some in the Shortcuts app.")
                 } else {
-                    ScrollView(.vertical, showsIndicators: false) {
+                    FadingScroll(bottom: 16) {
                         VStack(spacing: 2) {
                             ForEach(shortcuts.names, id: \.self) { name in
                                 ShortcutRow(name: name, isRunning: shortcuts.running == name) { shortcuts.run(name) }

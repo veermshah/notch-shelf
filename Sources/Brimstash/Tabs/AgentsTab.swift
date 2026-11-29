@@ -25,7 +25,7 @@ struct AgentsTab: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             ForEach(agents.sessions.sorted { $0.updatedAt > $1.updatedAt }) { session in
-                                SessionChip(session: session) { agents.focus(session) }
+                                SessionChip(session: session, label: agents.label(forSession: session.id)) { agents.focus(session) }
                             }
                         }
                     }
@@ -42,7 +42,7 @@ struct AgentsTab: View {
                         ScrollView(.vertical, showsIndicators: false) {
                             VStack(spacing: 4) {
                                 ForEach(agents.sessions.sorted { $0.updatedAt > $1.updatedAt }) { session in
-                                    SessionRow(session: session) { agents.focus(session) }
+                                    SessionRow(session: session, label: agents.label(forSession: session.id)) { agents.focus(session) }
                                 }
                             }
                         }
@@ -56,6 +56,7 @@ struct AgentsTab: View {
 /// A session as a small chip: its state dot and project; click to bring its terminal forward.
 private struct SessionChip: View {
     let session: AgentCenter.Session
+    var label: String
     var focus: () -> Void
     @State private var hover = false
 
@@ -63,7 +64,7 @@ private struct SessionChip: View {
         Button(action: focus) {
             HStack(spacing: 6) {
                 Circle().fill(SessionRow.color(for: session.state)).frame(width: 6, height: 6)
-                Text(session.project).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
+                Text(label).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
                 Text(session.state.title).font(.system(size: 10.5)).foregroundStyle(Theme.tertiary)
             }
             .padding(.horizontal, 10)
@@ -78,6 +79,7 @@ private struct SessionChip: View {
 
 private struct SessionRow: View {
     let session: AgentCenter.Session
+    var label: String
     var focus: () -> Void
     @State private var isHovering = false
 
@@ -87,7 +89,7 @@ private struct SessionRow: View {
                 Circle()
                     .fill(color)
                     .frame(width: 8, height: 8)
-                Text(session.project)
+                Text(label)
                     .font(.system(size: 12.5, weight: .medium))
                     .lineLimit(1)
                 Text(session.folder)
@@ -117,7 +119,7 @@ private struct SessionRow: View {
 
     static func color(for state: AgentCenter.State) -> Color {
         switch state {
-        case .working: return ActivityTint.purple.color()
+        case .working: return ActivityTint.info.color().opacity(0.9)
         case .waiting: return ActivityTint.needsYou.color()
         case .idle: return ActivityTint.green.color()
         }
@@ -132,12 +134,14 @@ private struct RequestCard: View {
     @State private var remaining: CGFloat = 1
     @State private var askHover = false
 
+    private var deadline: Date { request.receivedAt.addingTimeInterval(Prefs.agentsTimeout) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "hand.raised.fill")
                     .foregroundStyle(ActivityTint.needsYou.color())
-                Text("\(request.project) \(AgentCenter.verb(for: request.tool))")
+                Text("\(agents.label(for: request)) \(AgentCenter.verb(for: request.tool))")
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
                 Text(request.tool)
@@ -150,7 +154,7 @@ private struct RequestCard: View {
                         .foregroundStyle(Theme.secondary)
                 }
             }
-            // The whole command or path, scrollable past 88 points, never cut short.
+            // The whole command or path, scrollable past 64 points, never cut short.
             ScrollView(.vertical) {
                 Text(request.detail.isEmpty ? request.tool : request.detail)
                     .font(.system(size: 11.5, design: .monospaced))
@@ -163,6 +167,8 @@ private struct RequestCard: View {
             .fixedSize(horizontal: false, vertical: true)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.35)))
 
+            Spacer(minLength: 0)
+
             // Time left to answer before Claude Code asks in its terminal instead.
             GeometryReader { proxy in
                 Capsule()
@@ -171,28 +177,44 @@ private struct RequestCard: View {
             }
             .frame(height: 2)
             .onAppear {
-                let left = request.receivedAt.addingTimeInterval(Prefs.agentsTimeout).timeIntervalSinceNow
+                let left = deadline.timeIntervalSinceNow
                 remaining = left > 0 ? 1 : 0
                 if left > 0 { withAnimation(.linear(duration: left)) { remaining = 0 } }
             }
 
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Button("Allow Once") { agents.decide(request, .allow) }
                     .buttonStyle(PillButtonStyle(prominent: true, tint: ActivityTint.good.color()))
+                if agents.answerKeysWork { keyHint("⌃⌥⌘Y") }
                 Button("Deny") { agents.decide(request, .deny) }
                     .buttonStyle(PillButtonStyle())
-                Spacer()
+                    .padding(.leading, 4)
+                if agents.answerKeysWork { keyHint("⌃⌥⌘N") }
+                Spacer(minLength: 8)
+                (Text("\(agents.terminalName(for: request)) asks in ") + Text(timerInterval: Date()...max(Date(), deadline), countsDown: true))
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(Theme.secondary)
+                    .lineLimit(1)
+                Text("·").font(.system(size: 11)).foregroundStyle(Theme.tertiary)
                 Button { agents.askInTerminal(request) } label: {
-                    Label("Ask in Terminal", systemImage: "arrow.up.forward.app")
+                    Label("Ask there now", systemImage: "arrow.up.forward.app")
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(askHover ? Color.white : Theme.secondary)
                 .onHover { askHover = $0 }
-                .help("Let Claude Code ask in its own terminal instead")
+                .help("Hands this back to Claude Code. It asks in the \(agents.terminalName(for: request)) window running \(agents.folder(for: request)).")
             }
         }
         .padding(12)
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Color.white.opacity(0.07)))
+    }
+
+    private func keyHint(_ keys: String) -> some View {
+        Text(keys)
+            .font(.system(size: 10.5))
+            .foregroundStyle(Theme.tertiary)
+            .fixedSize()
     }
 }

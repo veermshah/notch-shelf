@@ -42,6 +42,24 @@ struct SectionDivider: View {
     }
 }
 
+/// A vertical scroll view whose edges fade out instead of cutting rows in half.
+struct FadingScroll<Content: View>: View {
+    var top: CGFloat = 0
+    var bottom: CGFloat = 0
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: false) { content }
+            .mask(
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: top)
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: bottom)
+                }
+            )
+    }
+}
+
 struct CardTitle: View {
     let text: String
     var symbol: String?
@@ -57,6 +75,8 @@ struct CardTitle: View {
                 .tracking(0.8)
         }
         .foregroundStyle(Theme.tertiary)
+        // Every card header is the same height, so titles sit on one line across tabs.
+        .frame(height: 20, alignment: .leading)
     }
 }
 
@@ -105,6 +125,7 @@ struct QuietTextButtonStyle: ButtonStyle {
 /// (the native switch turns gray then, which looks disabled).
 struct NotchSwitchStyle: ToggleStyle {
     var tint: Color = Color(red: 0.30, green: 0.85, blue: 0.45)
+    var size = CGSize(width: 30, height: 18)
 
     func makeBody(configuration: Configuration) -> some View {
         Button {
@@ -112,7 +133,7 @@ struct NotchSwitchStyle: ToggleStyle {
         } label: {
             Capsule()
                 .fill(configuration.isOn ? tint : Color.white.opacity(0.18))
-                .frame(width: 30, height: 18)
+                .frame(width: size.width, height: size.height)
                 .overlay(alignment: configuration.isOn ? .trailing : .leading) {
                     Circle()
                         .fill(Color.white)

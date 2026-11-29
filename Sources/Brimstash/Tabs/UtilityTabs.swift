@@ -76,7 +76,7 @@ struct ClipboardTab: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                CardTitle(text: "Clipboard", symbol: "doc.on.clipboard")
+                CardTitle(text: "Clipboard", symbol: "clipboard")
                 if enabled && !clipboard.entries.isEmpty {
                     HStack(spacing: 5) {
                         Image(systemName: "magnifyingglass")
@@ -100,13 +100,13 @@ struct ClipboardTab: View {
                 }
             }
             if !enabled {
-                HintText(text: "Keeps the last \(ClipboardHistory.limit) things you copy so you can copy them again with one click. In memory only, cleared when you quit, and items that password managers mark as private are skipped.")
+                HintText(text: "Keeps the last \(ClipboardHistory.limit) things you copy so you can copy them again with one click. In memory only, cleared when you quit. Skips passwords and anything that looks like an API key or token.")
                 Button("Turn On") { enabled = true }
                     .buttonStyle(PillButtonStyle(prominent: true))
             } else if clipboard.entries.isEmpty {
                 HintText(text: "Copy some text and it shows up here.")
             } else {
-                ScrollView(.vertical, showsIndicators: false) {
+                FadingScroll(bottom: 16) {
                     LazyVStack(alignment: .leading, spacing: 5) {
                         ForEach(filtered) { entry in
                             Button {

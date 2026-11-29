@@ -22,6 +22,7 @@ final class AgentCenter: ObservableObject {
         var state: State
         var updatedAt: Date
         var terminal: String?
+        var startedAt = Date()
     }
 
     enum Decision { case allow, deny }
@@ -38,6 +39,8 @@ final class AgentCenter: ObservableObject {
 
     @Published private(set) var sessions: [Session] = []
     @Published private(set) var requests: [Request] = []
+    /// Whether Control-Option-Command-Y and -N are registered to answer the first request.
+    @Published var answerKeysWork = true
 
     /// Something changed that the closed notch may show.
     var onChange: (() -> Void)?
@@ -187,6 +190,33 @@ final class AgentCenter: ObservableObject {
     }
 
     // MARK: Helpers
+
+    /// The session's name, with "(2)" on the later one when two share a project folder name.
+    func label(forSession id: String) -> String {
+        guard let session = sessions.first(where: { $0.id == id }) else { return "Claude Code" }
+        let same = sessions.filter { $0.project == session.project }.sorted { $0.startedAt < $1.startedAt }
+        guard same.count > 1, let index = same.firstIndex(where: { $0.id == id }), index > 0 else { return session.project }
+        return "\(session.project) (\(index + 1))"
+    }
+
+    func label(for request: Request) -> String {
+        sessions.contains(where: { $0.id == request.sessionID }) ? label(forSession: request.sessionID) : request.project
+    }
+
+    /// The terminal app's own name ("Ghostty"), or "Your terminal" when we can't tell.
+    func terminalName(for request: Request) -> String {
+        guard let terminal = sessions.first(where: { $0.id == request.sessionID })?.terminal else { return "Your terminal" }
+        for id in Self.bundleIDs(forTerminal: terminal) {
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+                return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+            }
+        }
+        return "Your terminal"
+    }
+
+    func folder(for request: Request) -> String {
+        sessions.first(where: { $0.id == request.sessionID })?.folder ?? request.project
+    }
 
     /// What a tool request means, in plain words.
     static func verb(for tool: String) -> String {

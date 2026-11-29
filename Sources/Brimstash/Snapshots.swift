@@ -20,15 +20,15 @@ enum SnapshotRenderer {
         let out = URL(fileURLWithPath: outputFolder, isDirectory: true)
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 
-        let defaults = UserDefaults.standard
+        // The panel renders with the opt-in features turned on, as they look in use. These sit in
+        // macOS's in-memory argument domain, so nothing is saved to the real settings.
+        var shown: [String: Any] = ["units": "fahrenheit", Prefs.Extra.agentsEnabled: true]
         for key in [Prefs.Key.calendarEnabled, Prefs.Key.clipboardEnabled, Prefs.Key.bluetoothEnabled,
                     Prefs.Key.buddyEnabled, Prefs.Key.eyeBreaks, Prefs.Key.showMusic, Prefs.Key.buddyIncludeScreen] {
-            defaults.set(true, forKey: key)
+            shown[key] = true
         }
-        defaults.set("fahrenheit", forKey: Prefs.Key.units)
-
-        // Show the opt-in features as they look once turned on. Registered defaults aren't saved.
-        Prefs.defaults.register(defaults: [Prefs.Extra.agentsEnabled: true])
+        shown[Prefs.Key.units] = "fahrenheit"
+        UserDefaults.standard.setVolatileDomain(shown, forName: UserDefaults.argumentDomain)
         let services = makeServices()
         let model = NotchViewModel()
         model.hasNotch = true
@@ -47,10 +47,10 @@ enum SnapshotRenderer {
             ("closed-event", NotchActivity(symbol: "calendar", text: "Now", tint: .needsYou, wide: true, detail: "Design review", kind: .events)),
             ("closed-volume", NotchActivity(symbol: "speaker.wave.2.fill", tint: .white, wide: true, level: 0.62)),
             ("closed-charging", NotchActivity(symbol: "bolt.fill", text: "84%", tint: .green, wide: true, level: 0.84)),
-            ("closed-airpods", NotchActivity(symbol: "airpodspro", text: "85%", tint: .blue, wide: true, level: 0.85, detail: "Veer's AirPods Pro", subtitle: "L 85 · R 90 · Case 70%", kind: .devices)),
+            ("closed-airpods", NotchActivity(symbol: "airpodspro", text: "85%", tint: .info, wide: true, level: 0.85, detail: "Veer's AirPods Pro", subtitle: "L 85 · R 90 · Case 70%", kind: .devices)),
             ("closed-meeting", NotchActivity(symbol: "video.fill", text: "in 4 min", tint: .blue, wide: true, kind: .meeting)),
             ("closed-meeting-soon", NotchActivity(symbol: "video.fill", text: "in 2 min", tint: .blue, wide: true, detail: "Design review", subtitle: "Zoom", kind: .meeting)),
-            ("closed-agent-ask", NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .needsYou, wide: true, detail: "notch-shelf", subtitle: "wants to run a command", kind: .agents, deadline: Date().addingTimeInterval(45))),
+            ("closed-agent-ask", NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .needsYou, wide: true, detail: "notch-shelf", subtitle: "wants to run a command", kind: .agents, deadline: Date().addingTimeInterval(45), code: "swift build -c release && ./scripts/make-dmg.sh", keyHint: "⌃⌥⌘Y Allow · ⌃⌥⌘N Deny")),
             ("closed-agent-done", NotchActivity(symbol: "checkmark.circle.fill", text: "Done", tint: .green, wide: true, detail: "notch-shelf", subtitle: "Claude finished", kind: .agents)),
             ("closed-mic", NotchActivity(symbol: "mic.fill", tint: .privacy, kind: .privacy)),
         ]
@@ -59,6 +59,12 @@ enum SnapshotRenderer {
             model.activity = activity
             render(root(), size: model.collapsedSize, name: name, into: out)
         }
+        // The same ask on a display without a notch.
+        model.hasNotch = false
+        model.activity = collapsed.first { $0.0 == "closed-agent-ask" }?.1
+        render(root(), size: model.collapsedSize, name: "closed-agent-ask-nonotch", into: out)
+        model.hasNotch = true
+
         // The mic dot riding along with another activity.
         model.micInUse = true
         model.activity = NotchActivity(symbol: "timer", text: "17:42", tint: .info, kind: .timer)
@@ -92,8 +98,8 @@ enum SnapshotRenderer {
         // The menu bar the composites sit under, drawn with the system font and symbols.
         render(MenuBarStrip(), size: CGSize(width: 1512, height: 32), name: "menubar", into: out)
 
-        // Every step of the welcome tour, with Buddy switched on to show its setup.
-        Prefs.defaults.register(defaults: [Prefs.Key.buddyEnabled: true])
+        // Every step of the welcome tour with the real first-run defaults, except Buddy switched on to show its setup.
+        UserDefaults.standard.setVolatileDomain([Prefs.Key.buddyEnabled: true, Prefs.Key.units: "fahrenheit"], forName: UserDefaults.argumentDomain)
         let noKey = OnboardingView(
             weather: services.weather,
             calendar: services.calendar,
@@ -120,6 +126,7 @@ enum SnapshotRenderer {
 
         // The newer Settings tabs.
         let settings: [(String, AnyView)] = [
+            ("settings-general", AnyView(SettingsView(weather: services.weather, calendar: services.calendar, buddy: services.buddy, bluetooth: services.bluetooth, dataFolder: FileManager.default.temporaryDirectory, onShelfRetentionChange: {}, agents: services.agents, updates: nil))),
             ("settings-layout", AnyView(LayoutSettings())),
             ("settings-displays", AnyView(DisplaySettings())),
             ("settings-agents", AnyView(AgentSettings(agents: services.agents))),

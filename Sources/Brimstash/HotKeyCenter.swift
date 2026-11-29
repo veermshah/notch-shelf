@@ -15,15 +15,18 @@ final class HotKeyCenter {
 
     private init() {}
 
-    func register(id: UInt32, keyCode: UInt32, modifiers: UInt32) {
+    @discardableResult
+    func register(id: UInt32, keyCode: UInt32, modifiers: UInt32) -> Bool {
         installHandlerIfNeeded()
-        guard refs[id] == nil else { return }
+        guard refs[id] == nil else { return true }
         var ref: EventHotKeyRef?
         let hotKeyID = EventHotKeyID(signature: OSType(0x4E53_484C), id: id) // "NSHL"
         let status = RegisterEventHotKey(keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &ref)
         if status == noErr, let ref {
             refs[id] = ref
+            return true
         }
+        return false
     }
 
     func unregister(id: UInt32) {

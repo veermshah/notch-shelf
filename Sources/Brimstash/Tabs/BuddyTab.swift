@@ -37,7 +37,7 @@ struct BuddyTab: View {
     private var chat: some View {
         VStack(alignment: .leading, spacing: 8) {
             ScrollViewReader { proxy in
-                ScrollView(.vertical, showsIndicators: false) {
+                FadingScroll(top: 16) {
                     VStack(alignment: .leading, spacing: 6) {
                         if buddy.turns.isEmpty {
                             HintText(text: "Hold Control and Option and ask out loud, or type below. Claude sees the screen under your pointer and can point at things for you.")
