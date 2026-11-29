@@ -1,11 +1,17 @@
 name: Release
 
 # Builds a universal (Apple silicon and Intel) .dmg and attaches it to a GitHub release.
-# Runs when a version tag like v0.3.0 is pushed, or by hand from the Actions tab.
+# Runs when a version tag like v0.3.0 is pushed, or by hand from the Actions tab
+# (give it a version and it tags the current commit and publishes the release).
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, like 0.3.0 (leave empty for a test build with no release)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -19,6 +25,8 @@ jobs:
         run: |
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          elif [[ -n "${{ inputs.version }}" ]]; then
+            echo "VERSION=${{ inputs.version }}" >> "$GITHUB_ENV"
           else
             echo "VERSION=0.0.0-dev" >> "$GITHUB_ENV"
           fi
@@ -35,10 +43,11 @@ jobs:
           name: NotchShelf-${{ env.VERSION }}
           path: build/*.dmg
       - name: Publish release
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || inputs.version != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" build/*.dmg \
+          gh release create "v$VERSION" build/*.dmg \
+            --target "$GITHUB_SHA" \
             --title "Notch Shelf $VERSION" \
             --notes "Download the .dmg, drag Notch Shelf to Applications. First open: System Settings, Privacy & Security, Open Anyway (this build isn't notarized by Apple yet)."
