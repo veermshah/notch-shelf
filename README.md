@@ -8,7 +8,7 @@ A macOS app that drops down from the MacBook notch. Hover over the notch, drag a
 - **Shelf:** drop files on the notch to hold them, drag them back out anywhere (several at once after Command-click), AirDrop them, or let them expire after a day or a week. The first tile is the whole stack: drag it to move every file at once, or right-click it for AirDrop, Share, Zip, Copy Paths and Show in Finder. Recently Removed (the clock button) keeps the last 30 files you took off, so you can put them back. Optionally, shake a file while dragging it to open the shelf. Space opens Quick Look, Command-V pastes images, text or files from the clipboard, and right-click converts images to PNG, JPEG or HEIC, resizes them, compresses PDFs or zips files. New files go in the app's data folder under "Made on Shelf", never next to your originals.
 - **Calendar:** a month grid you can click through, the picked day's events, and a heads-up in the notch when an event starts.
 - **Notes:** quick notes saved as plain text on your Mac, and a teleprompter that scrolls a note (or the clipboard) in a strip right under the camera. It's hidden from screen sharing and recordings in apps that respect macOS's sharing setting; a few capture tools may still record it.
-- **Clipboard:** text, links, images and files you copied, with fuzzy search, filters by type, image previews and pins. Control-Option-V (change it in Settings) opens it from anywhere: arrows pick, Return pastes into the app you were in, Shift-Return pastes as plain text, Command-1 to 9 pastes that item. Off by default, history kept in memory only (only pinned items are saved), 50 to 500 items, and it never keeps copies from password managers, apps you add to its ignore list, or anything that looks like an API key or token.
+- **Clipboard:** text, links, images and files you copied, with fuzzy search, filters by type, image previews and pins. Control-Option-V (change it in Settings) opens it from anywhere: arrows pick, Return pastes into the app you were in, Shift-Return pastes as plain text, Command-1 to 9 pastes that item. Off by default, saved on this Mac so it survives restarts and updates (or only pinned items, if you turn that off), 50 to 500 items, and it never keeps copies from password managers, apps you add to its ignore list, or anything that looks like an API key or token.
 - **Timer:** one-click timers and 20-20-20 eye break reminders.
 - **Controls:** keep the Mac awake, volume and output device, Bluetooth quick connect for paired devices, and your Shortcuts.
 - **Mirror:** a quick camera check before a call.
@@ -58,7 +58,7 @@ What does not leave your Mac:
 - **Your voice.** Buddy uses Apple's speech recognizer with on-device recognition required, so audio never leaves the Mac. If on-device recognition isn't available, voice is turned off rather than sent to Apple, and you can still type.
 - **Spoken answers.** Read aloud with the built-in macOS voices.
 - **Screenshots** are taken only at the moment you ask, sent once, and not saved. While it captures, the notch shows a red "Seeing screen" indicator (and macOS shows its own screen recording indicator).
-- **Clipboard history** is off by default, kept in memory only and cleared when you quit (pinned items are the exception: they're saved to `~/Library/Application Support/GoldenNotch/clipboard-pins.json`, only when you pin or unpin). It ignores copies made in password managers and any app you add to the ignore list, and skips items that password managers mark as concealed and anything that looks like an API key, token or secret line (like `sk-...`, `ghp_...` or `API_KEY=...`).
+- **Clipboard history** is off by default. When on, it's saved to `~/Library/Application Support/GoldenNotch/clipboard-history.json`, with copied images in `clipboard-images/` next to it, both readable by your user account only, so it survives quitting, restarts and updates. Turn off "Keep history after quitting" to save only pinned items. It ignores copies made in password managers and any app you add to the ignore list, and skips items that password managers mark as concealed and anything that looks like an API key, token or secret line (like `sk-...`, `ghp_...` or `API_KEY=...`).
 - **Calendar, music, camera:** read on this Mac. Apple Music album art and lyrics are read from the Music app. The camera runs only while the Mirror tab is open.
 - **Notes, Bluetooth, sound, Shortcuts, battery health, window snapping:** all local. Notes are a text file in the app's data folder.
 - **Coding agents** (off until you turn it on and press Install): Claude Code's hooks send each session's folder, state and permission requests to GoldenNotch over a Unix socket at `~/Library/Application Support/GoldenNotch/agents.sock` that only your user can open. Nothing is allowed for you, and if you don't answer, Claude Code asks in the terminal as usual. Install backs up `~/.claude/settings.json` first; Remove takes out only GoldenNotch's lines.
@@ -171,7 +171,7 @@ How GoldenNotch covers Sapphire's feature list:
 | Weather | Done |
 | Calendar grid and event alerts | Done |
 | Quick notes | Done |
-| Clipboard history | Done (200 items, memory only) |
+| Clipboard history | Done (up to 500 items, saved on this Mac) |
 | Mirror camera | Done |
 | Caffeinate | Done |
 | 20-20-20 eye breaks | Done |

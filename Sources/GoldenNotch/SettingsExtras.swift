@@ -420,6 +420,7 @@ struct ClipboardSection: View {
     @AppStorage(Prefs.Key.clipboardEnabled) private var enabled = false
     @AppStorage(Prefs.Extra.clipboardLimit) private var limit = 200
     @AppStorage(Prefs.Extra.clipboardHotKey) private var hotKey = HotKeySpec.clipboardDefault.stored
+    @AppStorage(Prefs.Extra.clipboardPersist) private var persist = true
     @AppStorage(Prefs.Extra.clipboardIgnoredApps) private var ignoredStored: String = ClipboardHistory.defaultIgnoredApps.joined(separator: ",")
     @State private var recording = false
     @State private var monitor: Any?
@@ -430,6 +431,9 @@ struct ClipboardSection: View {
     var body: some View {
         Section {
             Toggle("Keep clipboard history", isOn: $enabled)
+            Toggle("Keep history after quitting, restarts and updates", isOn: $persist)
+                .disabled(!enabled)
+                .padding(.leading, 18)
             HStack {
                 Text("Open clipboard history")
                 Spacer()
@@ -465,7 +469,7 @@ struct ClipboardSection: View {
         } header: {
             Text("Clipboard")
         } footer: {
-            Caption("In the list, Return pastes into the app you were using, Shift-Return pastes as plain text, Command-1 to 9 pastes that item and Command-P pins. Pressing Command-V for you needs Accessibility permission; without it, the item is copied and you paste. History stays in memory; only pinned items are saved on this Mac.")
+            Caption("In the list, Return pastes into the app you were using, Shift-Return pastes as plain text, Command-1 to 9 pastes that item and Command-P pins. Pressing Command-V for you needs Accessibility permission; without it, the item is copied and you paste. History is saved on this Mac only, readable by your account only. With Keep history after quitting off, only pinned items are saved.")
         }
         .onDisappear(perform: stopRecording)
     }

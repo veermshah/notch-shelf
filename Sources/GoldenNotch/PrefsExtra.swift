@@ -35,6 +35,7 @@ extension Prefs {
         static let clipboardLimit = "clipboardLimit"
         static let clipboardIgnoredApps = "clipboardIgnoredApps"
         static let clipboardHotKey = "clipboardHotKey"
+        static let clipboardPersist = "clipboardPersist"
         static let shelfShake = "shelfShake"
     }
 
@@ -160,6 +161,8 @@ extension Prefs {
     static var clipboardHotKey: HotKeySpec {
         defaults.string(forKey: Extra.clipboardHotKey).flatMap(HotKeySpec.init(stored:)) ?? .clipboardDefault
     }
+    /// Keep clipboard history after quitting, restarting or updating. On by default.
+    static var clipboardPersist: Bool { bool(Extra.clipboardPersist, default: true) }
     static var clipboardLimit: Int { (defaults.object(forKey: Extra.clipboardLimit) as? Int) ?? 200 }
     /// Apps whose copies are never kept: the password managers, plus any you add.
     static var clipboardIgnoredApps: Set<String> {

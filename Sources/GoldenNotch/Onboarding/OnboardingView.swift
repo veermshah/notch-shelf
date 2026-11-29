@@ -234,7 +234,7 @@ private struct ExtrasStep: View {
                 .onChange(of: calendarEnabled) { enabled in
                     if enabled { calendar.enable() }
                 }
-            ToggleRow(symbol: "doc.on.clipboard", title: "Clipboard history", detail: "Keeps the last 200 things you copied, in memory only. Skips passwords and anything that looks like an API key or token.", isOn: $clipboardEnabled)
+            ToggleRow(symbol: "doc.on.clipboard", title: "Clipboard history", detail: "Keeps the last 200 things you copied, saved on this Mac only. Skips passwords and anything that looks like an API key or token.", isOn: $clipboardEnabled)
             ToggleRow(symbol: "bolt.fill", title: "Charging and low battery alerts", detail: "A short note in the notch when you plug in or drop to 20% and 10%.", isOn: $batteryAlerts)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

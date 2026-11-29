@@ -106,11 +106,11 @@ struct ClipboardTab: View {
                 if enabled && clipboard.entries.contains(where: { !$0.pinned }) {
                     Button("Clear History") { clipboard.clear() }
                         .buttonStyle(QuietTextButtonStyle())
-                        .help("Forgets everything you copied except pinned items. Kept in memory only and cleared when you quit.")
+                        .help("Forgets everything you copied except pinned items.")
                 }
             }
             if !enabled {
-                HintText(text: "Keeps the last things you copy, text, links, images and files, so you can paste them again. In memory only, cleared when you quit, except items you pin. Skips password managers and anything that looks like an API key or token.")
+                HintText(text: "Keeps the last things you copy, text, links, images and files, so you can paste them again. Saved on this Mac only, so it's still here after a restart. Skips password managers and anything that looks like an API key or token.")
                 Button("Turn On") { enabled = true }
                     .buttonStyle(PillButtonStyle(prominent: true))
             } else if clipboard.entries.isEmpty {

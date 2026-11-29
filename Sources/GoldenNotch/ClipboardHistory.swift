@@ -2,9 +2,11 @@ import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 
-/// Remembers recently copied text, links, images and files, in memory only. Off by default.
+/// Remembers recently copied text, links, images and files. Off by default.
 /// Skips anything password managers mark as concealed, apps on the ignore list, and API keys or tokens.
-/// Pinned items are the one thing saved, to clipboard-pins.json, and only when you pin or unpin.
+/// Saved on this Mac only, in Application Support/GoldenNotch (clipboard-history.json plus a folder of copied
+/// images, readable by your user account only), so it survives quitting, restarts and updates. With
+/// "Keep history after quitting" off, only pinned items are saved, as before.
 final class ClipboardHistory: ObservableObject {
     enum Kind: String, Codable, CaseIterable {
         case text, link, image, file
@@ -73,6 +75,12 @@ final class ClipboardHistory: ObservableObject {
     static let limit = 200
     private var maxEntries: Int { Prefs.clipboardLimit }
     private let pinsURL: URL
+    private let historyURL: URL
+    private let imagesFolder: URL
+    private var pendingSave: DispatchWorkItem?
+    private var quitObserver: Any?
+    private var defaultsObserver: Any?
+    private var lastPersist = true
 
     private static let skippedTypes: Set<String> = [
         "org.nspasteboard.ConcealedType",
@@ -92,8 +100,24 @@ final class ClipboardHistory: ObservableObject {
         lastChangeCount = NSPasteboard.general.changeCount
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        pinsURL = base.appendingPathComponent("GoldenNotch/clipboard-pins.json")
-        loadPins()
+        let folder = base.appendingPathComponent("GoldenNotch", isDirectory: true)
+        pinsURL = folder.appendingPathComponent("clipboard-pins.json")
+        historyURL = folder.appendingPathComponent("clipboard-history.json")
+        imagesFolder = folder.appendingPathComponent("clipboard-images", isDirectory: true)
+        if !loadHistory() { loadPins() }
+        if !Prefs.clipboardEnabled { entries.removeAll { !$0.pinned } }
+        quitObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.saveNow() }
+        // Turning "Keep history after quitting" off removes the saved history right away.
+        lastPersist = Prefs.clipboardPersist
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self, Prefs.clipboardPersist != self.lastPersist else { return }
+            self.lastPersist = Prefs.clipboardPersist
+            self.saveNow()
+        }
     }
 
     func start() {
@@ -126,23 +150,25 @@ final class ClipboardHistory: ObservableObject {
             var moved = entries.remove(at: index)
             moved = Entry(text: moved.text, date: Date(), sourceApp: moved.sourceApp, kind: moved.kind, imageData: moved.imageData)
             entries.insert(moved, at: 0)
+            scheduleSave()
         }
     }
 
     func togglePin(_ entry: Entry) {
         guard let index = entries.firstIndex(where: { $0.id == entry.id }) else { return }
         entries[index].pinned.toggle()
-        savePins()
+        scheduleSave()
     }
 
     func remove(_ entry: Entry) {
         entries.removeAll { $0.id == entry.id }
-        if entry.pinned { savePins() }
+        scheduleSave()
     }
 
     /// Forgets everything except pinned items.
     func clear() {
         entries.removeAll { !$0.pinned }
+        scheduleSave()
     }
 
     /// Pinned first, then newest first.
@@ -172,15 +198,87 @@ final class ClipboardHistory: ObservableObject {
         return score
     }
 
-    // MARK: Pins (the only thing saved to disk, and only when you pin or unpin)
+    // MARK: Saving (on this Mac only)
 
-    private func savePins() {
-        let pins = entries.filter { $0.pinned && $0.kind != .image }.map { ["text": $0.text, "kind": $0.kind.rawValue] }
-        if let data = try? JSONSerialization.data(withJSONObject: pins) {
-            try? data.write(to: pinsURL, options: .atomic)
+    private struct Saved: Codable {
+        var id: UUID
+        var kind: Kind
+        var text: String
+        var date: Date
+        var sourceApp: String?
+        var pinned: Bool
+        var hasImage: Bool
+    }
+
+    /// Saves a second after the last change, so a burst of copies writes once.
+    private func scheduleSave() {
+        guard !SnapshotMode.isActive else { return }
+        pendingSave?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.saveNow() }
+        pendingSave = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+    }
+
+    private func saveNow() {
+        guard !SnapshotMode.isActive else { return }
+        pendingSave?.cancel()
+        pendingSave = nil
+        let fm = FileManager.default
+        let keep = Prefs.clipboardPersist ? entries : entries.filter(\.pinned)
+        do {
+            try fm.createDirectory(at: imagesFolder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            var wanted = Set<String>()
+            let saved: [Saved] = keep.map { entry in
+                var hasImage = false
+                if entry.kind == .image, let data = entry.imageData {
+                    let file = imageURL(entry.id)
+                    wanted.insert(file.lastPathComponent)
+                    if !fm.fileExists(atPath: file.path) {
+                        fm.createFile(atPath: file.path, contents: data, attributes: [.posixPermissions: 0o600])
+                    }
+                    hasImage = true
+                }
+                return Saved(id: entry.id, kind: entry.kind, text: entry.text, date: entry.date,
+                             sourceApp: entry.sourceApp, pinned: entry.pinned, hasImage: hasImage)
+            }
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .secondsSince1970
+            try encoder.encode(saved).write(to: historyURL, options: [.atomic])
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: historyURL.path)
+            // Images of items that are gone are deleted.
+            for name in (try? fm.contentsOfDirectory(atPath: imagesFolder.path)) ?? [] where !wanted.contains(name) {
+                try? fm.removeItem(at: imagesFolder.appendingPathComponent(name))
+            }
+            // The old pins-only file isn't needed once everything is in the new one.
+            try? fm.removeItem(at: pinsURL)
+        } catch {
+            NSLog("GoldenNotch: couldn't save clipboard history: \(error.localizedDescription)")
         }
     }
 
+    private func imageURL(_ id: UUID) -> URL {
+        imagesFolder.appendingPathComponent(id.uuidString + ".png")
+    }
+
+    /// Returns false when there's no saved history yet (then pins from older versions are loaded).
+    private func loadHistory() -> Bool {
+        guard !SnapshotMode.isActive, let data = try? Data(contentsOf: historyURL) else { return false }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        guard let saved = try? decoder.decode([Saved].self, from: data) else { return false }
+        entries = saved.compactMap { item in
+            var entry = Entry(text: item.text, date: item.date, sourceApp: item.sourceApp, kind: item.kind, pinned: item.pinned)
+            entry.id = item.id
+            if item.hasImage {
+                guard let image = try? Data(contentsOf: imageURL(item.id)) else { return nil }
+                entry.imageData = image
+            }
+            return entry
+        }
+        return true
+    }
+
+    /// Pins saved by versions before 0.9.1.
     private func loadPins() {
         guard !SnapshotMode.isActive, let data = try? Data(contentsOf: pinsURL),
               let pins = try? JSONSerialization.jsonObject(with: data) as? [[String: String]] else { return }
@@ -216,7 +314,10 @@ final class ClipboardHistory: ObservableObject {
 
         // Only reads the clipboard's contents when you have turned history on.
         guard Prefs.clipboardEnabled else {
-            if entries.contains(where: { !$0.pinned }) { entries.removeAll { !$0.pinned } }
+            if entries.contains(where: { !$0.pinned }) {
+                entries.removeAll { !$0.pinned }
+                scheduleSave()
+            }
             return
         }
 
@@ -252,6 +353,7 @@ final class ClipboardHistory: ObservableObject {
         if unpinned.count > maxEntries, let last = unpinned.last {
             entries.removeAll { $0.id == last.id }
         }
+        scheduleSave()
     }
 
     private static func png(_ image: NSImage) -> Data? {
