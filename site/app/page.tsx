@@ -278,6 +278,16 @@ function MarqueeRow({ items, reverse }: { items: { icon: string; label: string }
   );
 }
 
+const screens = [
+  { src: "/screens/home.jpg", w: 1864, h: 560, caption: "Home: what's playing, the weather, today and your battery.", alt: "The open notch on the Home tab with a music player, weather, the next event and battery time left" },
+  { src: "/screens/live.jpg", w: 1640, h: 192, caption: "Live activities: a song change drops a banner from the notch.", alt: "The closed notch showing album art, an equalizer and the new song's title" },
+  { src: "/screens/music.jpg", w: 1864, h: 560, caption: "Music: big art, a progress bar you can drag, lyrics and the output picker.", alt: "The Music tab with album art, a scrubber and playback controls" },
+  { src: "/screens/calendar.jpg", w: 1864, h: 560, caption: "Calendar: a month you can click through and the day's events.", alt: "The Calendar tab with a month grid and a list of today's events" },
+  { src: "/screens/shelf.jpg", w: 1864, h: 560, caption: "Shelf: drop files on the notch and drag them out later.", alt: "The File Shelf tab holding six files" },
+  { src: "/screens/controls.jpg", w: 1864, h: 560, caption: "Controls: keep awake, sound, Bluetooth and your Shortcuts.", alt: "The Controls tab with keep awake, a volume slider, Bluetooth devices and Shortcuts" },
+  { src: "/screens/buddy.jpg", w: 1864, h: 560, caption: "Buddy: ask Claude about your screen, with your own key.", alt: "The Buddy tab showing a short chat with Claude about a build error" },
+];
+
 export default function Home() {
   return (
     <>
@@ -391,6 +401,29 @@ export default function Home() {
             </section>
           ))}
         </div>
+
+        <section className="screens reveal" id="screens" aria-labelledby="screens-title">
+          <header className="section-head">
+            <span className="badge">
+              <Icon name="sparkle" size={14} />
+              The real thing
+            </span>
+            <h2 id="screens-title" className="display-md">
+              What it looks like.
+            </h2>
+            <p className="section-sub">
+              Rendered from the app&apos;s own views with sample data, under a drawn menu bar.
+            </p>
+          </header>
+          <div className="shots">
+            {screens.map((s) => (
+              <figure key={s.src} className="shot">
+                <img src={s.src} alt={s.alt} loading="lazy" width={s.w} height={s.h} />
+                <figcaption>{s.caption}</figcaption>
+              </figure>
+            ))}
+          </div>
+        </section>
 
         <section className="more reveal" id="more" aria-labelledby="more-title">
           <header className="section-head">

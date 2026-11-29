@@ -2822,3 +2822,45 @@ html.reveal-on .feature.reveal:not(.in) .feature-visual {
     padding: 0 18px 18px;
   }
 }
+
+/* Rendered screenshots of the real app */
+.screens {
+  padding: 96px 20px 24px;
+}
+.shots {
+  max-width: 1080px;
+  margin: 40px auto 0;
+  display: grid;
+  gap: 28px;
+}
+.shot {
+  margin: 0;
+}
+.shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  box-shadow: 0 30px 60px -30px rgba(0, 0, 0, 0.7);
+}
+.shot figcaption {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 15px;
+  text-align: center;
+}
+@media (max-width: 640px) {
+  .screens {
+    padding: 64px 16px 8px;
+  }
+  .shots {
+    gap: 20px;
+  }
+  .shot img {
+    border-radius: 10px;
+  }
+  .shot figcaption {
+    font-size: 14px;
+  }
+}
