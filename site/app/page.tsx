@@ -110,7 +110,7 @@ const features: Feature[] = [
     badges: ["Free", BYOK],
     title: "Ask Claude about your screen.",
     sub: "Hold a shortcut, say what you need, see where to click.",
-    body: 'Hold Control and Option and ask out loud, like "where do I turn on dark mode?" Buddy answers in the notch for the app and version you're using, reads the answer aloud, and a cursor flies to the button you need. For longer tasks it walks you through each click.',
+    body: `Hold Control and Option and ask out loud, like "where do I turn on dark mode?" Buddy answers in the notch for the app and version you're using, reads the answer aloud, and a cursor flies to the button you need. For longer tasks it walks you through each click.`,
     points: [
       "Off until you turn it on",
       "Walks you through steps, one click at a time",
