@@ -497,3 +497,76 @@ private struct IgnoredAppLabel: View {
         }
     }
 }
+
+/// Lists Buddy's per-app guides with Open, Rebuild and Delete.
+struct AppGuidesSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var guides: [AppGuides.Summary] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("App guides")
+                .font(.headline)
+            Text("Buddy keeps one small guide per app you ask about, on this Mac only: the app's menus and shortcuts (if Buddy may read them), its built-in help, and steps you marked as working. It's sent with questions about that app. Guides rebuild when an app updates; your saved steps stay.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if guides.isEmpty {
+                Text("No guides yet. Ask Buddy about an app and one appears here.")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 80)
+            } else {
+                List(guides) { guide in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(guide.appName)
+                            Text(detail(guide))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Open") { NSWorkspace.shared.open(guide.url) }
+                        Button("Rebuild") {
+                            AppGuides.rebuild(guide.bundleID)
+                            reload()
+                        }
+                        .help("Reads the app's menus and help again on your next question. Saved steps stay.")
+                        Button("Delete", role: .destructive) {
+                            AppGuides.delete(guide.bundleID)
+                            reload()
+                        }
+                    }
+                }
+                .frame(minHeight: 200)
+            }
+
+            HStack {
+                Button("Show in Finder") {
+                    try? FileManager.default.createDirectory(at: AppGuides.folder, withIntermediateDirectories: true)
+                    NSWorkspace.shared.activateFileViewerSelecting([AppGuides.folder])
+                }
+                Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
+        .onAppear(perform: reload)
+    }
+
+    private func detail(_ guide: AppGuides.Summary) -> String {
+        var parts: [String] = []
+        if !guide.version.isEmpty, guide.version != "rebuild" { parts.append("Version \(guide.version)") }
+        if guide.version == "rebuild" { parts.append("Rebuilds on your next question") }
+        parts.append(guide.recipes == 1 ? "1 saved answer" : "\(guide.recipes) saved answers")
+        parts.append(ByteCountFormatter.string(fromByteCount: Int64(guide.size), countStyle: .file))
+        return parts.joined(separator: " · ")
+    }
+
+    private func reload() {
+        guides = AppGuides.all()
+    }
+}

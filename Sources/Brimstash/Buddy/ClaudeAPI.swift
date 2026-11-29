@@ -23,12 +23,21 @@ enum ClaudeAPI {
         model == "claude-opus-5-5" || model == "claude-sonnet-5-5"
     }
 
-    static func makeRequest(apiKey: String, model: String, system: String, messages: [[String: Any]]) throws -> URLRequest {
+    /// `cachedContext` (an app guide) goes first in the system prompt and is marked for prompt caching,
+    /// so repeat questions about the same app cost less.
+    static func makeRequest(apiKey: String, model: String, system: String, cachedContext: String? = nil, messages: [[String: Any]]) throws -> URLRequest {
+        var systemValue: Any = system
+        if let cachedContext, !cachedContext.isEmpty {
+            systemValue = [
+                ["type": "text", "text": cachedContext, "cache_control": ["type": "ephemeral"]],
+                ["type": "text", "text": system],
+            ]
+        }
         var body: [String: Any] = [
             "model": model,
             "max_tokens": 16000,
             "stream": true,
-            "system": system,
+            "system": systemValue,
             "messages": messages,
             // A quick, conversational helper: low effort keeps answers fast.
             "output_config": ["effort": "low"],

@@ -24,6 +24,10 @@ final class BuddyController: NSObject, ObservableObject {
         var usedScreen = false
         /// The app the question was about, shown under the question.
         var appName: String?
+        var bundleID: String?
+        var appVersion: String?
+        /// On an answer: its steps were saved to the app's guide.
+        var savedAsRecipe = false
     }
 
     @Published private(set) var phase: Phase = .idle
@@ -253,7 +257,11 @@ final class BuddyController: NSObject, ObservableObject {
 
         let target = (Prefs.buddyIncludeScreen && attachedImage == nil) ? captureTarget() : nil
         let app = Prefs.buddyAppContext ? AppContext.current(includeTitle: Prefs.buddyWindowTitle) : nil
-        if let index = turns.indices.last { turns[index].appName = app?.name }
+        if let index = turns.indices.last {
+            turns[index].appName = app?.name
+            turns[index].bundleID = app?.bundleID
+            turns[index].appVersion = app?.version
+        }
         // Reading the window is opt-in, needs Accessibility and never touches apps on the ignore list.
         var readTarget: (pid: pid_t, name: String)?
         if Prefs.buddyReadWindow, attachedImage == nil, AXIsProcessTrusted(), let front = AppContext.frontApp(),
@@ -279,6 +287,14 @@ final class BuddyController: NSObject, ObservableObject {
             isReadingWindow = false
         }
         guard !Task.isCancelled else { return }
+        // The app's guide, built on first use. Never for apps on the ignore list.
+        var guide: String?
+        if Prefs.buddyGuides, let app, let bundleID = app.bundleID, !Prefs.clipboardIgnoredApps.contains(bundleID) {
+            let menus = snapshot?.menus ?? []
+            guide = await Task.detached(priority: .userInitiated) {
+                AppGuides.guide(bundleID: bundleID, appName: app.name, version: app.version, appURL: app.appURL, menus: menus)
+            }.value
+        }
         var imageData: Data? = attachedImage
         if #available(macOS 14.0, *) {
             if let target, attachedImage == nil {
@@ -305,7 +321,10 @@ final class BuddyController: NSObject, ObservableObject {
         let system = Self.systemPrompt(imageSize: usedTarget?.pixelSize, circled: attachedImage != nil, app: app, window: snapshot)
 
         do {
-            let request = try ClaudeAPI.makeRequest(apiKey: apiKey, model: model, system: system, messages: messages)
+            let guideContext = guide.map {
+                "Guide to this app, kept on their Mac by Brimstash: its menus, its bundled help, and recipes (steps that worked for them before). Use it when it fits; it may be out of date, and the screen wins when they disagree.\n\n" + $0
+            }
+            let request = try ClaudeAPI.makeRequest(apiKey: apiKey, model: model, system: system, cachedContext: guideContext, messages: messages)
             let (bytes, response) = try await session.bytes(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if status != 200 {
@@ -453,6 +472,27 @@ final class BuddyController: NSObject, ObservableObject {
             guard let self, self.walkthrough?.index == walk.index else { return }
             self.showCurrentStep(from: from)
             if Prefs.buddySpeak { self.speak(walk.current.text) }
+        }
+    }
+
+    /// True for a finished answer to a question about an app, while guides are on.
+    func canSaveRecipe(_ turn: Turn) -> Bool {
+        guard Prefs.buddyGuides, !turn.isUser, !turn.text.isEmpty, phase == .idle,
+              let index = turns.firstIndex(where: { $0.id == turn.id }), index > 0 else { return false }
+        return turns[index - 1].isUser && turns[index - 1].bundleID != nil
+    }
+
+    /// "This worked": saves the question and its answer as a recipe in that app's guide.
+    func markWorked(_ answerID: UUID) {
+        guard let index = turns.firstIndex(where: { $0.id == answerID }), !turns[index].isUser, index > 0 else { return }
+        let question = turns[index - 1]
+        guard question.isUser, let bundleID = question.bundleID else { return }
+        let answer = turns[index].text
+        let name = question.appName ?? bundleID
+        let version = question.appVersion
+        turns[index].savedAsRecipe = true
+        Task.detached(priority: .utility) {
+            AppGuides.addRecipe(bundleID: bundleID, appName: name, version: version, question: question.text, answer: answer)
         }
     }
 

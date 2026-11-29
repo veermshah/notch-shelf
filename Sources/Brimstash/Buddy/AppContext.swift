@@ -10,6 +10,7 @@ struct AppContext: Equatable {
     let version: String?
     let windowTitle: String?
     let osVersion: String
+    var appURL: URL? = nil
 
     /// The last app other than Brimstash that was in front. Typing in the Buddy tab can bring
     /// Brimstash forward, and the question is still about the app you were using.
@@ -52,7 +53,7 @@ struct AppContext: Equatable {
         if includeTitle, !(app.bundleIdentifier.map { Prefs.clipboardIgnoredApps.contains($0) } ?? false) {
             title = focusedWindowTitle(pid: app.processIdentifier)
         }
-        return AppContext(name: name, bundleID: app.bundleIdentifier, version: version, windowTitle: title, osVersion: osVersion)
+        return AppContext(name: name, bundleID: app.bundleIdentifier, version: version, windowTitle: title, osVersion: osVersion, appURL: app.bundleURL)
     }
 
     static var osVersion: String {

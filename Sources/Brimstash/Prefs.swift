@@ -36,6 +36,7 @@ enum Prefs {
         static let buddyAppContext = "buddyAppContext"
         static let buddyWindowTitle = "buddyWindowTitle"
         static let buddyReadWindow = "buddyReadWindow"
+        static let buddyGuides = "buddyGuides"
 
         static let onboardingDone = "onboardingDone"
     }
@@ -168,6 +169,8 @@ enum Prefs {
     static var buddyWindowTitle: Bool { bool(Key.buddyWindowTitle, default: true) }
     /// Read the front window's controls and the app's menus through Accessibility. Off by default.
     static var buddyReadWindow: Bool { bool(Key.buddyReadWindow, default: false) }
+    /// Keep a small guide per app on this Mac (menus, bundled help, steps that worked). On by default; local only.
+    static var buddyGuides: Bool { bool(Key.buddyGuides, default: true) }
 
     static var buddyModel: String {
         let stored = defaults.string(forKey: Key.buddyModel) ?? ""

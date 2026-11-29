@@ -43,7 +43,7 @@ struct BuddyTab: View {
                             HintText(text: "Hold Control and Option and ask out loud, or type below. Claude sees the screen under your pointer and can point at things for you.")
                         }
                         ForEach(buddy.turns.suffix(8)) { turn in
-                            TurnBubble(turn: turn)
+                            TurnBubble(turn: turn, onWorked: buddy.canSaveRecipe(turn) ? { buddy.markWorked(turn.id) } : nil)
                         }
                         StatusLine(buddy: buddy)
                         Color.clear.frame(height: 1).id("bottom")
@@ -188,6 +188,8 @@ private struct TurnBubble: View {
     }
 
     let turn: BuddyController.Turn
+    /// Shown under an answer about an app: saves its steps to that app's guide.
+    var onWorked: (() -> Void)?
 
     var body: some View {
         if turn.isUser {
@@ -218,13 +220,27 @@ private struct TurnBubble: View {
                     .foregroundStyle(ActivityTint.purple.color())
                     .frame(width: 14)
                     .padding(.top, 2)
-                Text(turn.text.isEmpty ? "..." : turn.text)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Color.white.opacity(0.95))
-                    .lineSpacing(2)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 540, alignment: .leading)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(turn.text.isEmpty ? "..." : turn.text)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Color.white.opacity(0.95))
+                        .lineSpacing(2)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if turn.savedAsRecipe {
+                        Label("Saved to this app's guide", systemImage: "checkmark")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Theme.tertiary)
+                    } else if let onWorked {
+                        Button(action: onWorked) {
+                            Label("This worked", systemImage: "hand.thumbsup")
+                                .font(.system(size: 10.5, weight: .medium))
+                        }
+                        .buttonStyle(QuietTextButtonStyle())
+                        .help("Saves these steps to this app's guide on your Mac, so Buddy answers the same way next time")
+                    }
+                }
+                .frame(maxWidth: 540, alignment: .leading)
                 Spacer(minLength: 0)
             }
         }
