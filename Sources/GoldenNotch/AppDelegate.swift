@@ -41,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pinItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        EditShortcuts.install()
         let services = NotchServices(
             shelf: shelf,
             battery: battery,
