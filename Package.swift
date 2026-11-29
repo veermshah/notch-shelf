@@ -18,6 +18,11 @@ let package = Package(
                 .linkedFramework("Speech"),
                 .linkedFramework("ScreenCaptureKit"),
                 .linkedFramework("Security"),
+                .linkedFramework("IOBluetooth"),
+                .linkedFramework("CoreAudio"),
+                .linkedFramework("AudioToolbox"),
+                .linkedFramework("CoreImage"),
+                .linkedFramework("ApplicationServices"),
             ]
         )
     ]

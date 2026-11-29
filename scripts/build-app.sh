@@ -10,7 +10,7 @@ cd "$ROOT"
 APP_NAME="Brimstash"
 EXECUTABLE="Brimstash"
 BUNDLE_ID="com.veermshah.brimstash"
-VERSION="${VERSION:-0.4.0}"
+VERSION="${VERSION:-0.5.0}"
 
 ARCH_FLAGS=()
 if [[ "${UNIVERSAL:-0}" == "1" ]]; then
@@ -83,6 +83,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>Brimstash shows the rest of today's events in the notch.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>Brimstash shows the rest of today's events in the notch.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Brimstash lists your paired Bluetooth devices so you can connect them from the notch, and tells you when one connects. Nothing is sent anywhere.</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>Brimstash reads what's playing in Music or Spotify and sends play, pause and skip.</string>
     <key>CFBundleDocumentTypes</key>

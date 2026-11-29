@@ -22,8 +22,19 @@ final class CalendarService: ObservableObject {
 
     @Published private(set) var events: [Event] = []
     @Published private(set) var access: Access = .notDetermined
+    /// The day picked in the month grid, and its events.
+    @Published private(set) var selectedDay = Calendar.current.startOfDay(for: Date())
+    @Published private(set) var dayEvents: [Event] = []
+    /// Days of the shown month (1 to 31) that have at least one event.
+    @Published private(set) var busyDays: Set<Int> = []
+    @Published private(set) var shownMonth = Calendar.current.dateInterval(of: .month, for: Date())?.start ?? Date()
+
+    /// Called when one of today's events starts, for a heads-up in the notch.
+    var onEventStart: ((Event) -> Void)?
 
     private let store = EKEventStore()
+    private var alerted = Set<String>()
+    private var alertTimer: Timer?
 
     init() {
         access = Self.currentAccess()
@@ -58,11 +69,90 @@ final class CalendarService: ObservableObject {
         }
     }
 
+    /// Starts checking for events that are starting, every 20 seconds.
+    func startAlerts() {
+        guard alertTimer == nil else { return }
+        let timer = Timer(timeInterval: 20, repeats: true) { [weak self] _ in self?.checkStarts() }
+        timer.tolerance = 5
+        RunLoop.main.add(timer, forMode: .common)
+        alertTimer = timer
+    }
+
+    func select(day: Date) {
+        selectedDay = Calendar.current.startOfDay(for: day)
+        loadDay()
+    }
+
+    func moveMonth(by months: Int) {
+        guard let month = Calendar.current.date(byAdding: .month, value: months, to: shownMonth) else { return }
+        shownMonth = month
+        loadMonth()
+    }
+
+    private func checkStarts() {
+        guard Prefs.calendarEnabled, Prefs.eventAlerts else { return }
+        let now = Date()
+        for event in events where !alerted.contains(event.id) {
+            if event.start <= now, now.timeIntervalSince(event.start) < 90 {
+                alerted.insert(event.id)
+                onEventStart?(event)
+            }
+        }
+    }
+
+    private func loadDay() {
+        guard Prefs.calendarEnabled, Self.currentAccess() == .granted,
+              let end = Calendar.current.date(byAdding: .day, value: 1, to: selectedDay) else {
+            dayEvents = []
+            return
+        }
+        let predicate = store.predicateForEvents(withStart: selectedDay, end: end, calendars: nil)
+        dayEvents = store.events(matching: predicate)
+            .sorted { $0.startDate < $1.startDate }
+            .prefix(8)
+            .map(Self.convert)
+    }
+
+    private func loadMonth() {
+        let calendar = Calendar.current
+        guard Prefs.calendarEnabled, Self.currentAccess() == .granted,
+              let interval = calendar.dateInterval(of: .month, for: shownMonth) else {
+            busyDays = []
+            return
+        }
+        let predicate = store.predicateForEvents(withStart: interval.start, end: interval.end, calendars: nil)
+        var days = Set<Int>()
+        for event in store.events(matching: predicate) {
+            var day = max(event.startDate, interval.start)
+            while day < min(event.endDate, interval.end) {
+                days.insert(calendar.component(.day, from: day))
+                guard let next = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: day)) else { break }
+                day = next
+            }
+        }
+        busyDays = days
+    }
+
+    private static func convert(_ event: EKEvent) -> Event {
+        Event(
+            id: event.eventIdentifier ?? UUID().uuidString,
+            title: event.title ?? "Untitled",
+            start: event.startDate,
+            end: event.endDate,
+            isAllDay: event.isAllDay,
+            color: event.calendar?.color
+        )
+    }
+
     func refresh() {
         guard Prefs.calendarEnabled, Self.currentAccess() == .granted else {
             if !events.isEmpty { events = [] }
+            if !dayEvents.isEmpty { dayEvents = [] }
+            if !busyDays.isEmpty { busyDays = [] }
             return
         }
+        loadDay()
+        loadMonth()
         let now = Date()
         let calendar = Calendar.current
         guard let endOfDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) else { return }
@@ -71,16 +161,7 @@ final class CalendarService: ObservableObject {
             .filter { !$0.isAllDay && $0.endDate > now }
             .sorted { $0.startDate < $1.startDate }
             .prefix(6)
-            .map { event in
-                Event(
-                    id: event.eventIdentifier ?? UUID().uuidString,
-                    title: event.title ?? "Untitled",
-                    start: event.startDate,
-                    end: event.endDate,
-                    isAllDay: event.isAllDay,
-                    color: event.calendar?.color
-                )
-            }
+            .map(Self.convert)
         events = Array(found)
     }
 

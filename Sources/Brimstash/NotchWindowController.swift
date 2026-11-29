@@ -7,9 +7,13 @@ import SwiftUI
 
 enum NotchTab: String, CaseIterable, Identifiable {
     case home
-    case media
+    case music
+    case shelf
+    case calendar
+    case notes
     case clipboard
     case timer
+    case controls
     case mirror
     case buddy
 
@@ -18,9 +22,13 @@ enum NotchTab: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .home: return "house.fill"
-        case .media: return "music.note"
-        case .clipboard: return "doc.on.clipboard"
+        case .music: return "music.note"
+        case .shelf: return "tray.full.fill"
+        case .calendar: return "calendar"
+        case .notes: return "note.text"
+        case .clipboard: return "doc.on.clipboard.fill"
         case .timer: return "timer"
+        case .controls: return "switch.2"
         case .mirror: return "camera.fill"
         case .buddy: return "sparkles"
         }
@@ -29,9 +37,13 @@ enum NotchTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .home: return "Home"
-        case .media: return "Music and calendar"
+        case .music: return "Music"
+        case .shelf: return "File shelf"
+        case .calendar: return "Calendar"
+        case .notes: return "Notes"
         case .clipboard: return "Clipboard history"
-        case .timer: return "Timer"
+        case .timer: return "Timer and eye breaks"
+        case .controls: return "Controls"
         case .mirror: return "Mirror"
         case .buddy: return "Buddy (Claude)"
         }
@@ -39,16 +51,20 @@ enum NotchTab: String, CaseIterable, Identifiable {
 }
 
 enum ActivityTint: Equatable {
-    case white, green, red, orange, purple, blue
+    case white, green, red, orange, purple, blue, cyan, yellow, accent
 
-    var color: Color {
+    /// `.accent` follows the album art's color; it falls back to green.
+    func color(accent: NSColor? = nil) -> Color {
         switch self {
         case .white: return .white
-        case .green: return .green
-        case .red: return .red
-        case .orange: return .orange
-        case .purple: return .purple
-        case .blue: return .blue
+        case .green: return Color(red: 0.30, green: 0.85, blue: 0.45)
+        case .red: return Color(red: 1.0, green: 0.33, blue: 0.33)
+        case .orange: return Color(red: 1.0, green: 0.62, blue: 0.22)
+        case .purple: return Color(red: 0.70, green: 0.50, blue: 1.0)
+        case .blue: return Color(red: 0.35, green: 0.62, blue: 1.0)
+        case .cyan: return Color(red: 0.35, green: 0.85, blue: 0.95)
+        case .yellow: return Color(red: 1.0, green: 0.84, blue: 0.30)
+        case .accent: return accent.map { Color(nsColor: $0) } ?? Color(red: 0.30, green: 0.85, blue: 0.45)
         }
     }
 }
@@ -60,6 +76,12 @@ struct NotchActivity: Equatable {
     var tint: ActivityTint = .white
     var wide = false
     var showsBars = false
+    /// Shows the album art on the left instead of the symbol.
+    var showsArtwork = false
+    /// A 0 to 1 meter on the right instead of text (volume).
+    var level: Double?
+    /// A line that drops down below the notch, like a notification banner.
+    var detail: String?
 }
 
 /// Shared state between the window controller and the SwiftUI views.
@@ -68,30 +90,42 @@ final class NotchViewModel: ObservableObject {
     @Published var isDropTargeted = false
     @Published var isPinned = false
     @Published var isTyping = false
+    @Published var isHovering = false
     @Published var hasNotch = true
     @Published var notchSize = CGSize(width: 200, height: 32)
     @Published var topInset: CGFloat = 32
     @Published var tab: NotchTab = .home
     @Published var activity: NotchActivity?
 
-    static let contentHeight: CGFloat = 158
-    static let expandedWidth: CGFloat = 700
+    static let contentHeight: CGFloat = 184
+    static let expandedWidth: CGFloat = 800
+    /// Room around the open panel for its shadow.
+    static let shadowPad: CGFloat = 26
+    /// The little outward curves where the panel meets the top edge of the screen.
+    var earRadius: CGFloat { isExpanded ? 14 : (hasNotch ? 6 : 4) }
 
     var collapsedSize: CGSize {
-        guard let activity else { return notchSize }
-        if hasNotch {
-            let side: CGFloat = activity.wide ? 96 : 40
-            return CGSize(width: notchSize.width + side * 2, height: notchSize.height)
+        let ears: CGFloat = (hasNotch ? 6 : 4) * 2
+        guard let activity else {
+            return CGSize(width: notchSize.width + ears, height: notchSize.height)
         }
-        return CGSize(width: activity.wide ? 240 : 150, height: 24)
+        let bannerHeight: CGFloat = activity.detail != nil ? 30 : 0
+        if hasNotch {
+            let side: CGFloat = activity.detail != nil ? 110 : (activity.wide ? 96 : 44)
+            return CGSize(width: notchSize.width + side * 2 + ears, height: notchSize.height + bannerHeight)
+        }
+        let width: CGFloat = activity.detail != nil ? 320 : (activity.wide ? 240 : 150)
+        return CGSize(width: width + ears, height: 24 + bannerHeight)
     }
 
     var collapsedSideWidth: CGFloat {
-        hasNotch ? (collapsedSize.width - notchSize.width) / 2 : collapsedSize.width / 2
+        let ears: CGFloat = (hasNotch ? 6 : 4) * 2
+        let inner = collapsedSize.width - ears
+        return hasNotch ? (inner - notchSize.width) / 2 : inner / 2
     }
 
     var expandedSize: CGSize {
-        CGSize(width: max(Self.expandedWidth, notchSize.width + 320), height: topInset + Self.contentHeight)
+        CGSize(width: max(Self.expandedWidth, notchSize.width + 560), height: topInset + Self.contentHeight)
     }
 }
 
@@ -105,6 +139,12 @@ struct NotchServices {
     let clipboard: ClipboardHistory
     let timer: TimerService
     let buddy: BuddyController
+    let caffeinate: CaffeinateService
+    let eyeBreak: EyeBreakService
+    let notes: NotesStore
+    let audio: AudioService
+    let bluetooth: BluetoothService
+    let shortcuts: ShortcutsService
 }
 
 // MARK: Window controller
@@ -148,6 +188,8 @@ final class NotchWindowController: NSObject {
             services.nowPlaying.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             services.buddy.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             services.shelf.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            services.caffeinate.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            services.eyeBreak.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
         ]
         Publishers.MergeMany(changes)
             .receive(on: RunLoop.main)
@@ -180,13 +222,60 @@ final class NotchWindowController: NSObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] expanded, tab in
                 guard let self else { return }
-                self.services.nowPlaying.setFastPolling(expanded && tab == .media)
-                if expanded && tab == .media { self.services.calendar.refresh() }
+                self.services.nowPlaying.setFastPolling(expanded && (tab == .music || tab == .home))
+                if expanded && (tab == .home || tab == .calendar) { self.services.calendar.refresh() }
+                if expanded && tab == .controls {
+                    self.services.shortcuts.loadIfNeeded()
+                    self.services.bluetooth.refresh()
+                    self.services.audio.refreshDevices()
+                }
             }
             .store(in: &cancellables)
 
+        services.nowPlaying.$track
+            .map { $0.map { "\($0.title)|\($0.artist)" } }
+            .removeDuplicates()
+            .dropFirst()
+            .debounce(for: .seconds(1.2), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.trackChanged(self.services.nowPlaying.track)
+            }
+            .store(in: &cancellables)
+
+        services.audio.onVolumeChange = { [weak self] volume, muted in
+            guard Prefs.volumeHUD else { return }
+            let symbol: String
+            if muted || volume < 0.01 { symbol = "speaker.slash.fill" }
+            else if volume < 0.34 { symbol = "speaker.wave.1.fill" }
+            else if volume < 0.67 { symbol = "speaker.wave.2.fill" }
+            else { symbol = "speaker.wave.3.fill" }
+            self?.showPeek(NotchActivity(symbol: symbol, tint: .white, wide: true, level: muted ? 0 : volume), for: 1.6)
+        }
+        services.bluetooth.onConnectionChange = { [weak self] device, connected in
+            guard Prefs.bluetoothAlerts else { return }
+            self?.showPeek(NotchActivity(
+                symbol: device.symbol,
+                text: connected ? "Connected" : "Disconnected",
+                tint: connected ? .blue : .white,
+                wide: true,
+                detail: device.name
+            ), for: 3)
+        }
+        services.calendar.onEventStart = { [weak self] event in
+            self?.showPeek(NotchActivity(symbol: "calendar", text: "Now", tint: .red, wide: true, detail: event.title), for: 6)
+        }
+        services.eyeBreak.onBreakStart = { [weak self] in
+            if Prefs.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now) }
+            self?.recomputeActivity()
+        }
+        services.eyeBreak.onBreakEnd = { [weak self] in
+            NSSound(named: "Tink")?.play()
+            self?.recomputeActivity()
+        }
+
         services.timer.onFinish = { [weak self] in
-            self?.showPeek(NotchActivity(symbol: "bell.fill", text: "Time's up", tint: .orange, wide: true), for: 6)
+            self?.showPeek(NotchActivity(symbol: "bell.fill", text: "Done", tint: .orange, wide: true, detail: "Time's up"), for: 6)
         }
         services.buddy.onShowPanel = { [weak self] in
             self?.show(tab: .buddy, holdFor: 8)
@@ -267,36 +356,52 @@ final class NotchWindowController: NSObject {
             activity = NotchActivity(symbol: "camera.viewfinder", text: "Seeing screen", tint: .red, wide: true)
         } else if buddy.phase == .thinking || buddy.phase == .answering {
             activity = NotchActivity(symbol: "sparkles", text: "Thinking", tint: .purple, wide: true)
+        } else if services.eyeBreak.isOnBreak {
+            activity = NotchActivity(
+                symbol: "eye.fill",
+                text: "\(services.eyeBreak.breakSecondsLeft)s",
+                tint: .cyan,
+                wide: true,
+                detail: "Look at something 20 feet away"
+            )
         } else if let peek {
             activity = peek
         } else if timer.isRunning {
             activity = NotchActivity(symbol: timer.isPaused ? "pause.fill" : "timer", text: timer.displayText, tint: .orange, wide: timer.remaining >= 3600)
         } else if let track = services.nowPlaying.track, track.isPlaying, Prefs.showMusic {
-            activity = NotchActivity(symbol: "music.note", tint: .green, showsBars: true)
+            activity = NotchActivity(symbol: "music.note", tint: .accent, showsBars: true, showsArtwork: services.nowPlaying.artwork != nil)
+        } else if services.caffeinate.isActive {
+            activity = NotchActivity(symbol: "cup.and.saucer.fill", text: "Awake", tint: .yellow, wide: true)
         } else if !services.shelf.items.isEmpty {
-            activity = NotchActivity(symbol: "tray.full.fill", text: "\(services.shelf.items.count)")
+            activity = NotchActivity(symbol: "tray.full.fill", text: "\(services.shelf.items.count)", tint: .blue)
         }
 
         guard activity != model.activity else { return }
         let oldSize = model.collapsedSize
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
             model.activity = activity
         }
         guard !model.isExpanded, let panel else { return }
         let newSize = model.collapsedSize
-        if newSize.width >= oldSize.width {
-            panel.setFrame(frame(for: newSize), display: true)
+        if newSize.width >= oldSize.width && newSize.height >= oldSize.height {
+            panel.setFrame(windowFrame(), display: true)
         } else {
             // Shrink the window after the shape has animated smaller.
             NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(finishCollapse), object: nil)
-            perform(#selector(finishCollapse), with: nil, afterDelay: 0.4)
+            perform(#selector(finishCollapse), with: nil, afterDelay: 0.45)
         }
+    }
+
+    private func trackChanged(_ track: NowPlayingService.Track?) {
+        guard Prefs.trackChangePeek, Prefs.showMusic, let track, track.isPlaying, !model.isExpanded else { return }
+        let line = track.artist.isEmpty ? track.title : "\(track.title), \(track.artist)"
+        showPeek(NotchActivity(symbol: "music.note", tint: .accent, wide: true, showsBars: true, showsArtwork: true, detail: line), for: 3.5)
     }
 
     private func shelfCountChanged(_ count: Int) {
         if count > lastShelfCount, !model.isExpanded {
             let added = count - lastShelfCount
-            showPeek(NotchActivity(symbol: "tray.and.arrow.down.fill", text: added == 1 ? "Added" : "Added \(added)", tint: .blue, wide: true))
+            showPeek(NotchActivity(symbol: "tray.and.arrow.down.fill", text: added == 1 ? "Added" : "+\(added)", tint: .blue, wide: true))
         }
         lastShelfCount = count
     }
@@ -305,10 +410,10 @@ final class NotchWindowController: NSObject {
         defer { lastBattery = state }
         guard Prefs.batteryAlerts, state.hasBattery, let previous = lastBattery, previous.hasBattery else { return }
         if state.isPluggedIn && !previous.isPluggedIn {
-            showPeek(NotchActivity(symbol: "bolt.fill", text: "\(state.percent)%", tint: .green, wide: true))
+            showPeek(NotchActivity(symbol: "bolt.fill", text: "\(state.percent)%", tint: .green, wide: true, level: Double(state.percent) / 100), for: 3)
         } else if !state.isPluggedIn {
             for threshold in [10, 20] where previous.percent > threshold && state.percent <= threshold {
-                showPeek(NotchActivity(symbol: "battery.25", text: "\(state.percent)% left", tint: .red, wide: true), for: 5)
+                showPeek(NotchActivity(symbol: "battery.25", text: "\(state.percent)%", tint: .red, wide: true, detail: "Low battery. \(state.summary)"), for: 5)
                 break
             }
         }
@@ -328,7 +433,7 @@ final class NotchWindowController: NSObject {
         model.topInset = geometry.topInset
 
         if panel == nil {
-            let newPanel = NotchPanel(contentRect: frame(for: model.collapsedSize))
+            let newPanel = NotchPanel(contentRect: windowFrame())
             let root = NotchRootView(
                 model: model,
                 services: services,
@@ -355,10 +460,19 @@ final class NotchWindowController: NSObject {
         )
     }
 
+    /// The window: exactly the collapsed shape, or the open panel plus room for its shadow.
+    private func windowFrame(expanded: Bool? = nil) -> NSRect {
+        if expanded ?? model.isExpanded {
+            let size = model.expandedSize
+            let pad = NotchViewModel.shadowPad
+            return frame(for: CGSize(width: size.width + pad * 2, height: size.height + pad))
+        }
+        return frame(for: model.collapsedSize)
+    }
+
     private func applyFrame() {
         guard let panel else { return }
-        let size = model.isExpanded ? model.expandedSize : model.collapsedSize
-        let target = frame(for: size)
+        let target = windowFrame()
         if panel.frame != target {
             panel.setFrame(target, display: true)
         }
@@ -367,7 +481,7 @@ final class NotchWindowController: NSObject {
     // MARK: Expand and collapse
 
     @objc private func expandForDrop() {
-        model.tab = .home
+        model.tab = .shelf
         expand()
     }
 
@@ -376,12 +490,12 @@ final class NotchWindowController: NSObject {
         outsideSince = nil
         guard !model.isExpanded, let panel else { return }
         // Grow the window first (it is transparent), then animate the black shape inside it.
-        panel.setFrame(frame(for: model.expandedSize), display: true)
+        panel.setFrame(windowFrame(expanded: true), display: true)
         services.shelf.refresh()
         if Prefs.haptics {
             NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
         }
-        withAnimation(.spring(response: 0.36, dampingFraction: 0.8)) {
+        withAnimation(.spring(response: 0.44, dampingFraction: 0.74)) {
             model.isExpanded = true
         }
     }
@@ -390,11 +504,11 @@ final class NotchWindowController: NSObject {
         guard model.isExpanded else { return }
         model.isTyping = false
         panel?.makeFirstResponder(nil)
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.9)) {
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.88)) {
             model.isExpanded = false
         }
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(finishCollapse), object: nil)
-        perform(#selector(finishCollapse), with: nil, afterDelay: 0.4)
+        perform(#selector(finishCollapse), with: nil, afterDelay: 0.45)
     }
 
     @objc private func finishCollapse() {
@@ -434,7 +548,11 @@ final class NotchWindowController: NSObject {
         } else {
             // A slightly larger target than the notch itself, but never reaching onto a screen above this one.
             let area = frame(for: model.collapsedSize).insetBy(dx: -10, dy: -10)
-            if area.contains(point) && point.y <= screen.frame.maxY {
+            let hovering = area.contains(point) && point.y <= screen.frame.maxY
+            if hovering != model.isHovering {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { model.isHovering = hovering }
+            }
+            if hovering {
                 if let since = insideSince {
                     if now.timeIntervalSince(since) >= Prefs.hoverDelay {
                         insideSince = nil

@@ -1,23 +1,126 @@
 import AppKit
 import SwiftUI
 
+/// The first thing you see: what's playing, the weather, and today at a glance.
 struct HomeTab: View {
     let services: NotchServices
-    var isDropTargeted: Bool
     var openSettings: () -> Void
+    var showTab: (NotchTab) -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
+        HStack(alignment: .top, spacing: 10) {
+            MiniPlayerCard(nowPlaying: services.nowPlaying, showTab: showTab)
+                .frame(width: 318)
             WeatherCard(weather: services.weather, openSettings: openSettings)
-                .frame(width: 150, alignment: .leading)
-            SectionDivider()
-            BatteryCard(battery: services.battery)
-                .frame(width: 130, alignment: .leading)
-            SectionDivider()
-            ShelfView(shelf: services.shelf, isDropTargeted: isDropTargeted)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(width: 176)
+            TodayCard(calendar: services.calendar, battery: services.battery, showTab: showTab)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+// MARK: Mini player
+
+struct MiniPlayerCard: View {
+    @ObservedObject var nowPlaying: NowPlayingService
+    var showTab: (NotchTab) -> Void
+    @AppStorage(Prefs.Key.showMusic) private var showMusic = true
+
+    var body: some View {
+        let tint = ActivityTint.accent.color(accent: nowPlaying.accent)
+        NotchCard {
+            if showMusic, let track = nowPlaying.track {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 12) {
+                        ArtworkView(image: nowPlaying.artwork, fallbackIcon: track.player.icon, size: 72, radius: 14, glow: tint)
+                            .overlay(alignment: .bottomTrailing) {
+                                if nowPlaying.artwork != nil {
+                                    Image(nsImage: track.player.icon)
+                                        .resizable()
+                                        .frame(width: 20, height: 20)
+                                        .offset(x: 5, y: 5)
+                                }
+                            }
+                            .onTapGesture { showTab(.music) }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(track.title)
+                                .font(.system(size: 14, weight: .semibold))
+                                .lineLimit(1)
+                            Text(track.artist)
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.secondary)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            if track.isPlaying {
+                                EqualizerBars(color: tint, barCount: 5, maxHeight: 12)
+                            }
+                        }
+                        .frame(height: 72)
+                    }
+                    if let duration = track.duration, duration > 0 {
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            Scrubber(elapsed: track.elapsed(at: context.date), duration: duration, tint: tint) { seconds in
+                                nowPlaying.seek(to: seconds)
+                            }
+                        }
+                    }
+                    MediaControls(nowPlaying: nowPlaying, isPlaying: track.isPlaying, size: 16)
+                        .frame(maxWidth: .infinity)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    CardTitle(text: "Now Playing", symbol: "music.note")
+                    Spacer(minLength: 0)
+                    HStack(spacing: 12) {
+                        ArtworkView(image: nil, fallbackIcon: nil, size: 56, radius: 12, glow: nil)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(showMusic ? "Nothing playing" : "Music is off")
+                                .font(.system(size: 13, weight: .semibold))
+                            Text(nowPlaying.permissionDenied
+                                 ? "Allow Automation for Music or Spotify in System Settings."
+                                 : "Play something in Music or Spotify.")
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+    }
+}
+
+struct MediaControls: View {
+    @ObservedObject var nowPlaying: NowPlayingService
+    let isPlaying: Bool
+    var size: CGFloat = 16
+
+    var body: some View {
+        HStack(spacing: size * 1.4) {
+            Button { nowPlaying.send(.previous) } label: {
+                Image(systemName: "backward.fill").font(.system(size: size * 0.85, weight: .semibold))
+            }
+            .buttonStyle(CircleIconButtonStyle(size: size * 2))
+            Button { nowPlaying.send(.playPause) } label: {
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: size * 1.15, weight: .bold))
+                    .contentTransition(.symbolEffectIfAvailable)
+            }
+            .buttonStyle(CircleIconButtonStyle(size: size * 2.4, filled: true))
+            Button { nowPlaying.send(.next) } label: {
+                Image(systemName: "forward.fill").font(.system(size: size * 0.85, weight: .semibold))
+            }
+            .buttonStyle(CircleIconButtonStyle(size: size * 2))
+        }
+    }
+}
+
+extension ContentTransition {
+    /// The SF Symbols swap animation where it exists, a crossfade otherwise.
+    static var symbolEffectIfAvailable: ContentTransition {
+        if #available(macOS 14.0, *) { return .symbolEffect(.replace) }
+        return .opacity
     }
 }
 
@@ -28,144 +131,228 @@ struct WeatherCard: View {
     var openSettings: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            CardTitle(text: "Weather")
-            if let now = weather.current {
-                HStack(spacing: 8) {
-                    Image(systemName: WeatherCode.symbol(now.code, isDay: now.isDay))
-                        .symbolRenderingMode(.multicolor)
-                        .font(.system(size: 24))
-                    Text("\(Int(now.temperature.rounded()))°")
-                        .font(.system(size: 30, weight: .semibold, design: .rounded))
+        NotchCard {
+            VStack(alignment: .leading, spacing: 4) {
+                if let now = weather.current {
+                    Text(now.place)
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("\(Int(now.temperature.rounded()))°")
+                            .font(.system(size: 40, weight: .semibold, design: .rounded))
+                            .contentTransition(.numericText())
+                        Image(systemName: WeatherCode.symbol(now.code, isDay: now.isDay))
+                            .symbolRenderingMode(.multicolor)
+                            .font(.system(size: 22))
+                    }
+                    Spacer(minLength: 0)
+                    Text(WeatherCode.description(now.code))
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
+                    HStack(spacing: 8) {
+                        if let high = now.high { Label("\(Int(high.rounded()))°", systemImage: "arrow.up") }
+                        if let low = now.low { Label("\(Int(low.rounded()))°", systemImage: "arrow.down") }
+                    }
+                    .labelStyle(CompactLabelStyle())
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.secondary)
+                } else {
+                    CardTitle(text: "Weather", symbol: "cloud.sun.fill")
+                    HintText(text: weather.message ?? "Loading the weather")
+                    Spacer(minLength: 0)
+                    Button("Settings", action: openSettings)
+                        .buttonStyle(PillButtonStyle())
                 }
-                Text(WeatherCode.description(now.code))
-                    .font(.system(size: 12, weight: .medium))
-                    .lineLimit(1)
-                HStack(spacing: 8) {
-                    if let high = now.high { Text("H \(Int(high.rounded()))°") }
-                    if let low = now.low { Text("L \(Int(low.rounded()))°") }
-                }
-                .font(.system(size: 11))
-                .foregroundStyle(Color.white.opacity(0.65))
-                Text(now.place)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.white.opacity(0.45))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            } else {
-                HintText(text: weather.message ?? "No weather yet")
-                Button("Open Settings", action: openSettings)
-                    .buttonStyle(PillButtonStyle())
             }
         }
     }
 }
 
-// MARK: Battery
+struct CompactLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 2) {
+            configuration.icon.font(.system(size: 8, weight: .bold))
+            configuration.title
+        }
+    }
+}
 
-struct BatteryCard: View {
+// MARK: Today
+
+struct TodayCard: View {
+    @ObservedObject var calendar: CalendarService
     @ObservedObject var battery: BatteryMonitor
+    var showTab: (NotchTab) -> Void
+    @AppStorage(Prefs.Key.calendarEnabled) private var calendarEnabled = false
 
     var body: some View {
-        let state = battery.state
-        VStack(alignment: .leading, spacing: 6) {
-            CardTitle(text: "Battery")
-            if state.hasBattery {
-                HStack(spacing: 10) {
-                    ZStack {
-                        Circle()
-                            .stroke(Color.white.opacity(0.15), lineWidth: 5)
-                        Circle()
-                            .trim(from: 0, to: CGFloat(state.percent) / 100)
-                            .stroke(color(for: state), style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                        if state.isCharging || state.isPluggedIn {
-                            Image(systemName: "bolt.fill")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(color(for: state))
+        NotchCard {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(Date().formatted(.dateTime.weekday(.abbreviated)).uppercased())
+                        .font(.system(size: 13, weight: .heavy, design: .rounded))
+                        .foregroundStyle(ActivityTint.red.color())
+                    Text(Date().formatted(.dateTime.day()))
+                        .font(.system(size: 13, weight: .heavy, design: .rounded))
+                    Spacer()
+                }
+                .onTapGesture { showTab(.calendar) }
+
+                if !calendarEnabled {
+                    HintText(text: "Turn on Calendar to see what's next.")
+                    Button("Turn On") {
+                        calendarEnabled = true
+                        calendar.enable()
+                    }
+                    .buttonStyle(PillButtonStyle())
+                } else if let next = calendar.events.first {
+                    EventRow(event: next)
+                    if calendar.events.count > 1 {
+                        Text("+\(calendar.events.count - 1) more today")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Theme.tertiary)
+                    }
+                } else {
+                    Text("Nothing else today")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.secondary)
+                }
+
+                Spacer(minLength: 0)
+
+                if battery.state.hasBattery {
+                    HStack(spacing: 8) {
+                        BatteryRing(state: battery.state, size: 26)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("\(battery.state.percent)%")
+                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            Text(battery.state.summary)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(Theme.secondary)
+                                .lineLimit(1)
                         }
                     }
-                    .frame(width: 38, height: 38)
-                    Text("\(state.percent)%")
-                        .font(.system(size: 24, weight: .semibold, design: .rounded))
                 }
-                Text(state.summary)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.8))
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                HintText(text: "No battery found")
+            }
+        }
+    }
+}
+
+struct BatteryRing: View {
+    let state: BatteryMonitor.State
+    var size: CGFloat = 38
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.14), lineWidth: size * 0.13)
+            Circle()
+                .trim(from: 0, to: CGFloat(state.percent) / 100)
+                .stroke(color, style: StrokeStyle(lineWidth: size * 0.13, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            if state.isCharging || state.isPluggedIn {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: size * 0.32, weight: .bold))
+                    .foregroundStyle(color)
+            }
+        }
+        .frame(width: size, height: size)
+        .animation(.spring(response: 0.5, dampingFraction: 0.8), value: state.percent)
+    }
+
+    private var color: Color {
+        if state.isCharging || state.isPluggedIn { return ActivityTint.green.color() }
+        if state.percent <= 10 { return ActivityTint.red.color() }
+        if state.percent <= 20 { return ActivityTint.orange.color() }
+        return .white
+    }
+}
+
+struct EventRow: View {
+    let event: CalendarService.Event
+
+    var body: some View {
+        HStack(spacing: 8) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(event.color.map { Color(nsColor: $0) } ?? ActivityTint.blue.color())
+                .frame(width: 3, height: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(event.title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+                Text(timeText)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(event.isNow ? ActivityTint.green.color() : Theme.secondary)
             }
         }
     }
 
-    private func color(for state: BatteryMonitor.State) -> Color {
-        if state.isCharging || state.isPluggedIn { return .green }
-        if state.percent <= 10 { return .red }
-        if state.percent <= 20 { return .orange }
-        return .white
+    private var timeText: String {
+        if event.isAllDay { return "All day" }
+        if event.isNow { return "Now, until \(TimeText.shortTime(event.end))" }
+        return "\(TimeText.shortTime(event.start)) to \(TimeText.shortTime(event.end))"
     }
 }
 
 // MARK: Shelf
 
-struct ShelfView: View {
+struct ShelfTab: View {
     @ObservedObject var shelf: ShelfStore
     var isDropTargeted: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                CardTitle(text: "Shelf")
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                CardTitle(text: shelf.items.isEmpty ? "File Shelf" : "File Shelf · \(shelf.items.count)", symbol: "tray.full.fill")
                 Spacer()
                 if !shelf.items.isEmpty {
-                    Button {
-                        shelf.airDropAll()
-                    } label: {
-                        Label("AirDrop", systemImage: "square.and.arrow.up")
+                    Button { shelf.airDropAll() } label: {
+                        Label("AirDrop All", systemImage: "dot.radiowaves.left.and.right")
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PillButtonStyle())
                     .help("Send everything on the shelf with AirDrop")
-                    Button("Clear") { shelf.removeAll() }
-                        .buttonStyle(.plain)
+                    Button("Clear") { withAnimation(Theme.spring) { shelf.removeAll() } }
+                        .buttonStyle(PillButtonStyle())
                 }
             }
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(Color.white.opacity(0.6))
 
-            if shelf.items.isEmpty {
-                RoundedRectangle(cornerRadius: 12)
+            ZStack {
+                RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+                    .fill(Color.white.opacity(isDropTargeted ? 0.1 : 0.05))
+                RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
                     .strokeBorder(
-                        Color.white.opacity(isDropTargeted ? 0.6 : 0.2),
-                        style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])
+                        Color.white.opacity(isDropTargeted ? 0.55 : (shelf.items.isEmpty ? 0.18 : 0.06)),
+                        style: StrokeStyle(lineWidth: 1.5, dash: shelf.items.isEmpty || isDropTargeted ? [6, 5] : [])
                     )
-                    .background(
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(Color.white.opacity(isDropTargeted ? 0.08 : 0))
-                    )
-                    .overlay(
-                        VStack(spacing: 4) {
-                            Image(systemName: "tray.and.arrow.down")
-                                .font(.system(size: 18))
-                            Text("Drop files here")
-                                .font(.system(size: 11))
-                        }
-                        .foregroundStyle(Color.white.opacity(0.55))
-                    )
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(shelf.items) { item in
-                            ShelfItemView(item: item, shelf: shelf)
-                        }
+
+                if shelf.items.isEmpty {
+                    VStack(spacing: 6) {
+                        Image(systemName: "tray.and.arrow.down.fill")
+                            .font(.system(size: 24, weight: .medium))
+                            .symbolRenderingMode(.hierarchical)
+                        Text(isDropTargeted ? "Let go to keep it here" : "Drop files on the notch to keep them here")
+                            .font(.system(size: 12, weight: .medium))
+                        Text("Drag them out anywhere later")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Theme.tertiary)
                     }
-                    .padding(.vertical, 2)
+                    .foregroundStyle(Color.white.opacity(0.7))
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(shelf.items) { item in
+                                ShelfItemView(item: item, shelf: shelf)
+                                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .animation(Theme.spring, value: shelf.items.map(\.id))
+                    }
                 }
-                .background(
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color.white.opacity(isDropTargeted ? 0.08 : 0))
-                )
             }
+            .scaleEffect(isDropTargeted ? 1.01 : 1)
+            .animation(Theme.spring, value: isDropTargeted)
         }
     }
 }
@@ -176,33 +363,38 @@ struct ShelfItemView: View {
     @State private var isHovering = false
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 5) {
             Image(nsImage: NSWorkspace.shared.icon(forFile: item.path))
                 .resizable()
                 .interpolation(.high)
-                .frame(width: 44, height: 44)
+                .frame(width: 54, height: 54)
+                .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
             Text(item.name)
-                .font(.system(size: 10))
+                .font(.system(size: 10.5, weight: .medium))
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .frame(width: 68)
+                .frame(width: 76)
         }
-        .padding(4)
+        .padding(6)
         .background(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(Color.white.opacity(isHovering ? 0.1 : 0))
         )
+        .scaleEffect(isHovering ? 1.04 : 1)
+        .animation(.spring(response: 0.25, dampingFraction: 0.7), value: isHovering)
         .overlay(alignment: .topTrailing) {
             if isHovering {
                 Button {
-                    shelf.remove(item)
+                    withAnimation(Theme.spring) { shelf.remove(item) }
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Color.white.opacity(0.85))
+                        .font(.system(size: 15))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(Color.black, Color.white.opacity(0.9))
                 }
                 .buttonStyle(.plain)
                 .help("Remove from shelf")
+                .transition(.scale.combined(with: .opacity))
             }
         }
         .onHover { isHovering = $0 }

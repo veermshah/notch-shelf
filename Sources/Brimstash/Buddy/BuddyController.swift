@@ -193,7 +193,15 @@ final class BuddyController: NSObject, ObservableObject {
         phase = .idle
     }
 
-    func ask(_ question: String) {
+    /// Shows a short message in the Buddy tab.
+    func showNotice(_ message: String) {
+        notice = message
+        onShowPanel?()
+    }
+
+    /// Asks a question. With `attachedImage` (a JPEG, for example an area you circled), that picture is sent
+    /// instead of a screenshot of the whole display.
+    func ask(_ question: String, attachedImage: Data? = nil) {
         let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, Prefs.buddyEnabled else { return }
         guard let apiKey = Keychain.read(account: Keychain.apiKeyAccount) else {
@@ -211,17 +219,18 @@ final class BuddyController: NSObject, ObservableObject {
         phase = .thinking
         notice = nil
 
-        let target = Prefs.buddyIncludeScreen ? captureTarget() : nil
+        let target = (Prefs.buddyIncludeScreen && attachedImage == nil) ? captureTarget() : nil
         let model = Prefs.buddyModel
+        if attachedImage != nil { onShowPanel?() }
         task = Task { [weak self] in
-            await self?.run(question: text, history: history, apiKey: apiKey, model: model, target: target)
+            await self?.run(question: text, history: history, apiKey: apiKey, model: model, target: target, attachedImage: attachedImage)
         }
     }
 
-    private func run(question: String, history: [[String: Any]], apiKey: String, model: String, target: CaptureTarget?) async {
-        var imageData: Data?
+    private func run(question: String, history: [[String: Any]], apiKey: String, model: String, target: CaptureTarget?, attachedImage: Data?) async {
+        var imageData: Data? = attachedImage
         if #available(macOS 14.0, *) {
-            if let target {
+            if let target, attachedImage == nil {
                 isCapturingScreen = true
                 if let image = try? await ScreenCapture.capture(displayID: target.displayID, size: target.pixelSize) {
                     imageData = ScreenCapture.jpegData(image)
@@ -241,8 +250,8 @@ final class BuddyController: NSObject, ObservableObject {
         }
         content.append(["type": "text", "text": question])
         let messages = history + [["role": "user", "content": content]]
-        let usedTarget = imageData != nil ? target : nil
-        let system = Self.systemPrompt(imageSize: usedTarget?.pixelSize)
+        let usedTarget = (imageData != nil && attachedImage == nil) ? target : nil
+        let system = Self.systemPrompt(imageSize: usedTarget?.pixelSize, circled: attachedImage != nil)
 
         do {
             let request = try ClaudeAPI.makeRequest(apiKey: apiKey, model: model, system: system, messages: messages)
@@ -373,7 +382,7 @@ final class BuddyController: NSObject, ObservableObject {
 
     // MARK: Prompt and parsing
 
-    private static func systemPrompt(imageSize: CGSize?) -> String {
+    private static func systemPrompt(imageSize: CGSize?, circled: Bool = false) -> String {
         var prompt = """
         You are Buddy, a friendly helper that lives in the MacBook notch of the person you're talking to. \
         They ask you questions by voice or by typing while they work on their Mac. \
@@ -381,7 +390,9 @@ final class BuddyController: NSObject, ObservableObject {
         Don't use markdown, bullet lists or headings unless they ask for code or a list. \
         If you're unsure what they mean, say what you'd guess and ask one short question.
         """
-        if let imageSize {
+        if circled {
+            prompt += "\n\nThey circled part of their screen, and that area is attached as an image. Explain what it is and anything useful about it. Don't use any POINT tag."
+        } else if let imageSize {
             prompt += """
 
 

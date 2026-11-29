@@ -11,7 +11,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let calendar = CalendarService()
     private let clipboard = ClipboardHistory()
     private let timer = TimerService()
+    private let caffeinate = CaffeinateService()
+    private let eyeBreak = EyeBreakService()
+    private let audio = AudioService()
+    private let bluetooth = BluetoothService()
+    private let shortcuts = ShortcutsService()
+    private lazy var notes = NotesStore(folder: shelf.dataFolder)
     private lazy var buddy = BuddyController()
+    private lazy var snapper = WindowSnapper()
+    private lazy var circleSearch = CircleSearchController(buddy: buddy)
 
     private var notchController: NotchWindowController?
     private var statusItem: NSStatusItem?
@@ -28,7 +36,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             calendar: calendar,
             clipboard: clipboard,
             timer: timer,
-            buddy: buddy
+            buddy: buddy,
+            caffeinate: caffeinate,
+            eyeBreak: eyeBreak,
+            notes: notes,
+            audio: audio,
+            bluetooth: bluetooth,
+            shortcuts: shortcuts
         )
         let controller = NotchWindowController(services: services)
         controller.onOpenSettings = { [weak self] in self?.openSettings() }
@@ -41,10 +55,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         nowPlaying.start()
         clipboard.start()
         calendar.refresh()
+        calendar.startAlerts()
+        eyeBreak.start()
+        audio.start()
+        bluetooth.start()
+        snapper.updateHotKeys()
+        snapper.onSnap = { [weak self] layout in
+            self?.notchController?.showPeek(NotchActivity(symbol: "rectangle.split.2x1.fill", text: layout.title, tint: .white, wide: true), for: 1.2)
+        }
+        circleSearch.updateHotKey()
+
+        // Settings changed in the Settings window or the welcome tour take effect right away.
+        NotificationCenter.default.addObserver(self, selector: #selector(defaultsChanged), name: UserDefaults.didChangeNotification, object: nil)
 
         if !Prefs.onboardingDone {
             showOnboarding()
         }
+    }
+
+    @objc private func defaultsChanged() {
+        // May arrive on any thread; coalesce and apply on the main thread.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(self.applySettings), object: nil)
+            self.perform(#selector(self.applySettings), with: nil, afterDelay: 0.2)
+        }
+    }
+
+    @objc private func applySettings() {
+        // Re-apply cheap settings; each call does nothing if the state already matches.
+        snapper.updateHotKeys()
+        circleSearch.updateHotKey()
+        buddy.updateHotKey()
+        if Prefs.bluetoothEnabled { bluetooth.start() } else { bluetooth.stop() }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        caffeinate.stop()
     }
 
     /// Files opened with Brimstash (for example `open -a "Brimstash" file.pdf`) go on the shelf.
@@ -67,7 +114,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         addItem(to: menu, title: "Clear Shelf", action: #selector(clearShelf), key: "")
         menu.addItem(.separator())
         addItem(to: menu, title: "Ask Buddy…", action: #selector(openBuddy), key: "")
+        addItem(to: menu, title: "Circle to Search", action: #selector(startCircleSearch), key: "")
         addItem(to: menu, title: "Start 25-Minute Timer", action: #selector(startFocusTimer), key: "")
+        addItem(to: menu, title: "Keep Mac Awake", action: #selector(toggleCaffeinate), key: "")
         addItem(to: menu, title: "Refresh Weather", action: #selector(refreshWeather), key: "")
         menu.addItem(.separator())
         addItem(to: menu, title: "Settings…", action: #selector(openSettingsFromMenu), key: ",")
@@ -113,6 +162,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         notchController?.show(tab: .buddy, holdFor: 10)
     }
 
+    @objc private func startCircleSearch() {
+        circleSearch.begin()
+    }
+
+    @objc private func toggleCaffeinate(_ sender: NSMenuItem) {
+        caffeinate.toggle()
+        sender.state = caffeinate.isActive ? .on : .off
+    }
+
     @objc private func startFocusTimer() {
         timer.start(minutes: 25)
     }
@@ -133,6 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 weather: weather,
                 calendar: calendar,
                 buddy: buddy,
+                bluetooth: bluetooth,
                 onFinish: { [weak self] in self?.finishOnboarding() }
             )
             let window = NSWindow(contentViewController: NSHostingController(rootView: view))
@@ -165,6 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 weather: weather,
                 calendar: calendar,
                 buddy: buddy,
+                bluetooth: bluetooth,
                 dataFolder: shelf.dataFolder,
                 onShelfRetentionChange: { [weak self] in self?.shelf.refresh() }
             )

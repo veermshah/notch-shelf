@@ -19,7 +19,8 @@ final class ClipboardHistory: ObservableObject {
     private let pasteboard = NSPasteboard.general
     private var lastChangeCount: Int
     private var timer: Timer?
-    private let maxEntries = 25
+    static let limit = 200
+    private let maxEntries = ClipboardHistory.limit
 
     private static let skippedTypes: Set<String> = [
         "org.nspasteboard.ConcealedType",

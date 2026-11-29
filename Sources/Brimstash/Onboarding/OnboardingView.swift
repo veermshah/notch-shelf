@@ -11,10 +11,11 @@ struct OnboardingView: View {
     @ObservedObject var weather: WeatherService
     @ObservedObject var calendar: CalendarService
     @ObservedObject var buddy: BuddyController
+    @ObservedObject var bluetooth: BluetoothService
     var onFinish: () -> Void
 
     enum Step: Int, CaseIterable {
-        case welcome, shelf, weather, extras, buddy, done
+        case welcome, shelf, weather, extras, controls, buddy, done
     }
 
     @State private var step: Step = .welcome
@@ -35,6 +36,7 @@ struct OnboardingView: View {
                     case .shelf: ShelfStep()
                     case .weather: WeatherStep(weather: weather)
                     case .extras: ExtrasStep(calendar: calendar)
+                    case .controls: ControlsStep(bluetooth: bluetooth)
                     case .buddy: BuddyStep(buddy: buddy)
                     case .done: DoneStep()
                     }
@@ -50,7 +52,7 @@ struct OnboardingView: View {
                     .padding(.bottom, 24)
             }
         }
-        .frame(width: 680, height: 520)
+        .frame(width: 700, height: 560)
         .foregroundStyle(Color.white)
         .environment(\.colorScheme, .dark)
     }
@@ -118,7 +120,7 @@ private struct ShelfStep: View {
             VStack(alignment: .leading, spacing: 10) {
                 Tip(symbol: "cursorarrow.motionlines", text: "Hover over the notch to open the panel. Move away and it closes.")
                 Tip(symbol: "keyboard", text: "Control-Option-N opens or closes it from anywhere.")
-                Tip(symbol: "square.grid.2x2", text: "Tabs along the top: Home, Music and calendar, Clipboard, Timer, Mirror and Buddy.")
+                Tip(symbol: "square.grid.2x2", text: "Tabs along the top: Home, Music, Shelf, Calendar, Notes, Clipboard, Timer, Controls, Mirror and Buddy.")
                 Tip(symbol: "menubar.rectangle", text: "The tray icon in your menu bar has Settings, Add Files and Quit.")
             }
         }
@@ -210,7 +212,7 @@ private struct ExtrasStep: View {
                 .onChange(of: calendarEnabled) { enabled in
                     if enabled { calendar.enable() }
                 }
-            ToggleRow(symbol: "doc.on.clipboard", title: "Clipboard history", detail: "Keeps the last 25 things you copied, in memory only. Skips passwords.", isOn: $clipboardEnabled)
+            ToggleRow(symbol: "doc.on.clipboard", title: "Clipboard history", detail: "Keeps the last 200 things you copied, in memory only. Skips passwords.", isOn: $clipboardEnabled)
             ToggleRow(symbol: "bolt.fill", title: "Charging and low battery alerts", detail: "A quick flash in the notch when you plug in or drop to 20% and 10%.", isOn: $batteryAlerts)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -225,12 +227,48 @@ private struct ExtrasStep: View {
     }
 }
 
+private struct ControlsStep: View {
+    @ObservedObject var bluetooth: BluetoothService
+    @AppStorage(Prefs.Key.volumeHUD) private var volumeHUD = false
+    @AppStorage(Prefs.Key.eyeBreaks) private var eyeBreaks = false
+    @AppStorage(Prefs.Key.bluetoothEnabled) private var bluetoothEnabled = false
+    @AppStorage(Prefs.Key.snapEnabled) private var snapEnabled = false
+    @State private var trusted = WindowSnapper.isTrusted
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            StepHeader(symbol: "switch.2", title: "Controls", subtitle: "Optional extras. Each one is off until you turn it on, and some need a permission.")
+            ToggleRow(symbol: "speaker.wave.2.fill", title: "Volume in the notch", detail: "Shows the volume level in the notch when you change it. No permission needed.", isOn: $volumeHUD)
+            ToggleRow(symbol: "eye.fill", title: "Eye breaks", detail: "Every 20 minutes at your Mac, a 20 second reminder to look 20 feet away.", isOn: $eyeBreaks)
+            ToggleRow(symbol: "dot.radiowaves.left.and.right", title: "Bluetooth quick connect", detail: "Connect paired devices from the notch and see when they connect. macOS asks for Bluetooth access.", isOn: $bluetoothEnabled)
+                .onChange(of: bluetoothEnabled) { enabled in
+                    if enabled { bluetooth.start() } else { bluetooth.stop() }
+                }
+            ToggleRow(symbol: "rectangle.split.3x1.fill", title: "Snap windows", detail: snapDetail, isOn: $snapEnabled)
+                .onChange(of: snapEnabled) { enabled in
+                    if enabled && !WindowSnapper.isTrusted { WindowSnapper.requestAccess() }
+                }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            trusted = WindowSnapper.isTrusted
+        }
+    }
+
+    private var snapDetail: String {
+        let keys = "Control-Option with arrows for halves and full screen, D F G for thirds."
+        if !snapEnabled { return keys + " Needs Accessibility permission." }
+        return trusted ? keys + " Accessibility is allowed." : keys + " Allow Brimstash in System Settings, Privacy & Security, Accessibility."
+    }
+}
+
 private struct BuddyStep: View {
     @ObservedObject var buddy: BuddyController
     @AppStorage(Prefs.Key.buddyEnabled) private var enabled = false
     @State private var keyDraft = ""
     @State private var voiceAllowed = SpeechInput.hasPermissions
     @State private var screenAllowed = CGPreflightScreenCaptureAccess()
+    @AppStorage(Prefs.Key.circleSearch) private var circleSearch = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -280,7 +318,14 @@ private struct BuddyStep: View {
                         .buttonStyle(OnboardingButtonStyle(prominent: false))
                     }
                 }
-                Text("Sent to Anthropic only when you ask: your question as text, a screenshot of the screen under your pointer, and the recent chat. Your voice never leaves your Mac. If you just allowed Screen Recording, macOS may ask you to quit and reopen the app.")
+                HStack(spacing: 10) {
+                    PermissionBadge(done: circleSearch)
+                    Toggle(isOn: $circleSearch) {
+                        Text("Circle to search: Control-Option-S, then draw around anything").font(.system(size: 13))
+                    }
+                    .toggleStyle(.switch)
+                }
+                Text("Sent to Anthropic only when you ask: your question as text, a screenshot of the screen under your pointer (or just the area you circled), and the recent chat. Your voice never leaves your Mac. If you just allowed Screen Recording, macOS may ask you to quit and reopen the app.")
                     .font(.system(size: 11))
                     .foregroundStyle(Color.white.opacity(0.55))
                     .fixedSize(horizontal: false, vertical: true)
@@ -345,7 +390,7 @@ private struct NotchDemo: View {
             RoundedRectangle(cornerRadius: 14)
                 .fill(Color.white.opacity(0.06))
                 .frame(width: 420, height: 150)
-            NotchShape(bottomRadius: open ? 18 : 8)
+            NotchShape(topRadius: open ? 10 : 5, bottomRadius: open ? 22 : 8)
                 .fill(Color.black)
                 .frame(width: open ? 300 : 110, height: open ? 104 : 22)
                 .overlay(alignment: .bottom) {

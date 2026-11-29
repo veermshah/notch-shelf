@@ -16,6 +16,18 @@ enum Prefs {
         static let shelfRetention = "shelfRetention"
         static let clipboardEnabled = "clipboardEnabled"
         static let calendarEnabled = "calendarEnabled"
+        static let eventAlerts = "eventAlerts"
+        static let trackChangePeek = "trackChangePeek"
+        static let spotifyArtwork = "spotifyArtwork"
+
+        static let caffeinateDisplay = "caffeinateDisplay"
+        static let eyeBreaks = "eyeBreaks"
+        static let volumeHUD = "volumeHUD"
+        static let bluetoothEnabled = "bluetoothEnabled"
+        static let bluetoothAlerts = "bluetoothAlerts"
+        static let snapEnabled = "snapEnabled"
+        static let snapGap = "snapGap"
+        static let circleSearch = "circleSearch"
 
         static let buddyEnabled = "buddyEnabled"
         static let buddyModel = "buddyModel"
@@ -120,6 +132,22 @@ enum Prefs {
 
     static var clipboardEnabled: Bool { bool(Key.clipboardEnabled, default: false) }
     static var calendarEnabled: Bool { bool(Key.calendarEnabled, default: false) }
+
+    static var eventAlerts: Bool { bool(Key.eventAlerts, default: true) }
+    static var trackChangePeek: Bool { bool(Key.trackChangePeek, default: true) }
+    /// Off by default: turning it on downloads Spotify album art from Spotify's image server.
+    static var spotifyArtwork: Bool { bool(Key.spotifyArtwork, default: false) }
+
+    // MARK: Controls
+
+    static var caffeinateDisplay: Bool { bool(Key.caffeinateDisplay, default: true) }
+    static var eyeBreaks: Bool { bool(Key.eyeBreaks, default: false) }
+    static var volumeHUD: Bool { bool(Key.volumeHUD, default: false) }
+    static var bluetoothEnabled: Bool { bool(Key.bluetoothEnabled, default: false) }
+    static var bluetoothAlerts: Bool { bool(Key.bluetoothAlerts, default: true) }
+    static var snapEnabled: Bool { bool(Key.snapEnabled, default: false) }
+    static var snapGap: Double { defaults.object(forKey: Key.snapGap) as? Double ?? 0 }
+    static var circleSearch: Bool { bool(Key.circleSearch, default: true) }
 
     static var onboardingDone: Bool {
         get { bool(Key.onboardingDone, default: false) }

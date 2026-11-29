@@ -1,4 +1,5 @@
 import Foundation
+import IOKit
 import IOKit.ps
 
 /// Reads the internal battery through IOKit's power source API. Purely local.
@@ -11,6 +12,10 @@ final class BatteryMonitor: ObservableObject {
         var isCharged = false
         var minutesToEmpty: Int?
         var minutesToFull: Int?
+        /// From the battery's own controller: charge cycles, health (today's capacity against new) and temperature.
+        var cycleCount: Int?
+        var healthPercent: Int?
+        var temperatureCelsius: Double?
 
         var summary: String {
             if isPluggedIn && !isCharging && (isCharged || percent >= 100) { return "Fully charged" }
@@ -70,6 +75,25 @@ final class BatteryMonitor: ObservableObject {
         }
     }
 
+    /// Reads the AppleSmartBattery entry in the I/O Registry. Read only; changes nothing.
+    private static func readHealth(into state: inout State) {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
+        guard service != 0 else { return }
+        defer { IOObjectRelease(service) }
+        var properties: Unmanaged<CFMutableDictionary>?
+        guard IORegistryEntryCreateCFProperties(service, &properties, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+              let dictionary = properties?.takeRetainedValue() as? [String: Any] else { return }
+        state.cycleCount = dictionary["CycleCount"] as? Int
+        let design = dictionary["DesignCapacity"] as? Int ?? 0
+        let maximum = (dictionary["AppleRawMaxCapacity"] as? Int) ?? (dictionary["NominalChargeCapacity"] as? Int) ?? 0
+        if design > 0, maximum > 0 {
+            state.healthPercent = min(Int((Double(maximum) / Double(design) * 100).rounded()), 100)
+        }
+        if let temperature = dictionary["Temperature"] as? Int, temperature > 0 {
+            state.temperatureCelsius = Double(temperature) / 100
+        }
+    }
+
     private static func readState() -> State {
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else {
@@ -103,6 +127,7 @@ final class BatteryMonitor: ObservableObject {
             if let toFull = description["Time to Full Charge"] as? Int, toFull > 0 {
                 state.minutesToFull = toFull
             }
+            readHealth(into: &state)
             return state
         }
         return State()

@@ -6,6 +6,7 @@ struct SettingsView: View {
     @ObservedObject var weather: WeatherService
     @ObservedObject var calendar: CalendarService
     @ObservedObject var buddy: BuddyController
+    @ObservedObject var bluetooth: BluetoothService
     let dataFolder: URL
     var onShelfRetentionChange: () -> Void
 
@@ -22,6 +23,20 @@ struct SettingsView: View {
     @AppStorage(Prefs.Key.shelfRetention) private var shelfRetention = Prefs.ShelfRetention.forever.rawValue
     @AppStorage(Prefs.Key.clipboardEnabled) private var clipboardEnabled = false
     @AppStorage(Prefs.Key.calendarEnabled) private var calendarEnabled = false
+    @AppStorage(Prefs.Key.eventAlerts) private var eventAlerts = true
+    @AppStorage(Prefs.Key.trackChangePeek) private var trackChangePeek = true
+    @AppStorage(Prefs.Key.spotifyArtwork) private var spotifyArtwork = false
+
+    // Controls
+    @AppStorage(Prefs.Key.volumeHUD) private var volumeHUD = false
+    @AppStorage(Prefs.Key.eyeBreaks) private var eyeBreaks = false
+    @AppStorage(Prefs.Key.caffeinateDisplay) private var caffeinateDisplay = true
+    @AppStorage(Prefs.Key.bluetoothEnabled) private var bluetoothEnabled = false
+    @AppStorage(Prefs.Key.bluetoothAlerts) private var bluetoothAlerts = true
+    @AppStorage(Prefs.Key.snapEnabled) private var snapEnabled = false
+    @AppStorage(Prefs.Key.snapGap) private var snapGap = 0.0
+    @AppStorage(Prefs.Key.circleSearch) private var circleSearch = true
+    @State private var accessibilityTrusted = WindowSnapper.isTrusted
 
     // Buddy
     @AppStorage(Prefs.Key.buddyEnabled) private var buddyEnabled = false
@@ -41,12 +56,14 @@ struct SettingsView: View {
         Form {
             weatherSection
             notchSection
+            musicSection
+            controlsSection
             buddySection
             generalSection
             privacySection
         }
         .formStyle(.grouped)
-        .frame(width: 500, height: 680)
+        .frame(width: 520, height: 720)
     }
 
     // MARK: Sections
@@ -96,7 +113,6 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
             Toggle("Haptic tap when it opens (trackpad)", isOn: $haptics)
-            Toggle("Show what's playing in Music or Spotify", isOn: $showMusic)
             Toggle("Show charging and low battery alerts", isOn: $batteryAlerts)
             Picker("Keep shelf files", selection: $shelfRetention) {
                 ForEach(Prefs.ShelfRetention.allCases) { option in
@@ -105,13 +121,70 @@ struct SettingsView: View {
             }
             .onChange(of: shelfRetention) { _ in onShelfRetentionChange() }
             Toggle("Clipboard history (memory only)", isOn: $clipboardEnabled)
-            Toggle("Show today's calendar events", isOn: $calendarEnabled)
+            Toggle("Show your calendar", isOn: $calendarEnabled)
                 .onChange(of: calendarEnabled) { enabled in
                     if enabled { calendar.enable() } else { calendar.refresh() }
                 }
+            Toggle("Heads-up in the notch when an event starts", isOn: $eventAlerts)
+                .disabled(!calendarEnabled)
             Text("Shortcut: Control-Option-N opens or closes the panel.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private var musicSection: some View {
+        Section("Music") {
+            Toggle("Show what's playing in Music or Spotify", isOn: $showMusic)
+            Toggle("Show the new song in the notch when it changes", isOn: $trackChangePeek)
+            Toggle("Load Spotify album art", isOn: $spotifyArtwork)
+            Text("Apple Music album art is read on this Mac. Spotify album art has to be downloaded from Spotify's image server, so it's off unless you turn it on.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var controlsSection: some View {
+        Section("Controls") {
+            Toggle("Show volume changes in the notch", isOn: $volumeHUD)
+            Toggle("Eye break reminders (20-20-20)", isOn: $eyeBreaks)
+            Toggle("Keep Awake also keeps the display on", isOn: $caffeinateDisplay)
+            Toggle("Bluetooth quick connect", isOn: $bluetoothEnabled)
+                .onChange(of: bluetoothEnabled) { enabled in
+                    if enabled { bluetooth.start() } else { bluetooth.stop() }
+                }
+            Toggle("Heads-up when a Bluetooth device connects", isOn: $bluetoothAlerts)
+                .disabled(!bluetoothEnabled)
+            Toggle("Snap windows with Control-Option shortcuts", isOn: $snapEnabled)
+                .onChange(of: snapEnabled) { enabled in
+                    if enabled && !WindowSnapper.isTrusted { WindowSnapper.requestAccess() }
+                }
+            if snapEnabled {
+                HStack {
+                    Label(
+                        accessibilityTrusted ? "Accessibility allowed" : "Needs Accessibility permission",
+                        systemImage: accessibilityTrusted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
+                    )
+                    .foregroundStyle(accessibilityTrusted ? Color.green : Color.orange)
+                    Spacer()
+                    if !accessibilityTrusted {
+                        Button("Allow…") { WindowSnapper.requestAccess() }
+                    }
+                }
+                Picker("Gap between windows", selection: $snapGap) {
+                    Text("None").tag(0.0)
+                    Text("Small").tag(8.0)
+                    Text("Large").tag(16.0)
+                }
+                Text("Control-Option with ← → for halves, ↑ for full, ↓ to center, D F G for thirds, E T for two thirds.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
+            accessibilityTrusted = WindowSnapper.isTrusted
         }
     }
 
@@ -150,6 +223,7 @@ struct SettingsView: View {
                 }
             }
             Toggle("Let Claude see the screen under your pointer", isOn: $buddyIncludeScreen)
+            Toggle("Circle to search (Control-Option-S)", isOn: $circleSearch)
             Toggle("Read answers aloud (on-device voice)", isOn: $buddySpeak)
             Text("Hold Control-Option-Space to talk, let go to ask. Or type in the Buddy tab. Each question is billed to your Anthropic API account.")
                 .font(.caption)
@@ -175,7 +249,7 @@ struct SettingsView: View {
 
     private var privacySection: some View {
         Section("Privacy") {
-            Text("Everything stays on this Mac except two things. Weather asks Open-Meteo for the forecast with your location rounded to about 1 km (and the city name you type, when you set one). Buddy, only if you turn it on, sends your question, a screenshot of the screen under your pointer and the recent chat to Anthropic when you ask something. Your voice is transcribed on this Mac. No accounts, analytics or tracking.")
+            Text("Everything stays on this Mac except these. Weather asks Open-Meteo for the forecast with your location rounded to about 1 km (and the city name you type, when you set one). Buddy, only if you turn it on, sends your question, a screenshot of the screen under your pointer (or just the area you circled) and the recent chat to Anthropic when you ask something. Spotify album art, only if you turn it on, is downloaded from Spotify. Your voice is transcribed on this Mac. No accounts, analytics or tracking.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

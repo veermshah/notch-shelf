@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 
 /// What is playing in Music or Spotify, read with AppleScript through /usr/bin/osascript.
 /// Only asks apps that are already running, so it never launches them.
@@ -47,6 +48,9 @@ final class NowPlayingService: ObservableObject {
         var duration: Double?
         var fetchedAt: Date
 
+        /// Identifies the song, so artwork and lyrics are fetched once per song.
+        var songKey: String { "\(player.rawValue)|\(title)|\(artist)|\(album)" }
+
         func elapsed(at date: Date) -> Double {
             guard let position else { return 0 }
             let extra = isPlaying ? date.timeIntervalSince(fetchedAt) : 0
@@ -56,6 +60,21 @@ final class NowPlayingService: ObservableObject {
 
     @Published private(set) var track: Track?
     @Published private(set) var permissionDenied = false
+    /// Album art: read from Music on this Mac, or (only if you turn it on) downloaded from Spotify's image server.
+    @Published private(set) var artwork: NSImage?
+    /// A color picked from the album art, used to tint the progress bar and the equalizer.
+    @Published private(set) var accent: NSColor?
+    /// Lyrics stored with the song in Apple Music, when it has them.
+    @Published private(set) var lyrics: String?
+
+    private var artworkKey: String?
+    private lazy var imageSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.timeoutIntervalForRequest = 15
+        return URLSession(configuration: config)
+    }()
 
     private let queue = DispatchQueue(label: "brimstash.nowplaying")
     private var timer: Timer?
@@ -89,12 +108,14 @@ final class NowPlayingService: ObservableObject {
     func refresh() {
         guard Prefs.showMusic else {
             if track != nil { track = nil }
+            updateExtras(for: nil)
             return
         }
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         let players = Player.allCases.filter { running.contains($0.bundleID) }
         guard !players.isEmpty else {
             if track != nil { track = nil }
+            updateExtras(for: nil)
             return
         }
         guard !inFlight else { return }
@@ -118,8 +139,136 @@ final class NowPlayingService: ObservableObject {
                 self.inFlight = false
                 self.permissionDenied = denied && best == nil
                 if self.track != best { self.track = best }
+                self.updateExtras(for: best)
             }
         }
+    }
+
+    /// Jumps to a point in the song, in seconds.
+    func seek(to seconds: Double) {
+        guard let current = track else { return }
+        let source = "tell application \"\(current.player.rawValue)\" to set player position to \(Int(max(seconds, 0)))"
+        track?.position = max(seconds, 0)
+        track?.fetchedAt = Date()
+        queue.async { [weak self] in
+            _ = Self.runAppleScript(source)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self?.refresh() }
+        }
+    }
+
+    // MARK: Artwork and lyrics
+
+    private func updateExtras(for track: Track?) {
+        guard let track else {
+            artworkKey = nil
+            if artwork != nil { artwork = nil }
+            if accent != nil { accent = nil }
+            if lyrics != nil { lyrics = nil }
+            return
+        }
+        guard track.songKey != artworkKey else { return }
+        artworkKey = track.songKey
+        let key = track.songKey
+        let player = track.player
+        queue.async { [weak self] in
+            guard let self else { return }
+            var image: NSImage?
+            var lyrics: String?
+            switch player {
+            case .music:
+                image = Self.musicArtwork()
+                lyrics = Self.musicLyrics()
+            case .spotify:
+                if Prefs.spotifyArtwork, let url = Self.spotifyArtworkURL() {
+                    image = self.download(url)
+                }
+            }
+            let accent = image.flatMap(Self.accentColor)
+            DispatchQueue.main.async {
+                guard self.artworkKey == key else { return }
+                self.artwork = image
+                self.accent = accent
+                self.lyrics = lyrics
+            }
+        }
+    }
+
+    private static func musicArtwork() -> NSImage? {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("brimstash-artwork-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let source = """
+        tell application "Music"
+            if (count of artworks of current track) is 0 then return "none"
+            set artData to raw data of artwork 1 of current track
+        end tell
+        set f to open for access (POSIX file "\(file.path)") with write permission
+        set eof f to 0
+        write artData to f
+        close access f
+        return "ok"
+        """
+        let result = runAppleScript(source)
+        guard result.status == 0, result.output == "ok" else { return nil }
+        return NSImage(contentsOf: file)
+    }
+
+    private static func musicLyrics() -> String? {
+        let result = runAppleScript("tell application \"Music\" to get lyrics of current track")
+        guard result.status == 0 else { return nil }
+        let text = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty || text == "missing value" ? nil : text
+    }
+
+    private static func spotifyArtworkURL() -> URL? {
+        let result = runAppleScript("tell application \"Spotify\" to get artwork url of current track")
+        guard result.status == 0,
+              let url = URL(string: result.output.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme == "https",
+              let host = url.host, host.hasSuffix("scdn.co") || host.hasSuffix("spotifycdn.com") else {
+            return nil
+        }
+        return url
+    }
+
+    /// Runs on the background queue; waits for the download.
+    private func download(_ url: URL) -> NSImage? {
+        final class Box: @unchecked Sendable { var data: Data? }
+        let semaphore = DispatchSemaphore(value: 0)
+        let box = Box()
+        imageSession.dataTask(with: url) { data, _, _ in
+            box.data = data
+            semaphore.signal()
+        }.resume()
+        _ = semaphore.wait(timeout: .now() + 15)
+        return box.data.flatMap { NSImage(data: $0) }
+    }
+
+    /// The average color of the album art, made bright and saturated enough to read on black.
+    static func accentColor(_ image: NSImage) -> NSColor? {
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let input = CIImage(cgImage: cgImage)
+        guard let filter = CIFilter(name: "CIAreaAverage", parameters: [
+            kCIInputImageKey: input,
+            kCIInputExtentKey: CIVector(cgRect: input.extent),
+        ]), let output = filter.outputImage else { return nil }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let context = CIContext(options: [.workingColorSpace: NSNull()])
+        context.render(output, toBitmap: &pixel, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBA8, colorSpace: nil)
+        let base = NSColor(
+            srgbRed: CGFloat(pixel[0]) / 255,
+            green: CGFloat(pixel[1]) / 255,
+            blue: CGFloat(pixel[2]) / 255,
+            alpha: 1
+        )
+        var hue: CGFloat = 0
+        var saturation: CGFloat = 0
+        var brightness: CGFloat = 0
+        var alpha: CGFloat = 0
+        base.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+        if saturation < 0.08 {
+            return NSColor(white: 0.92, alpha: 1)
+        }
+        return NSColor(hue: hue, saturation: max(saturation, 0.55), brightness: max(brightness, 0.85), alpha: 1)
     }
 
     private func schedule(every seconds: TimeInterval) {
