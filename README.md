@@ -24,7 +24,7 @@ It runs as a menu bar app (tray icon at the top right, no Dock icon).
 Inspired by [Clicky](https://github.com/farzaa/clicky) (MIT), written from scratch here. It is **off by default**.
 
 1. Open Settings (gear in the panel, or the menu bar icon), turn on Buddy and paste your Claude API key. The key is stored in the macOS Keychain (this Mac only), never in the repo or any file.
-2. Hold **Control-Option-Space**, ask your question out loud, and let go. Or type in the Buddy tab.
+2. Hold **Control and Option** together (nothing else), ask your question out loud, and let go. Or type in the Buddy tab.
 3. Claude answers in the notch, reads the answer aloud with the built-in macOS voice, and when it helps, a blue cursor flies to the button or menu it's talking about.
 
 **Circle to search:** with Buddy on, press Control-Option-S, drag around anything on screen and let go. Only the area you circled is captured and sent, and Buddy explains it in the notch.
@@ -117,7 +117,7 @@ To work on it in Xcode: `open Package.swift`, then Run. Running from Xcode skips
 | Shortcut | Does |
 | --- | --- |
 | Control-Option-N | Open or close the panel (stays open until you press it again) |
-| Control-Option-Space (hold) | Talk to Buddy; let go to ask |
+| Control and Option (hold) | Talk to Buddy; let go to ask. Pressing another key during the hold counts as a shortcut instead |
 | Control-Option-S | Circle to search (with Buddy on) |
 | Control-Option-← / → | Snap the front window to the left or right half (snapping on) |
 | Control-Option-↑ / ↓ | Full screen, or centered |
@@ -172,4 +172,5 @@ How Brimstash covers Sapphire's feature list:
 - Album art and lyrics come from AppleScript; Apple Music only gives lyrics for songs that store them, and they aren't timed.
 - Dragging a file out of the shelf leaves it on the shelf; remove it with the x, Clear, or the expiry setting.
 - Rebuilding changes the ad hoc signature, so macOS may ask again for permissions (and the Keychain may ask once before reading the API key) after a rebuild.
-- If Control-Option-N or Control-Option-Space is already used by another app, the shortcut won't register.
+- If Control-Option-N is already used by another app, the shortcut won't register.
+- Buddy's hold-to-talk reads only which modifier keys are down, so it needs no Accessibility or Input Monitoring permission. Hold for about a third of a second; a quick Control-Option shortcut won't trigger it.

@@ -35,7 +35,7 @@ struct BuddyTab: View {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 6) {
                         if buddy.turns.isEmpty {
-                            HintText(text: "Hold Control, Option and Space and ask out loud, or type below. Claude sees the screen under your pointer and can point at things for you.")
+                            HintText(text: "Hold Control and Option and ask out loud, or type below. Claude sees the screen under your pointer and can point at things for you.")
                         }
                         ForEach(buddy.turns.suffix(8)) { turn in
                             TurnBubble(turn: turn)
@@ -71,7 +71,7 @@ struct BuddyTab: View {
                         .frame(width: 22, height: 22)
                 }
                 .buttonStyle(.plain)
-                .help("Talk (or hold Control, Option and Space)")
+                .help("Talk (or hold Control and Option)")
 
                 TextField("Ask Claude about your screen", text: $draft)
                     .textFieldStyle(.plain)

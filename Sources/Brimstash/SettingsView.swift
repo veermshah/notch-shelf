@@ -225,7 +225,7 @@ struct SettingsView: View {
             Toggle("Let Claude see the screen under your pointer", isOn: $buddyIncludeScreen)
             Toggle("Circle to search (Control-Option-S)", isOn: $circleSearch)
             Toggle("Read answers aloud (on-device voice)", isOn: $buddySpeak)
-            Text("Hold Control-Option-Space to talk, let go to ask. Or type in the Buddy tab. Each question is billed to your Anthropic API account.")
+            Text("Hold Control and Option to talk, let go to ask. Or type in the Buddy tab. Each question is billed to your Anthropic API account.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

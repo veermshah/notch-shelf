@@ -110,7 +110,7 @@ const features: Feature[] = [
     badges: ["Free", BYOK],
     title: "Ask Claude about your screen.",
     sub: "Hold a shortcut, say what you need, see where to click.",
-    body: 'Hold Control, Option and Space and ask out loud, like "where do I turn on dark mode?" Buddy answers in the notch, reads the answer aloud, and a cursor flies to the button you need.',
+    body: 'Hold Control and Option and ask out loud, like "where do I turn on dark mode?" Buddy answers in the notch, reads the answer aloud, and a cursor flies to the button you need.',
     points: [
       "Off until you turn it on",
       "Uses your own Anthropic API key, stored in your Keychain",

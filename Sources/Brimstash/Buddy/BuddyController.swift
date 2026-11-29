@@ -41,6 +41,7 @@ final class BuddyController: NSObject, ObservableObject {
     static let pushToTalkHotKeyID: UInt32 = 1
 
     private let speech = SpeechInput()
+    private let hold = ModifierHold()
     private let synthesizer = AVSpeechSynthesizer()
     private let overlay = PointerOverlay()
     private let session: URLSession
@@ -65,21 +66,28 @@ final class BuddyController: NSObject, ObservableObject {
         hasAPIKey = Keychain.exists(account: Keychain.apiKeyAccount)
         NotificationCenter.default.addObserver(self, selector: #selector(hotKeyPressed(_:)), name: HotKeyCenter.pressed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(hotKeyReleased(_:)), name: HotKeyCenter.released, object: nil)
+        hold.onBegin = { [weak self] in self?.startListening() }
+        hold.onEnd = { [weak self] in
+            guard let self, self.phase == .listening else { return }
+            self.finishListening()
+        }
+        hold.onCancel = { [weak self] in
+            guard let self, self.phase == .listening else { return }
+            self.cancel()
+        }
         updateHotKey()
     }
 
     // MARK: Settings
 
-    /// Registers Control-Option-Space only while Buddy is turned on.
+    /// Watches for Control and Option held together, only while Buddy is turned on.
     func updateHotKey() {
+        // Earlier versions used Control-Option-Space; make sure that one is gone.
+        HotKeyCenter.shared.unregister(id: Self.pushToTalkHotKeyID)
         if Prefs.buddyEnabled {
-            HotKeyCenter.shared.register(
-                id: Self.pushToTalkHotKeyID,
-                keyCode: UInt32(kVK_Space),
-                modifiers: UInt32(controlKey | optionKey)
-            )
+            hold.start()
         } else {
-            HotKeyCenter.shared.unregister(id: Self.pushToTalkHotKeyID)
+            hold.stop()
             cancel()
         }
     }
@@ -160,7 +168,7 @@ final class BuddyController: NSObject, ObservableObject {
         transcript = ""
         guard !text.isEmpty else {
             phase = .idle
-            notice = "Didn't catch that. Hold Control, Option and Space while you talk."
+            notice = "Didn't catch that. Hold Control and Option while you talk."
             return
         }
         phase = .idle

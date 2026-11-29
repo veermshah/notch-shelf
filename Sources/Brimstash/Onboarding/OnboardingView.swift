@@ -279,7 +279,7 @@ private struct BuddyStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            StepHeader(symbol: "sparkles", title: "Buddy, powered by Claude (optional)", subtitle: "Hold Control-Option-Space and ask about anything on your screen. Claude answers in the notch, reads it aloud, and can point at the right button. Uses your own Anthropic API key.")
+            StepHeader(symbol: "sparkles", title: "Buddy, powered by Claude (optional)", subtitle: "Hold Control and Option and ask about anything on your screen. Claude answers in the notch, reads it aloud, and can point at the right button. Uses your own Anthropic API key.")
 
             Toggle(isOn: $enabled) {
                 Text("Turn on Buddy").font(.system(size: 13, weight: .semibold))

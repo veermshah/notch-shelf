@@ -366,7 +366,7 @@ export function BuddyVisual() {
           <Icon name="cursor" size="1.4em" />
         </span>
       </div>
-      <Keys keys={["⌃ Control", "⌥ Option", "Space"]} note="Hold and talk" />
+      <Keys keys={["⌃ Control", "⌥ Option"]} note="Hold and talk" />
     </Stage>
   );
 }
