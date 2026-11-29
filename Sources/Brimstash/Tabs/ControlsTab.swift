@@ -11,9 +11,9 @@ struct ControlsTab: View {
                 CaffeinateTile(caffeinate: services.caffeinate)
                 SoundTile(audio: services.audio)
             }
-            .frame(width: 236)
-            BluetoothCard(bluetooth: services.bluetooth)
-                .frame(width: 236)
+            .frame(maxWidth: 236)
+            BluetoothCard(bluetooth: services.bluetooth, batteries: services.devices)
+                .frame(maxWidth: 236)
             ShortcutsCard(shortcuts: services.shortcuts)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -113,6 +113,7 @@ private struct SoundTile: View {
 
 private struct BluetoothCard: View {
     @ObservedObject var bluetooth: BluetoothService
+    @ObservedObject var batteries: DeviceBatteryService
     @AppStorage(Prefs.Key.bluetoothEnabled) private var enabled = false
 
     var body: some View {
@@ -146,6 +147,14 @@ private struct BluetoothCard: View {
                                         Spacer(minLength: 4)
                                         if bluetooth.busyID == device.id {
                                             ProgressView().controlSize(.mini)
+                                        } else if device.isConnected, let level = batteries.battery(for: device.name)?.short {
+                                            Text(level)
+                                                .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                                                .foregroundStyle(Theme.secondary)
+                                                .help(batteries.battery(for: device.name)?.long ?? "")
+                                            Circle()
+                                                .fill(ActivityTint.green.color())
+                                                .frame(width: 6, height: 6)
                                         } else if device.isConnected {
                                             Circle()
                                                 .fill(ActivityTint.green.color())

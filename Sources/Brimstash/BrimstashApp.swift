@@ -4,6 +4,11 @@ import AppKit
 enum BrimstashMain {
     @MainActor
     static func main() {
+        // Claude Code hook helper: forward one hook to the running app and exit, without starting the app.
+        if let flag = CommandLine.arguments.firstIndex(of: "--agent-hook") {
+            let rest = CommandLine.arguments.dropFirst(flag + 1)
+            AgentHook.run(event: rest.first ?? "")
+        }
         let app = NSApplication.shared
         // Hidden mode for the screenshots on the website: render the views with sample data and quit.
         let args = CommandLine.arguments

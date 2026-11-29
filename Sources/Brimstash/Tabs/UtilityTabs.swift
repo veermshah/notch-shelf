@@ -210,7 +210,7 @@ struct TimerTab: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 }
             }
-            .frame(width: 410)
+            .frame(maxWidth: 410)
 
             NotchCard {
                 VStack(alignment: .leading, spacing: 7) {

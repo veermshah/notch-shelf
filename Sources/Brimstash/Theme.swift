@@ -10,7 +10,7 @@ enum Theme {
     static let cardRadius: CGFloat = 13
     static let secondary = Color.white.opacity(0.6)
     static let tertiary = Color.white.opacity(0.42)
-    static let spring = Animation.spring(response: 0.38, dampingFraction: 0.8)
+    static var spring: Animation { Motion.spring(response: 0.38, dampingFraction: 0.8) }
 }
 
 /// A rounded panel that groups one thing.
@@ -77,7 +77,7 @@ struct PillButtonStyle: ButtonStyle {
             )
             .foregroundStyle(prominent ? Color.black : Color.white)
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .animation(.spring(response: 0.2, dampingFraction: 0.7), value: configuration.isPressed)
+            .animation(Motion.spring(response: 0.2, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
 
@@ -88,7 +88,7 @@ struct NotchSwitchStyle: ToggleStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         Button {
-            withAnimation(.spring(response: 0.25, dampingFraction: 0.75)) { configuration.isOn.toggle() }
+            withAnimation(Motion.spring(response: 0.25, dampingFraction: 0.75)) { configuration.isOn.toggle() }
         } label: {
             Capsule()
                 .fill(configuration.isOn ? tint : Color.white.opacity(0.18))
@@ -115,7 +115,7 @@ struct CircleIconButtonStyle: ButtonStyle {
             .background(Circle().fill(Color.white.opacity(filled ? 0.16 : (configuration.isPressed ? 0.14 : 0))))
             .contentShape(Circle())
             .scaleEffect(configuration.isPressed ? 0.88 : 1)
-            .animation(.spring(response: 0.22, dampingFraction: 0.6), value: configuration.isPressed)
+            .animation(Motion.spring(response: 0.22, dampingFraction: 0.6), value: configuration.isPressed)
     }
 }
 
@@ -202,7 +202,7 @@ struct Scrubber: View {
                     }
             )
             .onHover { hovering in
-                withAnimation(.spring(response: 0.25, dampingFraction: 0.75)) { isHovering = hovering }
+                withAnimation(Motion.spring(response: 0.25, dampingFraction: 0.75)) { isHovering = hovering }
             }
         }
         .frame(height: 12)
@@ -225,7 +225,8 @@ private struct BlurScaleModifier: ViewModifier {
 
 extension AnyTransition {
     static var blurScale: AnyTransition {
-        .asymmetric(
+        if Motion.reduced { return .opacity }
+        return .asymmetric(
             insertion: .modifier(
                 active: BlurScaleModifier(blur: 10, scale: 0.9, opacity: 0),
                 identity: BlurScaleModifier(blur: 0, scale: 1, opacity: 1)

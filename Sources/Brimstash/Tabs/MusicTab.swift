@@ -14,7 +14,7 @@ struct MusicTab: View {
             NotchCard(padding: 0) {
             HStack(alignment: .center, spacing: 18) {
                 ArtworkView(image: nowPlaying.artwork, fallbackIcon: track.player.icon, size: 126, radius: 18, glow: tint)
-                    .animation(.spring(response: 0.5, dampingFraction: 0.8), value: nowPlaying.artwork != nil)
+                    .animation(Motion.spring(response: 0.5, dampingFraction: 0.8), value: nowPlaying.artwork != nil)
 
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {

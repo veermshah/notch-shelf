@@ -12,7 +12,10 @@ struct NotchRootView: View {
     var body: some View {
         let size = model.isExpanded ? model.expandedSize : model.collapsedSize
         let bottomRadius: CGFloat = model.isExpanded ? 30 : (model.activity?.detail != nil ? 18 : (model.hasNotch ? 11 : 7))
-        let shape = NotchShape(topRadius: model.earRadius, bottomRadius: bottomRadius)
+        // On a display without a notch the closed state is a small floating pill instead of a fake notch.
+        let shape = (model.hasNotch || model.isExpanded)
+            ? AnyShape(NotchShape(topRadius: model.earRadius, bottomRadius: bottomRadius))
+            : AnyShape(Capsule())
 
         ZStack(alignment: .top) {
             shape.fill(Color.black)
@@ -199,7 +202,7 @@ struct LevelMeter: View {
                     .opacity(level > 0.001 ? 1 : 0)
             }
         }
-        .animation(.spring(response: 0.25, dampingFraction: 0.8), value: level)
+        .animation(Motion.spring(response: 0.25, dampingFraction: 0.8), value: level)
     }
 }
 
@@ -271,6 +274,8 @@ struct ExpandedView: View {
             TimerTab(timer: services.timer, eyeBreak: services.eyeBreak)
         case .controls:
             ControlsTab(services: services)
+        case .agents:
+            AgentsTab(agents: services.agents, openSettings: openSettings)
         case .mirror:
             MirrorTab()
         case .buddy:
@@ -279,7 +284,7 @@ struct ExpandedView: View {
     }
 
     private func show(_ tab: NotchTab) {
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { model.tab = tab }
+        withAnimation(Motion.spring(response: 0.35, dampingFraction: 0.85)) { model.tab = tab }
     }
 }
 
@@ -292,16 +297,18 @@ struct TopBar: View {
 
     var body: some View {
         let side = max((model.expandedSize.width - model.earRadius * 2 - model.notchSize.width) / 2, 0)
+        // Tabs share the space left of the camera; they shrink a little when there are many of them.
+        let tabWidth = min(26, max(19, (side - 26) / CGFloat(max(model.tabs.count, 1))))
         HStack(spacing: 0) {
             HStack(spacing: 0) {
-                ForEach(NotchTab.allCases) { tab in
+                ForEach(model.tabs) { tab in
                     Button {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) { model.tab = tab }
+                        withAnimation(Motion.spring(response: 0.35, dampingFraction: 0.82)) { model.tab = tab }
                     } label: {
                         Image(systemName: tab.symbol)
                             .symbolVariant(model.tab == tab ? .fill : .none)
                             .font(.system(size: 13, weight: .medium))
-                            .frame(width: 26, height: 24)
+                            .frame(width: tabWidth, height: 24)
                             .background {
                                 if model.tab == tab {
                                     Capsule()

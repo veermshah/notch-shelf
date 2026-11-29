@@ -16,6 +16,8 @@ final class CalendarService: ObservableObject {
         let end: Date
         let isAllDay: Bool
         let color: NSColor?
+        /// A Zoom, Meet, Teams or Webex link found in the event (Meeting mode).
+        var meetingURL: URL? = nil
 
         var isNow: Bool { start <= Date() && end > Date() }
     }
@@ -90,7 +92,11 @@ final class CalendarService: ObservableObject {
         loadMonth()
     }
 
+    /// Called on each 20 second tick and whenever today's events change (Meeting mode listens).
+    var onTick: (() -> Void)?
+
     private func checkStarts() {
+        onTick?()
         guard Prefs.calendarEnabled, Prefs.eventAlerts else { return }
         let now = Date()
         for event in events where !alerted.contains(event.id) {
@@ -141,7 +147,8 @@ final class CalendarService: ObservableObject {
             start: event.startDate,
             end: event.endDate,
             isAllDay: event.isAllDay,
-            color: event.calendar?.color
+            color: event.calendar?.color,
+            meetingURL: MeetingService.link(in: [event.url?.absoluteString, event.location, event.notes])
         )
     }
 

@@ -1,6 +1,6 @@
 # Brimstash
 
-A macOS app that drops down from the MacBook notch. Hover over the notch, drag a file onto it, or press Control-Option-N and it springs open into a panel with ten tabs:
+A macOS app that drops down from the MacBook notch. Hover over the notch, drag a file onto it, or press Control-Option-N and it springs open into a panel with up to eleven tabs (reorder or hide them in Settings, Layout):
 
 - **Home:** what's playing (album art, a progress bar you can drag, controls), the weather, and today: the next event plus battery percent and time left.
 - **Music:** big album art with a glow in its color, scrubbing, lyrics when Apple Music has them, and a sound output picker. Music and Spotify.
@@ -11,9 +11,10 @@ A macOS app that drops down from the MacBook notch. Hover over the notch, drag a
 - **Timer:** one-click timers and 20-20-20 eye break reminders.
 - **Controls:** keep the Mac awake, volume and output device, Bluetooth quick connect for paired devices, and your Shortcuts.
 - **Mirror:** a quick camera check before a call.
+- **Coding agents (opt-in):** your Claude Code sessions, and Allow Once or Deny for their permission requests without switching to the terminal.
 - **Buddy:** ask Claude about your screen by voice or typing, or circle anything with Control-Option-S (see below).
 
-While closed, the notch shows live activities beside the camera: album art and an equalizer tinted to match while music plays, the timer, keep-awake, shelf count, a charging flash, low battery, the new song when it changes, volume changes, Bluetooth devices connecting, events starting, eye breaks, and Buddy listening or thinking. Some drop a line below the notch like a notification.
+While closed, the notch shows live activities beside the camera: album art and an equalizer tinted to match while music plays, the timer, keep-awake, shelf count, a charging flash, low battery, the new song when it changes, volume changes, Bluetooth devices connecting with their battery levels, a countdown to your next video call, events starting, eye breaks, a dot while the mic or camera is on, coding agents waiting on you, and Buddy listening or thinking. Settings, Layout lets you turn any of these off. Some drop a line below the notch like a notification.
 
 Other touches: spring animations, a hover delay you can set, a haptic tap when it opens, a pin to keep it open, window snapping with Control-Option shortcuts (opt-in), battery health and cycle count, `open -a "Brimstash" somefile` puts a file on the shelf, and a menu bar menu with Add Files to Shelf, Ask Buddy, Circle to Search, Keep Mac Awake and a 25-minute focus timer.
 
@@ -52,6 +53,10 @@ What does not leave your Mac:
 - **Clipboard history** is off by default, kept in memory only, cleared when you quit, and skips items that password managers mark as concealed.
 - **Calendar, music, camera:** read on this Mac. Apple Music album art and lyrics are read from the Music app. The camera runs only while the Mirror tab is open.
 - **Notes, Bluetooth, sound, Shortcuts, battery health, window snapping:** all local. Notes are a text file in the app's data folder.
+- **Coding agents** (off until you turn it on and press Install): Claude Code's hooks send each session's folder, state and permission requests to Brimstash over a Unix socket at `~/Library/Application Support/Brimstash/agents.sock` that only your user can open. Nothing is allowed for you, and if you don't answer, Claude Code asks in the terminal as usual. Install backs up `~/.claude/settings.json` first; Remove takes out only Brimstash's lines.
+- **Meeting countdown:** looks for Zoom, Meet, Teams and Webex links in calendar events already loaded on this Mac. Join just opens the link.
+- **Mic and camera dot:** Core Audio and Core Media tell Brimstash when any app is using the mic or a camera. It doesn't know which app and never records anything.
+- **AirPods and accessory batteries:** read from macOS's own Bluetooth report when a device connects and when Controls opens, then every 15 minutes only while a device with a battery is connected.
 - **Location:** if you choose "Use this Mac's location", macOS Location Services works out where you are (Apple's system service, under Apple's privacy policy). The app rounds it before sending it to Open-Meteo. Choose "Use a city" to skip Location Services.
 
 Stored on your Mac:

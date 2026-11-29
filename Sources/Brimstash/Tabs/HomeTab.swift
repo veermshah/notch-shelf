@@ -6,17 +6,34 @@ struct HomeTab: View {
     let services: NotchServices
     var openSettings: () -> Void
     var showTab: (NotchTab) -> Void
+    /// Cards turned off in Settings, Layout.
+    @AppStorage(Prefs.Extra.hiddenHomeCards) private var hiddenCards = ""
+
+    private func shows(_ card: HomeCard) -> Bool {
+        !hiddenCards.split(separator: ",").contains(Substring(card.rawValue))
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            MiniPlayerCard(nowPlaying: services.nowPlaying, showTab: showTab)
-                .frame(width: 318)
-            WeatherCard(weather: services.weather, openSettings: openSettings)
-                .frame(width: 176)
-            VStack(spacing: 10) {
-                TodayCard(calendar: services.calendar, showTab: showTab)
-                BatteryCard(battery: services.battery)
-                    .frame(height: 56)
+            if shows(.music) {
+                MiniPlayerCard(nowPlaying: services.nowPlaying, showTab: showTab)
+                    .frame(minWidth: 240, maxWidth: 318)
+            }
+            if shows(.weather) {
+                WeatherCard(weather: services.weather, openSettings: openSettings)
+                    .frame(width: 168)
+            }
+            if shows(.today) || shows(.battery) {
+                VStack(spacing: 10) {
+                    if shows(.today) {
+                        TodayCard(calendar: services.calendar, meeting: services.meeting, showTab: showTab)
+                    }
+                    if shows(.battery) {
+                        BatteryCard(battery: services.battery)
+                            .frame(height: shows(.today) ? 56 : nil)
+                    }
+                }
+                .frame(minWidth: 180)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -196,6 +213,7 @@ struct CompactLabelStyle: LabelStyle {
 
 struct TodayCard: View {
     @ObservedObject var calendar: CalendarService
+    @ObservedObject var meeting: MeetingService
     var showTab: (NotchTab) -> Void
     @AppStorage(Prefs.Key.calendarEnabled) private var calendarEnabled = false
 
@@ -219,6 +237,22 @@ struct TodayCard: View {
                         calendar.enable()
                     }
                     .buttonStyle(PillButtonStyle())
+                } else if let call = meeting.upcoming {
+                    // Meeting mode: the call that's about to start, with Join and a quick camera check.
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(call.title)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .lineLimit(1)
+                        Text(call.start > Date() ? "\(call.service) in \(max(Int((call.start.timeIntervalSinceNow / 60).rounded(.up)), 1)) min" : "\(call.service) now")
+                            .font(.system(size: 11))
+                            .foregroundStyle(ActivityTint.blue.color())
+                        HStack(spacing: 6) {
+                            Button("Join") { meeting.join() }
+                                .buttonStyle(PillButtonStyle(prominent: true, tint: ActivityTint.blue.color()))
+                            Button("Mirror") { showTab(.mirror) }
+                                .buttonStyle(PillButtonStyle())
+                        }
+                    }
                 } else if let next = calendar.events.first {
                     EventRow(event: next)
                     if calendar.events.count > 1 {
@@ -298,7 +332,7 @@ struct BatteryRing: View {
             }
         }
         .frame(width: size, height: size)
-        .animation(.spring(response: 0.5, dampingFraction: 0.8), value: state.percent)
+        .animation(Motion.spring(response: 0.5, dampingFraction: 0.8), value: state.percent)
     }
 
     private var color: Color {
@@ -459,7 +493,7 @@ struct ShelfItemView: View {
                 .fill(Color.white.opacity(isHovering ? 0.1 : 0))
         )
         .scaleEffect(isHovering ? 1.04 : 1)
-        .animation(.spring(response: 0.25, dampingFraction: 0.7), value: isHovering)
+        .animation(Motion.spring(response: 0.25, dampingFraction: 0.7), value: isHovering)
         .overlay(alignment: .topTrailing) {
             if isHovering {
                 Button {
@@ -513,5 +547,19 @@ private struct DropMoreTile: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.14), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
         )
+    }
+}
+
+/// The cards on the Home tab that can be turned off.
+enum HomeCard: String, CaseIterable, Identifiable {
+    case music, weather, today, battery
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .music: return "Now playing"
+        case .weather: return "Weather"
+        case .today: return "Next event"
+        case .battery: return "Battery"
+        }
     }
 }

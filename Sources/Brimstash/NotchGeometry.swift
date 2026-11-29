@@ -9,12 +9,17 @@ struct NotchGeometry {
     /// How far down from the top of the screen the expanded content should start.
     let topInset: CGFloat
 
-    static func current() -> NotchGeometry? {
+    /// The display Brimstash lives on by default: the one with a notch, then the main display.
+    static func preferredScreen() -> NSScreen? {
         let screens = NSScreen.screens
-        // Prefer the built-in display with a notch, then the main display.
-        guard let screen = screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main ?? screens.first else {
-            return nil
-        }
+        return screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main ?? screens.first
+    }
+
+    static func current() -> NotchGeometry? {
+        preferredScreen().map(make(for:))
+    }
+
+    static func make(for screen: NSScreen) -> NotchGeometry {
 
         let menuBarHeight = max(screen.frame.maxY - screen.visibleFrame.maxY, 24)
 

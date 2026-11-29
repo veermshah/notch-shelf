@@ -84,7 +84,7 @@ private struct PointerView: View {
         }
         .ignoresSafeArea()
         .onAppear {
-            withAnimation(.spring(response: 0.7, dampingFraction: 0.8)) {
+            withAnimation(Motion.spring(response: 0.7, dampingFraction: 0.8)) {
                 arrived = true
             }
             withAnimation(.easeOut(duration: 1.1).repeatForever(autoreverses: false).delay(0.6)) {

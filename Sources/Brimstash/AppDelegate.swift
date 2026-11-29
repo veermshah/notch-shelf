@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import Combine
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -16,6 +17,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let audio = AudioService()
     private let bluetooth = BluetoothService()
     private let shortcuts = ShortcutsService()
+    private let agents = AgentCenter()
+    private let meeting = MeetingService()
+    private let privacy = PrivacyMonitor()
+    private let devices = DeviceBatteryService()
+    private var mirrors: [NotchWindowController] = []
+    private var calendarWatch: AnyCancellable?
     private lazy var notes = NotesStore(folder: shelf.dataFolder)
     private lazy var buddy = BuddyController()
     private lazy var snapper = WindowSnapper()
@@ -42,12 +49,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             notes: notes,
             audio: audio,
             bluetooth: bluetooth,
-            shortcuts: shortcuts
+            shortcuts: shortcuts,
+            agents: agents,
+            meeting: meeting,
+            devices: devices
         )
         let controller = NotchWindowController(services: services)
         controller.onOpenSettings = { [weak self] in self?.openSettings() }
+        controller.agentActivity = { [weak self] urgency in self?.agentActivity(urgency) }
+        controller.meetingActivity = { [weak self] in self?.meeting.activity }
         controller.start()
         notchController = controller
+        servicesForMirrors = services
+
+        agents.onChange = { [weak controller] in controller?.recomputeActivity() }
+        agents.onRequest = { [weak controller] in
+            controller?.show(tab: .agents, holdFor: Prefs.agentsTimeout)
+        }
+        agents.onDone = { [weak controller] session in
+            controller?.showPeek(NotchActivity(symbol: "checkmark.circle.fill", text: "Done", tint: .green, wide: true, detail: session.project, subtitle: "Claude finished", kind: .agents), for: 4)
+        }
+        agents.update()
+
+        meeting.onChange = { [weak controller] in controller?.recomputeActivity() }
+        calendarWatch = calendar.$events
+            .receive(on: RunLoop.main)
+            .sink { [weak self] events in self?.meeting.update(events: events) }
+        calendar.onTick = { [weak self] in
+            guard let self else { return }
+            self.meeting.update(events: self.calendar.events)
+        }
+
+        privacy.onChange = { [weak controller] mic, camera in
+            guard let controller else { return }
+            controller.model.micInUse = mic
+            controller.model.cameraInUse = camera
+            controller.recomputeActivity()
+        }
+        privacy.update()
+        updateMirrors()
+        NotificationCenter.default.addObserver(self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
 
         setUpStatusItem()
         battery.start()
@@ -61,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         bluetooth.start()
         snapper.updateHotKeys()
         snapper.onSnap = { [weak self] layout in
-            self?.notchController?.showPeek(NotchActivity(symbol: "rectangle.split.2x1.fill", text: layout.title, tint: .white, wide: true), for: 1.2)
+            self?.notchController?.showPeek(NotchActivity(symbol: "rectangle.split.2x1.fill", text: layout.title, tint: .white, wide: true, kind: .windows), for: 1.2)
         }
         circleSearch.updateHotKey()
 
@@ -88,10 +129,78 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         circleSearch.updateHotKey()
         buddy.updateHotKey()
         if Prefs.bluetoothEnabled { bluetooth.start() } else { bluetooth.stop() }
+        devices.update(connectedCount: Prefs.deviceBatteries ? bluetooth.devices.filter(\.isConnected).count : 0)
+        agents.update()
+        privacy.update()
+        meeting.update(events: calendar.events)
+        notchController?.settingsChanged()
+        mirrors.forEach { $0.settingsChanged() }
+        updateMirrors()
+    }
+
+    // MARK: Coding agents
+
+    private func agentActivity(_ urgency: NotchWindowController.AgentUrgency) -> NotchActivity? {
+        guard Prefs.agentsEnabled else { return nil }
+        switch urgency {
+        case .urgent:
+            if let request = agents.requests.first {
+                return NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .orange, wide: true, detail: request.project, subtitle: request.tool, kind: .agents)
+            }
+            let waiting = agents.sessions.filter { $0.state == .waiting }
+            guard !waiting.isEmpty else { return nil }
+            return NotchActivity(symbol: "terminal.fill", text: waiting.count == 1 ? "Needs you" : "\(waiting.count) need you", tint: .orange, wide: true, kind: .agents)
+        case .ongoing:
+            let working = agents.sessions.filter { $0.state == .working }.count
+            guard working > 0 else { return nil }
+            return NotchActivity(symbol: "terminal.fill", text: "\(working)", tint: .green, kind: .agents)
+        }
+    }
+
+    // MARK: Other displays
+
+    private var servicesForMirrors: NotchServices?
+
+    @objc private func screensChanged() {
+        mirrors.forEach { $0.stop() }
+        mirrors.removeAll()
+        updateMirrors()
+    }
+
+    /// "Show on: All displays" puts a copy on each extra display.
+    private func updateMirrors() {
+        guard let services = servicesForMirrors, let main = notchController else { return }
+        guard Prefs.showOn == .all else {
+            mirrors.forEach { $0.stop() }
+            mirrors.removeAll()
+            return
+        }
+        let mainID = main.screenID
+        let wanted = NSScreen.screens.filter {
+            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) != mainID
+        }
+        let wantedIDs = Set(wanted.compactMap { $0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID })
+        mirrors.removeAll { mirror in
+            guard let id = mirror.screenID, wantedIDs.contains(id) else {
+                mirror.stop()
+                return true
+            }
+            return false
+        }
+        let have = Set(mirrors.compactMap(\.screenID))
+        for screen in wanted {
+            guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID, !have.contains(id) else { continue }
+            let mirror = NotchWindowController(services: services, screen: screen)
+            mirror.onOpenSettings = { [weak self] in self?.openSettings() }
+            mirror.startMirror(of: main)
+            mirrors.append(mirror)
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         caffeinate.stop()
+        // Any request still waiting goes back to Claude Code's own prompt.
+        agents.requests.forEach { agents.askInTerminal($0) }
     }
 
     /// Files opened with Brimstash (for example `open -a "Brimstash" file.pdf`) go on the shelf.
@@ -226,7 +335,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 buddy: buddy,
                 bluetooth: bluetooth,
                 dataFolder: shelf.dataFolder,
-                onShelfRetentionChange: { [weak self] in self?.shelf.refresh() }
+                onShelfRetentionChange: { [weak self] in self?.shelf.refresh() },
+                agents: agents
             )
             let window = NSWindow(contentViewController: NSHostingController(rootView: view))
             window.title = "Brimstash Settings"

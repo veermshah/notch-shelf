@@ -52,18 +52,35 @@ struct SettingsView: View {
     @State private var apiKeyDraft = ""
     @State private var keyMessage: String?
 
+    var agents: AgentCenter?
+
     var body: some View {
-        Form {
-            weatherSection
-            notchSection
-            musicSection
-            controlsSection
-            buddySection
-            generalSection
-            privacySection
+        TabView {
+            Form {
+                weatherSection
+                notchSection
+                musicSection
+                controlsSection
+                FeatureToggles()
+                buddySection
+                generalSection
+                privacySection
+            }
+            .formStyle(.grouped)
+            .tabItem { Label("General", systemImage: "gearshape") }
+
+            LayoutSettings()
+                .tabItem { Label("Layout", systemImage: "square.grid.2x2") }
+
+            DisplaySettings()
+                .tabItem { Label("Displays", systemImage: "display") }
+
+            if let agents {
+                AgentSettings(agents: agents)
+                    .tabItem { Label("Coding Agents", systemImage: "terminal") }
+            }
         }
-        .formStyle(.grouped)
-        .frame(width: 520, height: 720)
+        .frame(width: 560, height: 720)
     }
 
     // MARK: Sections
@@ -249,7 +266,7 @@ struct SettingsView: View {
 
     private var privacySection: some View {
         Section("Privacy") {
-            Text("Everything stays on this Mac except these. Weather asks Open-Meteo for the forecast with your location rounded to about 1 km (and the city name you type, when you set one). Buddy, only if you turn it on, sends your question, a screenshot of the screen under your pointer (or just the area you circled) and the recent chat to Anthropic when you ask something. Spotify album art, only if you turn it on, is downloaded from Spotify. Your voice is transcribed on this Mac. No accounts, analytics or tracking.")
+            Text("Everything stays on this Mac except these. Weather asks Open-Meteo for the forecast with your location rounded to about 1 km (and the city name you type, when you set one). Buddy, only if you turn it on, sends your question, a screenshot of the screen under your pointer (or just the area you circled) and the recent chat to Anthropic when you ask something. Spotify album art, only if you turn it on, is downloaded from Spotify. Coding agents, only if you install its hooks, talks to Claude Code through a socket on this Mac. Your voice is transcribed on this Mac. No accounts, analytics or tracking.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

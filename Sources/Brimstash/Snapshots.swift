@@ -45,7 +45,11 @@ enum SnapshotRenderer {
             ("closed-event", NotchActivity(symbol: "calendar", text: "Now", tint: .red, wide: true, detail: "Design review")),
             ("closed-volume", NotchActivity(symbol: "speaker.wave.2.fill", tint: .white, wide: true, level: 0.62)),
             ("closed-charging", NotchActivity(symbol: "bolt.fill", text: "84%", tint: .green, wide: true, level: 0.84)),
-            ("closed-airpods", NotchActivity(symbol: "airpodspro", text: "Connected", tint: .blue, wide: true, detail: "Veer's AirPods Pro")),
+            ("closed-airpods", NotchActivity(symbol: "airpodspro", text: "L 85 R 90", tint: .blue, wide: true, detail: "Veer's AirPods Pro", subtitle: "Case 70%")),
+            ("closed-meeting", NotchActivity(symbol: "video.fill", text: "4m", tint: .blue, wide: true, kind: .meeting)),
+            ("closed-agent-ask", NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .orange, wide: true, detail: "notch-shelf", subtitle: "Bash", kind: .agents)),
+            ("closed-agent-done", NotchActivity(symbol: "checkmark.circle.fill", text: "Done", tint: .green, wide: true, detail: "notch-shelf", subtitle: "Claude finished", kind: .agents)),
+            ("closed-mic", NotchActivity(symbol: "mic.fill", text: "Mic", tint: .orange, kind: .privacy)),
         ]
         model.isExpanded = false
         for (name, activity) in collapsed {
@@ -58,7 +62,10 @@ enum SnapshotRenderer {
         model.activity = nil
         let pad = NotchViewModel.shadowPad
         let panelSize = CGSize(width: model.expandedSize.width + pad * 2, height: model.expandedSize.height + pad)
+        model.tabs = NotchTab.allCases.filter { $0 != .agents }
         for tab in NotchTab.allCases {
+            // The Coding agents tab only appears once it's turned on, so show it as it looks then.
+            model.tabs = tab == .agents ? NotchTab.allCases : NotchTab.allCases.filter { $0 != .agents }
             model.tab = tab
             render(root(), size: panelSize, name: "open-\(tab.rawValue)", into: out)
         }
@@ -181,7 +188,7 @@ enum SnapshotRenderer {
         let cal = CalendarService()
         let blue = NSColor.systemBlue, purple = NSColor.systemPurple, orange = NSColor.systemOrange
         cal.preview(events: [
-            .init(id: "1", title: "Design review", start: today(11, 0), end: today(11, 45), isAllDay: false, color: purple),
+            .init(id: "1", title: "Design review", start: now.addingTimeInterval(4 * 60), end: now.addingTimeInterval(49 * 60), isAllDay: false, color: purple, meetingURL: URL(string: "https://zoom.us/j/0000000000")),
             .init(id: "2", title: "Lunch with Sam", start: today(12, 30), end: today(13, 30), isAllDay: false, color: orange),
             .init(id: "3", title: "Ship 0.5 release notes", start: today(15, 0), end: today(15, 30), isAllDay: false, color: blue),
             .init(id: "4", title: "Gym", start: today(18, 0), end: today(19, 0), isAllDay: false, color: NSColor.systemGreen),
@@ -233,10 +240,27 @@ enum SnapshotRenderer {
         let shortcuts = ShortcutsService()
         shortcuts.preview(["Focus for an hour", "Log water", "Resize screenshots", "Start meeting notes", "Home lights off"])
 
+        let agents = AgentCenter()
+        agents.preview(sessions: [
+            .init(id: "s1", project: "notch-shelf", folder: "~/code/notch-shelf", state: .waiting, updatedAt: now, terminal: "com.mitchellh.ghostty"),
+            .init(id: "s2", project: "portfolio", folder: "~/code/portfolio", state: .working, updatedAt: now.addingTimeInterval(-40), terminal: "com.apple.Terminal"),
+            .init(id: "s3", project: "dotfiles", folder: "~/dotfiles", state: .idle, updatedAt: now.addingTimeInterval(-900), terminal: "com.apple.Terminal"),
+        ], request: (tool: "Bash", detail: "swift build -c release && ./scripts/make-dmg.sh"))
+
+        let meeting = MeetingService()
+        meeting.preview(.init(id: "1", title: "Design review", start: now.addingTimeInterval(4 * 60), url: URL(string: "https://zoom.us/j/0000000000")!, service: "Zoom"))
+
+        let devices = DeviceBatteryService()
+        devices.preview([
+            "Veer's AirPods Pro": .init(left: 85, right: 90, caseLevel: 70),
+            "Magic Keyboard": .init(main: 62),
+        ])
+
         return NotchServices(
             shelf: shelf, battery: battery, weather: weather, nowPlaying: nowPlaying, calendar: cal,
             clipboard: clipboard, timer: timer, buddy: buddy, caffeinate: caffeinate, eyeBreak: eyeBreak,
-            notes: notes, audio: audio, bluetooth: bluetooth, shortcuts: shortcuts
+            notes: notes, audio: audio, bluetooth: bluetooth, shortcuts: shortcuts,
+            agents: agents, meeting: meeting, devices: devices
         )
     }
 

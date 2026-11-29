@@ -14,6 +14,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
     case clipboard
     case timer
     case controls
+    case agents
     case mirror
     case buddy
 
@@ -29,6 +30,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .clipboard: return "doc.on.clipboard"
         case .timer: return "timer"
         case .controls: return "slider.horizontal.3"
+        case .agents: return "terminal"
         case .mirror: return "camera"
         case .buddy: return "sparkles"
         }
@@ -44,6 +46,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .clipboard: return "Clipboard history"
         case .timer: return "Timer and eye breaks"
         case .controls: return "Controls"
+        case .agents: return "Coding agents"
         case .mirror: return "Mirror"
         case .buddy: return "Buddy (Claude)"
         }
@@ -84,6 +87,8 @@ struct NotchActivity: Equatable {
     var detail: String?
     /// Quieter text after the banner line, like the artist after a song title.
     var subtitle: String?
+    /// What it's about, so it can be turned off in Settings.
+    var kind: ActivityKind = .other
 }
 
 /// Shared state between the window controller and the SwiftUI views.
@@ -98,6 +103,15 @@ final class NotchViewModel: ObservableObject {
     @Published var topInset: CGFloat = 32
     @Published var tab: NotchTab = .home
     @Published var activity: NotchActivity?
+    /// The tabs shown in the top bar, in order (Settings, Layout).
+    @Published var tabs: [NotchTab] = Prefs.visibleTabs
+    /// Width of the open panel (Compact, Standard or Wide).
+    @Published var panelWidth: CGFloat = Prefs.panelWidth.points
+    /// Some app is using the microphone or the camera (the small dot beside the notch).
+    @Published var micInUse = false
+    @Published var cameraInUse = false
+    /// Full screen with "activities only": the notch stays closed.
+    @Published var expandSuppressed = false
 
     static let contentHeight: CGFloat = 184
     static let expandedWidth: CGFloat = 800
@@ -127,7 +141,7 @@ final class NotchViewModel: ObservableObject {
     }
 
     var expandedSize: CGSize {
-        CGSize(width: max(Self.expandedWidth, notchSize.width + 560), height: topInset + Self.contentHeight)
+        CGSize(width: max(panelWidth, notchSize.width + 500), height: topInset + Self.contentHeight)
     }
 }
 
@@ -147,6 +161,9 @@ struct NotchServices {
     let audio: AudioService
     let bluetooth: BluetoothService
     let shortcuts: ShortcutsService
+    let agents: AgentCenter
+    let meeting: MeetingService
+    let devices: DeviceBatteryService
 }
 
 // MARK: Window controller
@@ -173,16 +190,33 @@ final class NotchWindowController: NSObject {
 
     static let toggleHotKeyID: UInt32 = 2
 
+    enum AgentUrgency { case urgent, ongoing }
+    /// Coding agents' activity: `.urgent` for a session waiting on you, `.ongoing` for one that's working.
+    var agentActivity: ((AgentUrgency) -> NotchActivity?)?
+    /// The meeting countdown, when a call starts soon.
+    var meetingActivity: (() -> NotchActivity?)?
+
     var isPinned: Bool { model.isPinned }
 
-    init(services: NotchServices) {
+    /// Set for the extra copies on other displays ("Show on: All displays"); nil means follow Settings.
+    private let fixedScreen: NSScreen?
+    private enum Suppression { case none, activitiesOnly, hidden }
+    private var suppression: Suppression = .none
+
+    var screenID: CGDirectDisplayID? {
+        screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+    }
+
+    init(services: NotchServices, screen: NSScreen? = nil) {
         self.services = services
+        fixedScreen = screen
         lastShelfCount = services.shelf.items.count
         super.init()
     }
 
     func start() {
         layout()
+        observeSystem()
 
         // Recompute the collapsed live activity whenever something it shows changes.
         let changes: [AnyPublisher<Void, Never>] = [
@@ -252,20 +286,33 @@ final class NotchWindowController: NSObject {
             else if volume < 0.34 { symbol = "speaker.wave.1.fill" }
             else if volume < 0.67 { symbol = "speaker.wave.2.fill" }
             else { symbol = "speaker.wave.3.fill" }
-            self?.showPeek(NotchActivity(symbol: symbol, tint: .white, wide: true, level: muted ? 0 : volume), for: 1.6)
+            self?.showPeek(NotchActivity(symbol: symbol, tint: .white, wide: true, level: muted ? 0 : volume, kind: .volume), for: 1.6)
         }
         services.bluetooth.onConnectionChange = { [weak self] device, connected in
+            guard let self else { return }
+            let devices = self.services.devices
+            devices.update(connectedCount: self.services.bluetooth.devices.filter(\.isConnected).count)
             guard Prefs.bluetoothAlerts else { return }
-            self?.showPeek(NotchActivity(
-                symbol: device.symbol,
-                text: connected ? "Connected" : "Disconnected",
-                tint: connected ? .blue : .white,
-                wide: true,
-                detail: device.name
-            ), for: 3)
+            let show = { [weak self] in
+                let battery = connected ? devices.battery(for: device.name) : nil
+                self?.showPeek(NotchActivity(
+                    symbol: device.symbol,
+                    text: battery?.short ?? (connected ? "Connected" : "Disconnected"),
+                    tint: connected ? .blue : .white,
+                    wide: true,
+                    detail: device.name,
+                    subtitle: battery?.long,
+                    kind: battery == nil ? .bluetooth : .devices
+                ), for: 3)
+            }
+            // Read the levels first so the heads-up can show them (a second or so after connecting).
+            if connected, Prefs.deviceBatteries { devices.refresh(then: show) } else { show() }
+        }
+        services.devices.onLow = { [weak self] name, level in
+            self?.showPeek(NotchActivity(symbol: "battery.25percent", text: "\(level)%", tint: .red, wide: true, detail: "\(name) battery low", kind: .devices), for: 5)
         }
         services.calendar.onEventStart = { [weak self] event in
-            self?.showPeek(NotchActivity(symbol: "calendar", text: "Now", tint: .red, wide: true, detail: event.title), for: 6)
+            self?.showPeek(NotchActivity(symbol: "calendar", text: "Now", tint: .red, wide: true, detail: event.title, kind: .events), for: 6)
         }
         services.eyeBreak.onBreakStart = { [weak self] in
             if Prefs.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now) }
@@ -277,7 +324,7 @@ final class NotchWindowController: NSObject {
         }
 
         services.timer.onFinish = { [weak self] in
-            self?.showPeek(NotchActivity(symbol: "bell.fill", text: "Done", tint: .orange, wide: true, detail: "Time's up"), for: 6)
+            self?.showPeek(NotchActivity(symbol: "bell.fill", text: "Done", tint: .orange, wide: true, detail: "Time's up", kind: .timer), for: 6)
         }
         services.buddy.onShowPanel = { [weak self] in
             self?.show(tab: .buddy, holdFor: 8)
@@ -300,13 +347,121 @@ final class NotchWindowController: NSObject {
             modifiers: UInt32(controlKey | optionKey)
         )
 
+        startPointerPolling()
+        recomputeActivity()
+    }
+
+    /// A copy on another display: same live activities as the main notch, its own panel to open.
+    func startMirror(of source: NotchWindowController) {
+        layout()
+        observeSystem()
+        source.model.$activity
+            .receive(on: RunLoop.main)
+            .sink { [weak self] activity in
+                guard let self, activity != self.model.activity else { return }
+                withAnimation(Motion.spring(response: 0.42, dampingFraction: 0.78)) { self.model.activity = activity }
+                if !self.model.isExpanded { self.applyFrame() }
+                self.applyVisibility()
+            }
+            .store(in: &cancellables)
+        startPointerPolling()
+    }
+
+    func stop() {
+        pollTimer?.invalidate()
+        pollTimer = nil
+        NotificationCenter.default.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        cancellables.removeAll()
+        panel?.orderOut(nil)
+        panel = nil
+    }
+
+    private func startPointerPolling() {
         // Polling the pointer position needs no permissions and keeps working while you drag a file from another app.
         let timer = Timer(timeInterval: 0.08, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
         timer.tolerance = 0.02
         RunLoop.main.add(timer, forMode: .common)
         pollTimer = timer
+    }
 
+    private func observeSystem() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(self, selector: #selector(frontAppChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(frontAppChanged), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(screensChanged), name: NSWorkspace.didWakeNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(screensChanged), name: NSWorkspace.screensDidWakeNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(motionSettingChanged), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+    }
+
+    /// Settings changed: tabs, width, display rules.
+    func settingsChanged() {
+        model.tabs = Prefs.visibleTabs
+        if !model.tabs.contains(model.tab) { model.tab = .home }
+        model.panelWidth = Prefs.panelWidth.points
+        layout()
+        updateVisibility()
         recomputeActivity()
+    }
+
+    @objc private func motionSettingChanged() {
+        // Springs read the setting each time, so nothing to rebuild.
+    }
+
+    // MARK: Full screen and hidden apps
+
+    @objc private func frontAppChanged() {
+        updateVisibility()
+        // Entering full screen finishes after the space animation; look again once it has settled.
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(updateVisibility), object: nil)
+        perform(#selector(updateVisibility), with: nil, afterDelay: 0.9)
+    }
+
+    @objc func updateVisibility() {
+        let front = NSWorkspace.shared.frontmostApplication
+        var next: Suppression = .none
+        if let id = front?.bundleIdentifier, Prefs.hiddenApps.contains(id) {
+            next = .hidden
+        } else if Prefs.fullScreenMode != .show, let screen, let pid = front?.processIdentifier,
+                  pid != ProcessInfo.processInfo.processIdentifier, Self.isFullScreen(pid: pid, on: screen) {
+            next = Prefs.fullScreenMode == .hide ? .hidden : .activitiesOnly
+        }
+        suppression = next
+        model.expandSuppressed = next != .none
+        if next != .none, model.isExpanded, !model.isPinned { collapse() }
+        applyVisibility()
+    }
+
+    private func applyVisibility() {
+        guard let panel else { return }
+        let visible: Bool
+        switch suppression {
+        case .none: visible = true
+        case .activitiesOnly: visible = model.activity != nil || model.isExpanded
+        case .hidden: visible = model.isExpanded && model.isPinned
+        }
+        if visible {
+            if !panel.isVisible { panel.orderFrontRegardless() }
+        } else if panel.isVisible {
+            panel.orderOut(nil)
+        }
+    }
+
+    /// Whether the app has a window covering the whole display (full screen), from the window list.
+    /// Window positions are readable without the Screen Recording permission.
+    private static func isFullScreen(pid: pid_t, on screen: NSScreen) -> Bool {
+        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return false
+        }
+        let size = screen.frame.size
+        for window in windows {
+            guard (window[kCGWindowOwnerPID as String] as? pid_t) == pid,
+                  (window[kCGWindowLayer as String] as? Int) == 0,
+                  let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: bounds) else { continue }
+            if rect.width >= size.width - 1 && rect.height >= size.height - 1 { return true }
+        }
+        return false
     }
 
     func setPinned(_ pinned: Bool) {
@@ -347,42 +502,61 @@ final class NotchWindowController: NSObject {
 
     // MARK: Live activity
 
-    private func recomputeActivity() {
+    func recomputeActivity() {
         let buddy = services.buddy
         let timer = services.timer
-        var activity: NotchActivity?
+        // Candidates in priority order; the first one whose kind is allowed in Settings wins.
+        var candidates: [NotchActivity?] = []
 
         if buddy.phase == .listening {
-            activity = NotchActivity(symbol: "mic.fill", text: "Listening", tint: .red, wide: true)
+            candidates.append(NotchActivity(symbol: "mic.fill", text: "Listening", tint: .red, wide: true, kind: .buddy))
         } else if buddy.isCapturingScreen {
-            activity = NotchActivity(symbol: "camera.viewfinder", text: "Looking", tint: .red, wide: true)
+            candidates.append(NotchActivity(symbol: "camera.viewfinder", text: "Looking", tint: .red, wide: true, kind: .buddy))
         } else if buddy.phase == .thinking || buddy.phase == .answering {
-            activity = NotchActivity(symbol: "sparkles", text: "Thinking", tint: .purple, wide: true)
-        } else if services.eyeBreak.isOnBreak {
-            activity = NotchActivity(
+            candidates.append(NotchActivity(symbol: "sparkles", text: "Thinking", tint: .purple, wide: true, kind: .buddy))
+        }
+        if let ask = agentActivity?(.urgent) { candidates.append(ask) }
+        if services.eyeBreak.isOnBreak {
+            candidates.append(NotchActivity(
                 symbol: "eye.fill",
                 text: "\(services.eyeBreak.breakSecondsLeft)s",
                 tint: .cyan,
                 wide: true,
-                detail: "Look at something 20 feet away"
-            )
-        } else if let peek {
-            activity = peek
-        } else if timer.isRunning {
-            activity = NotchActivity(symbol: timer.isPaused ? "pause.fill" : "timer", text: timer.displayText, tint: .orange, wide: timer.remaining >= 3600)
-        } else if let track = services.nowPlaying.track, track.isPlaying, Prefs.showMusic {
-            activity = NotchActivity(symbol: "music.note", tint: .accent, showsBars: true, showsArtwork: services.nowPlaying.artwork != nil)
-        } else if services.caffeinate.isActive {
-            activity = NotchActivity(symbol: "cup.and.saucer.fill", text: "Awake", tint: .yellow, wide: true)
-        } else if !services.shelf.items.isEmpty {
-            activity = NotchActivity(symbol: "tray.full.fill", text: "\(services.shelf.items.count)", tint: .blue)
+                detail: "Look at something 20 feet away",
+                kind: .eyeBreak
+            ))
         }
+        candidates.append(peek)
+        if let meeting = meetingActivity?() { candidates.append(meeting) }
+        if timer.isRunning {
+            candidates.append(NotchActivity(symbol: timer.isPaused ? "pause.fill" : "timer", text: timer.displayText, tint: .orange, wide: timer.remaining >= 3600, kind: .timer))
+        }
+        if let working = agentActivity?(.ongoing) { candidates.append(working) }
+        if let track = services.nowPlaying.track, track.isPlaying, Prefs.showMusic {
+            candidates.append(NotchActivity(symbol: "music.note", tint: .accent, showsBars: true, showsArtwork: services.nowPlaying.artwork != nil, kind: .music))
+        }
+        if services.caffeinate.isActive {
+            candidates.append(NotchActivity(symbol: "cup.and.saucer.fill", text: "Awake", tint: .yellow, wide: true, kind: .awake))
+        }
+        if !services.shelf.items.isEmpty {
+            candidates.append(NotchActivity(symbol: "tray.full.fill", text: "\(services.shelf.items.count)", tint: .blue, kind: .shelf))
+        }
+        if Prefs.privacyDot, model.micInUse || model.cameraInUse {
+            candidates.append(NotchActivity(
+                symbol: model.cameraInUse ? "video.fill" : "mic.fill",
+                text: model.cameraInUse ? "Camera" : "Mic",
+                tint: model.cameraInUse ? .green : .orange,
+                kind: .privacy
+            ))
+        }
+        let activity = candidates.compactMap { $0 }.first { Prefs.activityAllowed($0.kind) }
 
         guard activity != model.activity else { return }
         let oldSize = model.collapsedSize
-        withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+        withAnimation(Motion.spring(response: 0.42, dampingFraction: 0.78)) {
             model.activity = activity
         }
+        applyVisibility()
         guard !model.isExpanded, let panel else { return }
         let newSize = model.collapsedSize
         if newSize.width >= oldSize.width && newSize.height >= oldSize.height {
@@ -397,13 +571,13 @@ final class NotchWindowController: NSObject {
     private func trackChanged(_ track: NowPlayingService.Track?) {
         guard Prefs.trackChangePeek, Prefs.showMusic, let track, track.isPlaying, !model.isExpanded else { return }
         showPeek(NotchActivity(symbol: "music.note", tint: .accent, wide: true, showsBars: true, showsArtwork: true,
-                               detail: track.title, subtitle: track.artist.isEmpty ? nil : track.artist), for: 3.5)
+                               detail: track.title, subtitle: track.artist.isEmpty ? nil : track.artist, kind: .music), for: 3.5)
     }
 
     private func shelfCountChanged(_ count: Int) {
         if count > lastShelfCount, !model.isExpanded {
             let added = count - lastShelfCount
-            showPeek(NotchActivity(symbol: "tray.and.arrow.down.fill", text: added == 1 ? "Added" : "+\(added)", tint: .blue, wide: true))
+            showPeek(NotchActivity(symbol: "tray.and.arrow.down.fill", text: added == 1 ? "Added" : "+\(added)", tint: .blue, wide: true, kind: .shelf))
         }
         lastShelfCount = count
     }
@@ -412,10 +586,10 @@ final class NotchWindowController: NSObject {
         defer { lastBattery = state }
         guard Prefs.batteryAlerts, state.hasBattery, let previous = lastBattery, previous.hasBattery else { return }
         if state.isPluggedIn && !previous.isPluggedIn {
-            showPeek(NotchActivity(symbol: "bolt.fill", text: "\(state.percent)%", tint: .green, wide: true, level: Double(state.percent) / 100), for: 3)
+            showPeek(NotchActivity(symbol: "bolt.fill", text: "\(state.percent)%", tint: .green, wide: true, level: Double(state.percent) / 100, kind: .charging), for: 3)
         } else if !state.isPluggedIn {
             for threshold in [10, 20] where previous.percent > threshold && state.percent <= threshold {
-                showPeek(NotchActivity(symbol: "battery.25", text: "\(state.percent)%", tint: .red, wide: true, detail: "Low battery. \(state.summary)"), for: 5)
+                showPeek(NotchActivity(symbol: "battery.25", text: "\(state.percent)%", tint: .red, wide: true, detail: "Low battery. \(state.summary)", kind: .lowBattery), for: 5)
                 break
             }
         }
@@ -427,8 +601,18 @@ final class NotchWindowController: NSObject {
         layout()
     }
 
+    private func targetScreen() -> NSScreen? {
+        if let fixedScreen { return fixedScreen }
+        if Prefs.showOn == .pointer {
+            let point = NSEvent.mouseLocation
+            if let under = NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) }) { return under }
+        }
+        return NotchGeometry.preferredScreen()
+    }
+
     private func layout() {
-        guard let geometry = NotchGeometry.current() else { return }
+        guard let target = targetScreen() else { return }
+        let geometry = NotchGeometry.make(for: target)
         screen = geometry.screen
         model.hasNotch = geometry.hasNotch
         model.notchSize = geometry.notchSize
@@ -448,7 +632,7 @@ final class NotchWindowController: NSObject {
         }
 
         applyFrame()
-        panel?.orderFrontRegardless()
+        applyVisibility()
     }
 
     private func frame(for size: CGSize) -> NSRect {
@@ -497,7 +681,7 @@ final class NotchWindowController: NSObject {
         if Prefs.haptics {
             NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
         }
-        withAnimation(.spring(response: 0.44, dampingFraction: 0.74)) {
+        withAnimation(Motion.spring(response: 0.44, dampingFraction: 0.74)) {
             model.isExpanded = true
         }
     }
@@ -506,7 +690,7 @@ final class NotchWindowController: NSObject {
         guard model.isExpanded else { return }
         model.isTyping = false
         panel?.makeFirstResponder(nil)
-        withAnimation(.spring(response: 0.36, dampingFraction: 0.88)) {
+        withAnimation(Motion.spring(response: 0.36, dampingFraction: 0.88)) {
             model.isExpanded = false
         }
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(finishCollapse), object: nil)
@@ -523,6 +707,13 @@ final class NotchWindowController: NSObject {
         guard let screen, panel != nil else { return }
         let point = NSEvent.mouseLocation
         let now = Date()
+
+        // "Display with the pointer": follow the pointer to another display while closed.
+        if fixedScreen == nil, !model.isExpanded, Prefs.showOn == .pointer, !NSMouseInRect(point, screen.frame, false),
+           NSScreen.screens.contains(where: { NSMouseInRect(point, $0.frame, false) }) {
+            layout()
+            return
+        }
 
         if model.isExpanded {
             insideSince = nil
@@ -552,9 +743,9 @@ final class NotchWindowController: NSObject {
             let area = frame(for: model.collapsedSize).insetBy(dx: -10, dy: -10)
             let hovering = area.contains(point) && point.y <= screen.frame.maxY
             if hovering != model.isHovering {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { model.isHovering = hovering }
+                withAnimation(Motion.spring(response: 0.3, dampingFraction: 0.7)) { model.isHovering = hovering }
             }
-            if hovering {
+            if hovering && !model.expandSuppressed {
                 if let since = insideSince {
                     if now.timeIntervalSince(since) >= Prefs.hoverDelay {
                         insideSince = nil

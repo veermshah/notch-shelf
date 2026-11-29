@@ -112,7 +112,8 @@ final class NowPlayingService: ObservableObject {
             return
         }
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
-        let players = Player.allCases.filter { running.contains($0.bundleID) }
+        let ignored = Prefs.ignoredPlayers
+        let players = Player.allCases.filter { running.contains($0.bundleID) && !ignored.contains($0.rawValue) }
         guard !players.isEmpty else {
             if track != nil { track = nil }
             updateExtras(for: nil)

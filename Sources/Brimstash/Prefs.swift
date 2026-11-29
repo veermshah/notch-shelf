@@ -77,9 +77,9 @@ enum Prefs {
         var longitude: Double
     }
 
-    private static var defaults: UserDefaults { .standard }
+    static var defaults: UserDefaults { .standard }
 
-    private static func bool(_ key: String, default value: Bool) -> Bool {
+    static func bool(_ key: String, default value: Bool) -> Bool {
         defaults.object(forKey: key) as? Bool ?? value
     }
 

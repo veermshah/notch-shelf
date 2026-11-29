@@ -105,7 +105,7 @@ private struct WelcomeStep: View {
             NotchDemo(open: open)
                 .frame(height: 160)
                 .onAppear {
-                    withAnimation(.spring(response: 0.6, dampingFraction: 0.75).delay(0.4)) { open = true }
+                    withAnimation(Motion.spring(response: 0.6, dampingFraction: 0.75).delay(0.4)) { open = true }
                 }
             Text("Your notch, upgraded")
                 .font(.system(size: 30, weight: .bold, design: .rounded))
@@ -364,7 +364,7 @@ private struct DoneStep: View {
             NotchDemo(open: open)
                 .frame(height: 130)
                 .onAppear {
-                    withAnimation(.spring(response: 0.6, dampingFraction: 0.75).delay(0.3)) { open = true }
+                    withAnimation(Motion.spring(response: 0.6, dampingFraction: 0.75).delay(0.3)) { open = true }
                 }
             Text("You're all set")
                 .font(.system(size: 28, weight: .bold, design: .rounded))

@@ -1,0 +1,182 @@
+import AppKit
+import Foundation
+
+// Settings added in 0.6: layout, display rules, motion, live activity picks and the newer features.
+// Lists are stored as comma-separated strings so SwiftUI's @AppStorage can bind to them directly.
+extension Prefs {
+    enum Extra {
+        static let fullScreenMode = "fullScreenMode"
+        static let showOn = "showOn"
+        static let hiddenApps = "hiddenApps"
+        static let ignoredPlayers = "ignoredPlayers"
+        static let reduceMotion = "reduceMotion"
+        static let tabOrder = "tabOrder"
+        static let hiddenTabs = "hiddenTabs"
+        static let hiddenHomeCards = "hiddenHomeCards"
+        static let panelWidth = "panelWidth"
+        static let blockedActivities = "blockedActivities"
+        static let agentsEnabled = "agentsEnabled"
+        static let agentsTimeout = "agentsTimeout"
+        static let meetingMode = "meetingMode"
+        static let meetingLead = "meetingLead"
+        static let privacyDot = "privacyDot"
+        static let prompterSpeed = "prompterSpeed"
+        static let prompterSize = "prompterSize"
+        static let prompterWidth = "prompterWidth"
+        static let prompterHidden = "prompterHidden"
+        static let prompterPositions = "prompterPositions"
+        static let autoUpdate = "autoUpdate"
+        static let deviceBatteries = "deviceBatteries"
+        static let lowDeviceBattery = "lowDeviceBattery"
+    }
+
+    enum FullScreenMode: String, CaseIterable, Identifiable {
+        case hide, activities, show
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .hide: return "Hide completely"
+            case .activities: return "Show activities only"
+            case .show: return "Show as usual"
+            }
+        }
+    }
+
+    enum ShowOn: String, CaseIterable, Identifiable {
+        case builtIn, pointer, all
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .builtIn: return "Built-in display"
+            case .pointer: return "Display with the pointer"
+            case .all: return "All displays"
+            }
+        }
+    }
+
+    enum MotionChoice: String, CaseIterable, Identifiable {
+        case system, reduce, full
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .system: return "Follow macOS"
+            case .reduce: return "Reduce motion"
+            case .full: return "Full motion"
+            }
+        }
+    }
+
+    enum PanelWidth: String, CaseIterable, Identifiable {
+        case compact, standard, wide
+        var id: String { rawValue }
+        var title: String { rawValue.capitalized }
+        var points: CGFloat {
+            switch self {
+            case .compact: return 700
+            case .standard: return 800
+            case .wide: return 920
+            }
+        }
+    }
+
+    static func list(_ key: String) -> [String] {
+        (defaults.string(forKey: key) ?? "").split(separator: ",").map(String.init).filter { !$0.isEmpty }
+    }
+
+    static func setList(_ key: String, _ values: [String]) {
+        defaults.set(values.joined(separator: ","), forKey: key)
+    }
+
+    static var fullScreenMode: FullScreenMode {
+        FullScreenMode(rawValue: defaults.string(forKey: Extra.fullScreenMode) ?? "") ?? .hide
+    }
+
+    static var showOn: ShowOn {
+        ShowOn(rawValue: defaults.string(forKey: Extra.showOn) ?? "") ?? .builtIn
+    }
+
+    /// Bundle ids of apps that hide Brimstash while they are frontmost.
+    static var hiddenApps: Set<String> { Set(list(Extra.hiddenApps)) }
+
+    /// Players whose playback Brimstash ignores ("Spotify", "Music").
+    static var ignoredPlayers: Set<String> { Set(list(Extra.ignoredPlayers)) }
+
+    static var motion: MotionChoice {
+        MotionChoice(rawValue: defaults.string(forKey: Extra.reduceMotion) ?? "") ?? .system
+    }
+
+    static var panelWidth: PanelWidth {
+        PanelWidth(rawValue: defaults.string(forKey: Extra.panelWidth) ?? "") ?? .standard
+    }
+
+    /// The tabs to show, in order. Home always comes first and can't be hidden.
+    static var visibleTabs: [NotchTab] {
+        let stored = list(Extra.tabOrder).compactMap(NotchTab.init(rawValue:))
+        var order = stored.filter { $0 != .home }
+        for tab in NotchTab.allCases where tab != .home && !order.contains(tab) { order.append(tab) }
+        let hidden = Set(list(Extra.hiddenTabs))
+        return [.home] + order.filter { !hidden.contains($0.rawValue) && ($0 != .agents || agentsEnabled) }
+    }
+
+    static func activityAllowed(_ kind: ActivityKind) -> Bool {
+        kind == .other || !list(Extra.blockedActivities).contains(kind.rawValue)
+    }
+
+    static var agentsEnabled: Bool { bool(Extra.agentsEnabled, default: false) }
+    /// Seconds to wait for Allow or Deny before letting the terminal ask instead.
+    static var agentsTimeout: Double { defaults.object(forKey: Extra.agentsTimeout) as? Double ?? 60 }
+    static var meetingMode: Bool { bool(Extra.meetingMode, default: true) }
+    static var meetingLead: Double { defaults.object(forKey: Extra.meetingLead) as? Double ?? 5 }
+    static var privacyDot: Bool { bool(Extra.privacyDot, default: true) }
+    static var autoUpdate: Bool { bool(Extra.autoUpdate, default: true) }
+    static var deviceBatteries: Bool { bool(Extra.deviceBatteries, default: true) }
+    static var lowDeviceBattery: Double { defaults.object(forKey: Extra.lowDeviceBattery) as? Double ?? 20 }
+}
+
+/// What a closed-notch live activity is about, so each kind can be turned off in Settings.
+enum ActivityKind: String, CaseIterable, Identifiable {
+    case music, timer, charging, lowBattery, bluetooth, devices, events, meeting, volume
+    case shelf, awake, eyeBreak, buddy, agents, privacy, windows, other
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .music: return "Music"
+        case .timer: return "Timer"
+        case .charging: return "Plugging in"
+        case .lowBattery: return "Low battery"
+        case .bluetooth: return "Bluetooth connects"
+        case .devices: return "Device batteries"
+        case .events: return "Events starting"
+        case .meeting: return "Meeting countdown"
+        case .volume: return "Volume"
+        case .shelf: return "Shelf"
+        case .awake: return "Keep Awake"
+        case .eyeBreak: return "Eye breaks"
+        case .buddy: return "Buddy"
+        case .agents: return "Coding agents"
+        case .privacy: return "Mic and camera dot"
+        case .windows: return "Window snapping"
+        case .other: return "Other"
+        }
+    }
+
+    /// The kinds a person can turn off.
+    static var choosable: [ActivityKind] { allCases.filter { $0 != .other } }
+}
+
+/// Springs, or a short fade when motion should be reduced.
+enum Motion {
+    static var reduced: Bool {
+        switch Prefs.motion {
+        case .reduce: return true
+        case .full: return false
+        case .system: return NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        }
+    }
+
+    static func spring(response: Double = 0.38, dampingFraction: Double = 0.8) -> Animation {
+        reduced ? .easeInOut(duration: 0.15) : .spring(response: response, dampingFraction: dampingFraction)
+    }
+}
