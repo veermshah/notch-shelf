@@ -62,6 +62,17 @@ final class BuddyController: NSObject, ObservableObject {
 
     var isBusy: Bool { phase != .idle }
 
+    /// Talking, working on an answer, or walking you through steps: what Escape stops.
+    var canBeStopped: Bool {
+        synthesizer.isSpeaking || phase == .thinking || phase == .answering || walkthrough != nil
+    }
+
+    /// Escape: stops the voice, any answer still coming and the pointer on screen.
+    func stopForEscape() {
+        cancel()
+        overlay.hide()
+    }
+
     static let pushToTalkHotKeyID: UInt32 = 1
 
     private let speech = SpeechInput()

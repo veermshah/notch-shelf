@@ -116,6 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         nowPlaying.start()
         clipboard.start()
         startScreenshots()
+        startEscapeKey()
         calendar.refresh()
         calendar.startAlerts()
         eyeBreak.start()
@@ -136,6 +137,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !Prefs.onboardingDone {
             showOnboarding()
         }
+    }
+
+    private var escapeMonitors: [Any] = []
+
+    /// Escape stops Buddy talking (or working on an answer), otherwise closes the open notch.
+    /// In other apps it's only watched, never taken away from them; seeing it there needs Accessibility.
+    private func startEscapeKey() {
+        guard escapeMonitors.isEmpty, !SnapshotMode.isActive else { return }
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
+            guard event.keyCode == UInt16(kVK_Escape) else { return }
+            Task { @MainActor in _ = self?.handleEscape(inNotch: false) }
+        }) { escapeMonitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
+            guard event.keyCode == UInt16(kVK_Escape), let self else { return event }
+            let handled = MainActor.assumeIsolated { () -> Bool in
+                let inNotch = event.window != nil && event.window === self.notchController?.panelWindow
+                // The clipboard window and Settings handle Escape themselves.
+                guard inNotch || self.buddy.canBeStopped else { return false }
+                return self.handleEscape(inNotch: inNotch)
+            }
+            return handled ? nil : event
+        }) { escapeMonitors.append(local) }
+    }
+
+    private func handleEscape(inNotch: Bool) -> Bool {
+        if buddy.canBeStopped {
+            buddy.stopForEscape()
+            return true
+        }
+        return notchController?.closeForEscape(unpin: inNotch) ?? false
     }
 
     /// Watches the screenshot folder while the Screenshots tab is shown, and pops up each new one.

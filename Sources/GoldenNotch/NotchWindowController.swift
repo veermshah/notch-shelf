@@ -223,6 +223,8 @@ final class NotchWindowController: NSObject {
     private var screen: NSScreen?
     private var pollTimer: Timer?
     private var outsideSince: Date?
+    /// After Escape closes the notch, it stays closed until the pointer leaves it.
+    private var waitForLeave = false
     private var insideSince: Date?
     private var holdOpenUntil: Date?
     private var peek: NotchActivity?
@@ -776,7 +778,22 @@ final class NotchWindowController: NSObject {
         expand()
     }
 
+    /// Escape closes the open notch. `unpin` also closes a pinned one (when you pressed it in the notch).
+    @discardableResult
+    func closeForEscape(unpin: Bool) -> Bool {
+        guard model.isExpanded, unpin || !model.isPinned else { return false }
+        if model.isPinned { model.isPinned = false }
+        holdOpenUntil = nil
+        waitForLeave = true
+        collapse()
+        return true
+    }
+
+    /// The panel window, so Escape pressed in it can be told apart from Escape in other apps.
+    var panelWindow: NSWindow? { panel }
+
     private func expand() {
+        waitForLeave = false
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(finishCollapse), object: nil)
         outsideSince = nil
         guard !model.isExpanded, let panel else { return }
@@ -860,6 +877,11 @@ final class NotchWindowController: NSObject {
             let hovering = area.contains(point) && point.y <= screen.frame.maxY
             if hovering != model.isHovering {
                 withAnimation(Motion.spring(response: 0.3, dampingFraction: 0.7)) { model.isHovering = hovering }
+            }
+            if waitForLeave {
+                if !hovering { waitForLeave = false }
+                insideSince = nil
+                return
             }
             if hovering && !model.expandSuppressed && Prefs.hoverOpens {
                 if let since = insideSince {
