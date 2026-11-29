@@ -265,10 +265,13 @@ struct PrompterView: View {
                 }
                 .clipped()
             .mask(
+                // One band in the middle reads brightest, so your eyes know where to look.
                 LinearGradient(stops: [
                     .init(color: .clear, location: 0),
-                    .init(color: .black, location: 0.18),
-                    .init(color: .black, location: 0.8),
+                    .init(color: .black.opacity(0.35), location: 0.15),
+                    .init(color: .black, location: 0.35),
+                    .init(color: .black, location: 0.6),
+                    .init(color: .black.opacity(0.35), location: 0.85),
                     .init(color: .clear, location: 1),
                 ], startPoint: .top, endPoint: .bottom)
             )
@@ -321,6 +324,11 @@ struct PrompterView: View {
             }
             Divider().frame(height: 14).overlay(Color.white.opacity(0.15))
             control("xmark", help: "Close (Esc)") { prompter.close() }
+            Image(systemName: "eye.slash")
+                .font(.system(size: 10))
+                .foregroundStyle(Theme.tertiary)
+                .help("Hidden from screen sharing")
+                .padding(.trailing, 4)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)

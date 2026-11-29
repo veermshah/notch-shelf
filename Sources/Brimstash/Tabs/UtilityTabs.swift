@@ -20,11 +20,9 @@ struct NotesTab: View {
                     Button {
                         prompter.start(with: notes.text)
                     } label: {
-                        Image(systemName: "text.aligncenter")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color(white: 0.55))
+                        Label("Prompter", systemImage: "text.aligncenter")
                     }
-                    .buttonStyle(CircleIconButtonStyle(size: 22))
+                    .buttonStyle(PillButtonStyle())
                     .help("Read this note as a teleprompter under the camera (Control-Option-P)")
                     .disabled(notes.text.isEmpty)
                     Button {
@@ -41,7 +39,7 @@ struct NotesTab: View {
                 .frame(height: 20)
                 ZStack(alignment: .topLeading) {
                     if notes.text.isEmpty && !focused {
-                        Text("Jot something down. It stays on your Mac.")
+                        Text("Jot something down. It stays on your Mac. Press Prompter to read it under your camera.")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.tertiary)
                             .padding(.leading, 5)
@@ -96,8 +94,9 @@ struct ClipboardTab: View {
                 }
                 Spacer()
                 if enabled && !clipboard.entries.isEmpty {
-                    Button("Clear") { clipboard.clear() }
-                        .buttonStyle(PillButtonStyle())
+                    Button("Clear History") { clipboard.clear() }
+                        .buttonStyle(QuietTextButtonStyle())
+                        .help("Forgets everything you copied. Kept in memory only and cleared when you quit.")
                 }
             }
             if !enabled {
@@ -176,7 +175,7 @@ struct TimerTab: View {
                             Circle().stroke(Color.white.opacity(0.14), lineWidth: 6)
                             Circle()
                                 .trim(from: 0, to: progress)
-                                .stroke(ActivityTint.orange.color(), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                                .stroke(Color.white.opacity(0.9), style: StrokeStyle(lineWidth: 6, lineCap: .round))
                                 .rotationEffect(.degrees(-90))
                                 .animation(.linear(duration: 1), value: progress)
                             Text(timer.isRunning ? timer.displayText : "0:00")
@@ -198,7 +197,7 @@ struct TimerTab: View {
                             .padding(.bottom, 6)
                             HStack(spacing: 6) {
                                 Button(timer.isPaused ? "Resume" : "Pause") { timer.togglePause() }
-                                    .buttonStyle(PillButtonStyle(prominent: true, tint: ActivityTint.orange.color(), width: 84))
+                                    .buttonStyle(PillButtonStyle(prominent: true, tint: Color.white, width: 84))
                                 Button("+1 min") { timer.addMinute() }
                                     .buttonStyle(PillButtonStyle(width: 84))
                                 Button("Cancel") { timer.cancel() }
@@ -280,7 +279,7 @@ struct MirrorTab: View {
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
-                CardTitle(text: "Mirror", symbol: "camera.fill")
+                CardTitle(text: "Camera check", symbol: "web.camera.fill")
                 HintText(text: "A quick look at your camera before a call. The camera turns off as soon as you leave this tab. Nothing is recorded.")
                 if status == .notDetermined {
                     Button("Turn On Camera") {

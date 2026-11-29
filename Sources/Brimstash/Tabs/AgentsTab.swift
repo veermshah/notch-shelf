@@ -11,18 +11,19 @@ struct AgentsTab: View {
         if !enabled {
             NotchCard(padding: 12) {
                 VStack(alignment: .leading, spacing: 8) {
-                    CardTitle(text: "Coding agents", symbol: "terminal")
+                    CardTitle(text: "Coding agents", symbol: "chevron.left.forwardslash.chevron.right")
                     HintText(text: "See what Claude Code is doing, and approve or deny its requests from the notch. It works through a few hooks in Claude Code's settings, which you can review before they're added.")
                     Button("Set Up in Settings", action: openSettings)
                         .buttonStyle(PillButtonStyle(prominent: true))
                 }
             }
-        } else if let request = agents.requests.first {
-            RequestCard(request: request, more: agents.requests.count - 1, agents: agents)
         } else {
             NotchCard(padding: 12) {
-                VStack(alignment: .leading, spacing: 8) {
-                    CardTitle(text: "Coding agents", symbol: "terminal")
+                VStack(alignment: .leading, spacing: 10) {
+                    if let request = agents.requests.first {
+                        RequestCard(request: request, more: agents.requests.count - 1, agents: agents)
+                    }
+                    CardTitle(text: "Sessions", symbol: "chevron.left.forwardslash.chevron.right")
                         .frame(height: 16)
                     if agents.sessions.isEmpty {
                         HintText(text: "No Claude Code sessions yet. Start one in your terminal and it shows up here.")
@@ -81,56 +82,81 @@ private struct SessionRow: View {
     private var color: Color {
         switch session.state {
         case .working: return ActivityTint.purple.color()
-        case .waiting: return ActivityTint.orange.color()
+        case .waiting: return ActivityTint.needsYou.color()
         case .idle: return ActivityTint.green.color()
         }
     }
 }
 
+/// The waiting permission request: what it wants in plain words, the exact command, and the answer buttons.
 private struct RequestCard: View {
     let request: AgentCenter.Request
     let more: Int
     @ObservedObject var agents: AgentCenter
+    @State private var remaining: CGFloat = 1
+    @State private var askHover = false
 
     var body: some View {
-        NotchCard(padding: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: "hand.raised.fill")
-                        .foregroundStyle(ActivityTint.orange.color())
-                    Text("\(request.project) wants to use \(request.tool)")
-                        .font(.system(size: 13, weight: .semibold))
-                        .lineLimit(1)
-                    Spacer()
-                    if more > 0 {
-                        Text("+\(more) more")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.secondary)
-                    }
-                }
-                // The whole command or path, scrollable, never cut short.
-                ScrollView(.vertical) {
-                    Text(request.detail.isEmpty ? request.tool : request.detail)
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(Color.white.opacity(0.92))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(8)
-                }
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.35)))
-                HStack(spacing: 8) {
-                    Button("Allow Once") { agents.decide(request, .allow) }
-                        .buttonStyle(PillButtonStyle(prominent: true, tint: ActivityTint.green.color()))
-                    Button("Deny") { agents.decide(request, .deny) }
-                        .buttonStyle(PillButtonStyle())
-                    Spacer()
-                    Button("Ask in Terminal") { agents.askInTerminal(request) }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 11, weight: .medium))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "hand.raised.fill")
+                    .foregroundStyle(ActivityTint.needsYou.color())
+                Text("\(request.project) \(AgentCenter.verb(for: request.tool))")
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                Text(request.tool)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.tertiary)
+                Spacer()
+                if more > 0 {
+                    Text("+\(more) more")
+                        .font(.system(size: 11))
                         .foregroundStyle(Theme.secondary)
-                        .help("Let Claude Code ask in its own terminal instead")
                 }
             }
+            // The whole command or path, scrollable past 88 points, never cut short.
+            ScrollView(.vertical) {
+                Text(request.detail.isEmpty ? request.tool : request.detail)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(Color.white.opacity(0.92))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+            }
+            .frame(maxHeight: 88)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.35)))
+
+            // Time left to answer before Claude Code asks in its terminal instead.
+            GeometryReader { proxy in
+                Capsule()
+                    .fill(ActivityTint.needsYou.color().opacity(0.8))
+                    .frame(width: proxy.size.width * remaining, height: 2)
+            }
+            .frame(height: 2)
+            .onAppear {
+                let left = request.receivedAt.addingTimeInterval(Prefs.agentsTimeout).timeIntervalSinceNow
+                remaining = left > 0 ? 1 : 0
+                if left > 0 { withAnimation(.linear(duration: left)) { remaining = 0 } }
+            }
+
+            HStack(spacing: 8) {
+                Button("Allow Once") { agents.decide(request, .allow) }
+                    .buttonStyle(PillButtonStyle(prominent: true, tint: ActivityTint.good.color()))
+                Button("Deny") { agents.decide(request, .deny) }
+                    .buttonStyle(PillButtonStyle())
+                Spacer()
+                Button { agents.askInTerminal(request) } label: {
+                    Label("Ask in Terminal", systemImage: "arrow.up.forward.app")
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(askHover ? Color.white : Theme.secondary)
+                .onHover { askHover = $0 }
+                .help("Let Claude Code ask in its own terminal instead")
+            }
         }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.05)))
     }
 }

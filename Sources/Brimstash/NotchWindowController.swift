@@ -14,9 +14,10 @@ enum NotchTab: String, CaseIterable, Identifiable {
     case clipboard
     case timer
     case controls
-    case agents
     case mirror
     case buddy
+    // Last, so turning it on adds an icon at the end instead of shifting the others.
+    case agents
 
     var id: String { rawValue }
 
@@ -27,11 +28,11 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .shelf: return "tray.full"
         case .calendar: return "calendar"
         case .notes: return "square.and.pencil"
-        case .clipboard: return "doc.on.clipboard"
+        case .clipboard: return "clipboard"
         case .timer: return "timer"
         case .controls: return "slider.horizontal.3"
-        case .agents: return "terminal"
-        case .mirror: return "camera"
+        case .agents: return "chevron.left.forwardslash.chevron.right"
+        case .mirror: return "web.camera"
         case .buddy: return "sparkles"
         }
     }
@@ -47,7 +48,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .timer: return "Timer and eye breaks"
         case .controls: return "Controls"
         case .agents: return "Coding agents"
-        case .mirror: return "Mirror"
+        case .mirror: return "Camera check"
         case .buddy: return "Buddy (Claude)"
         }
     }
@@ -55,6 +56,16 @@ enum NotchTab: String, CaseIterable, Identifiable {
 
 enum ActivityTint: Equatable {
     case white, green, red, orange, purple, blue, cyan, yellow, accent
+
+    // One job per color, so the closed notch reads at a glance.
+    /// Needs you now: a permission request, time's up, low battery, an event starting.
+    static let needsYou = ActivityTint.red
+    /// Something is listening or watching: mic, camera, Buddy hearing or seeing.
+    static let privacy = ActivityTint.orange
+    /// Good news: charging, finished, allowed.
+    static let good = ActivityTint.green
+    /// Just information: a running timer, volume, window snaps.
+    static let info = ActivityTint.white
 
     /// `.accent` follows the album art's color; it falls back to green.
     func color(accent: NSColor? = nil) -> Color {
@@ -89,6 +100,8 @@ struct NotchActivity: Equatable {
     var subtitle: String?
     /// What it's about, so it can be turned off in Settings.
     var kind: ActivityKind = .other
+    /// When an answer is due (a Claude Code request): the closed notch shows a ring that drains until then.
+    var deadline: Date? = nil
 }
 
 /// Shared state between the window controller and the SwiftUI views.
@@ -102,6 +115,8 @@ final class NotchViewModel: ObservableObject {
     @Published var notchSize = CGSize(width: 200, height: 32)
     @Published var topInset: CGFloat = 32
     @Published var tab: NotchTab = .home
+    /// The tab icon under the pointer, whose name shows below it.
+    @Published var hoveredTab: NotchTab?
     @Published var activity: NotchActivity?
     /// The tabs shown in the top bar, in order (Settings, Layout).
     @Published var tabs: [NotchTab] = Prefs.visibleTabs
@@ -302,13 +317,16 @@ final class NotchWindowController: NSObject {
             guard Prefs.bluetoothAlerts else { return }
             let show = { [weak self] in
                 let battery = connected ? devices.battery(for: device.name) : nil
+                let lowest = battery?.lowest
+                let low = lowest.map { Double($0) <= Prefs.lowDeviceBattery } ?? false
                 self?.showPeek(NotchActivity(
                     symbol: device.symbol,
-                    text: battery?.short ?? (connected ? "Connected" : "Disconnected"),
-                    tint: connected ? .blue : .white,
+                    text: lowest.map { "\($0)%" } ?? (connected ? "Connected" : "Disconnected"),
+                    tint: low ? .needsYou : (connected ? .blue : .white),
                     wide: true,
+                    level: lowest.map { Double($0) / 100 },
                     detail: device.name,
-                    subtitle: battery?.long,
+                    subtitle: battery?.compact,
                     kind: battery == nil ? .bluetooth : .devices
                 ), for: 3)
             }
@@ -331,7 +349,7 @@ final class NotchWindowController: NSObject {
         }
 
         services.timer.onFinish = { [weak self] in
-            self?.showPeek(NotchActivity(symbol: "bell.fill", text: "Done", tint: .orange, wide: true, detail: "Time's up", kind: .timer), for: 6)
+            self?.showPeek(NotchActivity(symbol: "bell.fill", text: "Done", tint: .needsYou, wide: true, detail: "Time's up", kind: .timer), for: 6)
         }
         services.buddy.onShowPanel = { [weak self] in
             self?.show(tab: .buddy, holdFor: 8)
@@ -403,6 +421,7 @@ final class NotchWindowController: NSObject {
 
     /// Settings changed: tabs, width, display rules.
     func settingsChanged() {
+        panel?.sharingType = Prefs.hideFromCapture ? .none : .readOnly
         model.tabs = Prefs.visibleTabs
         if !model.tabs.contains(model.tab) { model.tab = .home }
         model.panelWidth = Prefs.panelWidth.points
@@ -516,9 +535,9 @@ final class NotchWindowController: NSObject {
         var candidates: [NotchActivity?] = []
 
         if buddy.phase == .listening {
-            candidates.append(NotchActivity(symbol: "mic.fill", text: "Listening", tint: .red, wide: true, kind: .buddy))
+            candidates.append(NotchActivity(symbol: "mic.fill", text: "Listening", tint: .privacy, wide: true, kind: .buddy))
         } else if buddy.isCapturingScreen {
-            candidates.append(NotchActivity(symbol: "camera.viewfinder", text: "Looking", tint: .red, wide: true, kind: .buddy))
+            candidates.append(NotchActivity(symbol: "camera.viewfinder", text: "Looking", tint: .privacy, wide: true, kind: .buddy))
         } else if buddy.phase == .thinking || buddy.phase == .answering {
             candidates.append(NotchActivity(symbol: "sparkles", text: "Thinking", tint: .purple, wide: true, kind: .buddy))
         }
@@ -536,7 +555,7 @@ final class NotchWindowController: NSObject {
         candidates.append(peek)
         if let meeting = meetingActivity?() { candidates.append(meeting) }
         if timer.isRunning {
-            candidates.append(NotchActivity(symbol: timer.isPaused ? "pause.fill" : "timer", text: timer.displayText, tint: .orange, wide: timer.remaining >= 3600, kind: .timer))
+            candidates.append(NotchActivity(symbol: timer.isPaused ? "pause.fill" : "timer", text: timer.displayText, tint: .info, wide: timer.remaining >= 3600, kind: .timer))
         }
         if let working = agentActivity?(.ongoing) { candidates.append(working) }
         if let track = services.nowPlaying.track, track.isPlaying, Prefs.showMusic {
@@ -549,10 +568,10 @@ final class NotchWindowController: NSObject {
             candidates.append(NotchActivity(symbol: "tray.full.fill", text: "\(services.shelf.items.count)", tint: .blue, kind: .shelf))
         }
         if Prefs.privacyDot, model.micInUse || model.cameraInUse {
+            // Alone it's just the symbol and a small dot; with anything else showing, the dot rides along on the right.
             candidates.append(NotchActivity(
                 symbol: model.cameraInUse ? "video.fill" : "mic.fill",
-                text: model.cameraInUse ? "Camera" : "Mic",
-                tint: model.cameraInUse ? .green : .orange,
+                tint: .privacy,
                 kind: .privacy
             ))
         }
@@ -635,6 +654,7 @@ final class NotchWindowController: NSObject {
             let hosting = FirstMouseHostingView(rootView: root)
             hosting.sizingOptions = []
             newPanel.contentView = hosting
+            newPanel.sharingType = Prefs.hideFromCapture ? .none : .readOnly
             panel = newPanel
         }
 

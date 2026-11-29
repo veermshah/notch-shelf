@@ -148,18 +148,37 @@ struct CollapsedActivityView: View {
                 .aspectRatio(contentMode: .fill)
                 .frame(width: 20, height: 20)
                 .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+        } else if let deadline = activity.deadline {
+            DeadlineRing(deadline: deadline, tint: tint, symbol: activity.symbol)
         } else {
             Image(systemName: activity.symbol)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: activity.kind == .privacy ? 12 : 14, weight: .semibold))
                 .symbolRenderingMode(.palette)
                 .foregroundStyle(tint, tint)
                 .frame(width: 20, height: 20)
         }
     }
 
+    private var showsPrivacyDot: Bool {
+        activity.kind != .privacy && Prefs.privacyDot && (model.micInUse || model.cameraInUse)
+    }
+
     @ViewBuilder
     private func trailing(tint: Color) -> some View {
-        if let level = activity.level {
+        HStack(spacing: 8) {
+            trailingContent(tint: tint)
+            if showsPrivacyDot {
+                PrivacyDot()
+                    .help(model.cameraInUse ? "The camera is on" : "The microphone is on")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func trailingContent(tint: Color) -> some View {
+        if activity.kind == .privacy {
+            PrivacyDot()
+        } else if let level = activity.level {
             HStack(spacing: 6) {
                 LevelMeter(level: level, tint: tint)
                     .frame(width: 30, height: 6)
@@ -171,7 +190,7 @@ struct CollapsedActivityView: View {
             }
         } else if activity.showsBars {
             EqualizerBars(color: tint)
-        } else if activity.detail != nil {
+        } else if activity.detail != nil, activity.tint != .needsYou, activity.kind != .meeting, activity.kind != .events {
             // With a banner below, the banner is the news; the wing text is just a quiet label.
             Text(activity.text)
                 .font(.system(size: 11.5, weight: .medium))
@@ -181,9 +200,68 @@ struct CollapsedActivityView: View {
         } else {
             Text(activity.text)
                 .font(.system(size: 12.5, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundStyle(tint == .white ? Color.white.opacity(0.92) : tint)
+                .foregroundStyle(activity.tint == .white || activity.kind == .events ? Color.white.opacity(0.92) : tint)
                 .lineLimit(1)
+                .fixedSize()
                 .contentTransition(.numericText())
+        }
+    }
+}
+
+/// The tab's name, shown right away under its icon while the pointer is on it.
+struct TabNameTag: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(Color(white: 0.18)))
+            .fixedSize()
+            .allowsHitTesting(false)
+    }
+}
+
+/// The small orange dot that means the mic or a camera is on.
+struct PrivacyDot: View {
+    var body: some View {
+        Circle()
+            .fill(ActivityTint.privacy.color())
+            .frame(width: 6, height: 6)
+    }
+}
+
+/// A symbol in a ring that drains until an answer is due. One animation, no timer.
+struct DeadlineRing: View {
+    let deadline: Date
+    let tint: Color
+    let symbol: String
+    @State private var remaining: CGFloat = 1
+    @State private var pulse = false
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.15), lineWidth: 2)
+            Circle()
+                .trim(from: 0, to: remaining)
+                .stroke(tint, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            Image(systemName: symbol)
+                .font(.system(size: 9.5, weight: .bold))
+                .foregroundStyle(tint)
+                .scaleEffect(pulse ? 1.12 : 1)
+        }
+        .frame(width: 20, height: 20)
+        .onAppear {
+            let left = deadline.timeIntervalSinceNow
+            remaining = left > 0 ? 1 : 0
+            guard left > 0 else { return }
+            withAnimation(.linear(duration: left)) { remaining = 0 }
+            if !Motion.reduced {
+                withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { pulse = true }
+            }
         }
     }
 }
@@ -237,6 +315,7 @@ struct ExpandedView: View {
     var body: some View {
         VStack(spacing: 0) {
             TopBar(model: model, services: services, openSettings: openSettings)
+                .zIndex(2)
                 .frame(height: model.topInset)
 
             ZStack(alignment: .topLeading) {
@@ -309,7 +388,6 @@ struct TopBar: View {
                         withAnimation(Motion.spring(response: 0.35, dampingFraction: 0.82)) { model.tab = tab }
                     } label: {
                         Image(systemName: tab.symbol)
-                            .symbolVariant(model.tab == tab ? .fill : .none)
                             .font(.system(size: 13, weight: .medium))
                             .frame(width: tabWidth, height: 24)
                             .background {
@@ -323,9 +401,20 @@ struct TopBar: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(tab.title)
+                    .onHover { inside in
+                        if inside { model.hoveredTab = tab } else if model.hoveredTab == tab { model.hoveredTab = nil }
+                    }
+                    .overlay(alignment: .top) {
+                        if model.hoveredTab == tab {
+                            TabNameTag(title: tab.title)
+                                .offset(y: 30)
+                                .transition(.opacity)
+                        }
+                    }
+                    .zIndex(model.hoveredTab == tab ? 1 : 0)
                 }
             }
+            .animation(.easeOut(duration: 0.12), value: model.hoveredTab)
             .padding(.leading, 14)
             .frame(width: side, alignment: .leading)
 
@@ -358,27 +447,42 @@ private struct StatusCluster: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 9) {
+            if Prefs.privacyDot, model.micInUse || model.cameraInUse {
+                PrivacyDot()
+                    .help(model.cameraInUse ? "The camera is on" : "The microphone is on")
+            }
             if buddy.phase == .listening {
-                Label("Listening", systemImage: "mic.fill").foregroundStyle(ActivityTint.red.color())
+                Label("Listening", systemImage: "mic.fill").foregroundStyle(ActivityTint.privacy.color())
             } else if buddy.isCapturingScreen {
-                Label("Seeing screen", systemImage: "camera.viewfinder").foregroundStyle(ActivityTint.red.color())
+                Label("Seeing screen", systemImage: "camera.viewfinder").foregroundStyle(ActivityTint.privacy.color())
             }
             if timer.isRunning {
-                Label(timer.displayText, systemImage: "timer")
+                HStack(spacing: 4) {
+                    ZStack {
+                        Circle().stroke(Color.white.opacity(0.18), lineWidth: 2)
+                        Circle()
+                            .trim(from: 0, to: timer.total > 0 ? CGFloat(timer.remaining / timer.total) : 0)
+                            .stroke(Color.white.opacity(0.75), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                    }
+                    .frame(width: 12, height: 12)
+                    Text(timer.displayText)
+                }
+                .help("Timer, \(timer.displayText) left")
             }
             if caffeinate.isActive {
                 Image(systemName: "cup.and.saucer.fill")
                     .help("Keeping your Mac awake")
             }
-            if battery.state.hasBattery {
+            if battery.state.hasBattery, !(model.tab == .home && !Prefs.list(Prefs.Extra.hiddenHomeCards).contains(HomeCard.battery.rawValue)) {
                 BatteryGlyph(state: battery.state)
                     .help(battery.state.summary)
             }
             Button(action: { model.isPinned.toggle() }) {
                 Image(systemName: "pin.fill")
                     .rotationEffect(.degrees(model.isPinned ? 0 : 45))
-                    .foregroundStyle(model.isPinned ? ActivityTint.orange.color() : Color(white: 0.55))
+                    .foregroundStyle(model.isPinned ? Color.white : Color(white: 0.55))
             }
             .buttonStyle(.plain)
             .help(model.isPinned ? "Unpin panel" : "Keep panel open")
@@ -389,8 +493,8 @@ private struct StatusCluster: View {
             .buttonStyle(.plain)
             .help("Settings")
         }
-        .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-        .foregroundStyle(Color.white.opacity(0.7))
+        .font(.system(size: 11, weight: .regular).monospacedDigit())
+        .foregroundStyle(Color(white: 0.55))
         .labelStyle(.titleAndIcon)
     }
 }

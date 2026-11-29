@@ -51,8 +51,11 @@ final class MeetingService: ObservableObject {
     var activity: NotchActivity? {
         guard let upcoming else { return nil }
         let seconds = upcoming.start.timeIntervalSinceNow
-        let text = seconds > 30 ? "\(Int((seconds / 60).rounded(.up)))m" : "Now"
-        return NotchActivity(symbol: "video.fill", text: text, tint: .blue, wide: true, kind: .meeting)
+        let text = seconds >= 60 ? "in \(Int((seconds / 60).rounded(.up))) min" : "Now"
+        // From 2 minutes before, the title drops down so you know which call it is.
+        let close = seconds <= 120
+        return NotchActivity(symbol: "video.fill", text: text, tint: .blue, wide: true,
+                             detail: close ? upcoming.title : nil, subtitle: close ? upcoming.service : nil, kind: .meeting)
     }
 
     // MARK: Links

@@ -150,15 +150,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch urgency {
         case .urgent:
             if let request = agents.requests.first {
-                return NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .orange, wide: true, detail: request.project, subtitle: request.tool, kind: .agents)
+                return NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .needsYou, wide: true, detail: request.project, subtitle: AgentCenter.verb(for: request.tool), kind: .agents, deadline: request.receivedAt.addingTimeInterval(Prefs.agentsTimeout))
             }
             let waiting = agents.sessions.filter { $0.state == .waiting }
             guard !waiting.isEmpty else { return nil }
-            return NotchActivity(symbol: "terminal.fill", text: waiting.count == 1 ? "Needs you" : "\(waiting.count) need you", tint: .orange, wide: true, kind: .agents)
+            return NotchActivity(symbol: "terminal.fill", text: waiting.count == 1 ? "Needs you" : "\(waiting.count) need you", tint: .needsYou, wide: true, kind: .agents)
         case .ongoing:
             let working = agents.sessions.filter { $0.state == .working }.count
             guard working > 0 else { return nil }
-            return NotchActivity(symbol: "terminal.fill", text: "\(working)", tint: .green, kind: .agents)
+            return NotchActivity(symbol: "terminal.fill", text: "\(working)", tint: .info, kind: .agents)
         }
     }
 

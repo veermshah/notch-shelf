@@ -43,9 +43,10 @@ struct OnboardingView: View {
                     case .done: DoneStep()
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Welcome and Done sit in the middle; the steps between start at the same height, so their headers line up.
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: step == .welcome || step == .done ? .center : .top)
                 .padding(.horizontal, 48)
-                .padding(.top, 36)
+                .padding(.top, step == .welcome || step == .done ? 36 : 56)
                 .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
                 .id(step)
 
@@ -112,7 +113,7 @@ private struct WelcomeStep: View {
                 }
             Text("Your notch, upgraded")
                 .font(.system(size: 30, weight: .bold, design: .rounded))
-            Text("Hover over the notch and it opens into a little panel with a file shelf, the weather, your battery, music, a timer and more. Everything stays on your Mac.")
+            Text("Hover over the notch and it opens into a panel with a file shelf, music, calendar, a timer and more. Your files, notes and clipboard stay on your Mac. A few optional features go online, and each says when.")
                 .font(.system(size: 14))
                 .lineSpacing(2)
                 .multilineTextAlignment(.center)
@@ -126,11 +127,10 @@ private struct WelcomeStep: View {
 private struct ShelfStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            StepHeader(symbol: "tray.and.arrow.down.fill", title: "Drop files on the notch", subtitle: "Drag any file to the top of your screen. The notch opens and holds it until you drag it out somewhere else, AirDrop it, or clear it.")
+            StepHeader(symbol: "tray.and.arrow.down.fill", title: "Hover to open, drop to keep", subtitle: "Move your pointer to the notch and it opens. Drag a file up there and the shelf holds it. The file stays where it was.")
+            TabLegend()
             VStack(alignment: .leading, spacing: 10) {
-                Tip(symbol: "cursorarrow.motionlines", text: "Hover over the notch to open the panel. Move away and it closes.")
                 Tip(symbol: "keyboard", text: "Control-Option-N opens or closes it from anywhere.")
-                Tip(symbol: "square.grid.2x2", text: "Tabs along the top: Home, Music, Shelf, Calendar, Notes, Clipboard, Timer, Controls, Mirror and Buddy.")
                 Tip(symbol: "menubar.rectangle", text: "The tray icon in your menu bar has Settings, Add Files and Quit.")
             }
         }
@@ -216,7 +216,7 @@ private struct ExtrasStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            StepHeader(symbol: "slider.horizontal.3", title: "Extras", subtitle: "Turn on what you want. You can change any of this later in Settings.")
+            StepHeader(symbol: "slider.horizontal.3", title: "In the notch", subtitle: "Turn on what you want. You can change any of this later in Settings.")
             ToggleRow(symbol: "music.note", title: "Music in the notch", detail: "Shows what's playing in Music or Spotify, with controls. macOS asks once to let Brimstash control them.", isOn: $showMusic)
             ToggleRow(symbol: "calendar", title: "Today's calendar", detail: calendarDetail, isOn: $calendarEnabled)
                 .onChange(of: calendarEnabled) { enabled in
@@ -230,7 +230,7 @@ private struct ExtrasStep: View {
 
     private var calendarDetail: String {
         switch calendar.access {
-        case .granted: return "Allowed. Shows the rest of today's events."
+        case .granted: return "Shows today's events and counts down to video calls, with a Join button."
         case .denied: return "Calendar access is off. Allow it in System Settings, Privacy & Security, Calendars."
         case .notDetermined: return "Shows the rest of today's events. macOS will ask for access."
         }
@@ -247,7 +247,7 @@ private struct ControlsStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            StepHeader(symbol: "switch.2", title: "Controls", subtitle: "Optional extras. Each one is off until you turn it on, and some need a permission.")
+            StepHeader(symbol: "switch.2", title: "Handy tools", subtitle: "Off until you turn them on. macOS asks for any permission when you do.")
             ToggleRow(symbol: "speaker.wave.2.fill", title: "Volume in the notch", detail: "Shows the volume level in the notch when you change it. No permission needed.", isOn: $volumeHUD)
             ToggleRow(symbol: "eye.fill", title: "Eye breaks", detail: "Every 20 minutes at your Mac, a 20 second reminder to look 20 feet away.", isOn: $eyeBreaks)
             ToggleRow(symbol: "dot.radiowaves.left.and.right", title: "Bluetooth quick connect", detail: "Connect paired devices from the notch and see when they connect. macOS asks for Bluetooth access.", isOn: $bluetoothEnabled)
@@ -282,15 +282,32 @@ private struct BuddyStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            StepHeader(symbol: "sparkles", title: "Buddy, powered by Claude (optional)", subtitle: "Hold Control and Option and ask about anything on your screen. Claude answers in the notch, reads it aloud, and can point at the right button. Uses your own Anthropic API key.")
+            StepHeader(symbol: "sparkles", title: "Buddy, powered by Claude", subtitle: "Hold Control and Option and ask about anything on your screen. Claude answers in the notch and can point at the right button. Buddy is optional. Everything else works without it.")
+            Text("Sent to Anthropic only when you ask: your question as text, a screenshot of the screen under your pointer (or just the area you circled), and the recent chat. Your voice never leaves your Mac.")
+                .font(.system(size: 12))
+                .foregroundStyle(Color.white.opacity(0.6))
+                .fixedSize(horizontal: false, vertical: true)
 
-            Toggle(isOn: $enabled) {
+            HStack {
                 Text("Turn on Buddy").font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Toggle("", isOn: $enabled)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
             }
-            .toggleStyle(.switch)
             .onChange(of: enabled) { _ in buddy.updateHotKey() }
 
             if enabled {
+                if !buddy.hasAPIKey {
+                    HStack(alignment: .top, spacing: 12) {
+                        Text(BuddyCopy.keyExplainer)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.white.opacity(0.72))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button("Get a Key") { NSWorkspace.shared.open(BuddyCopy.keysURL) }
+                            .buttonStyle(OnboardingButtonStyle(prominent: false))
+                    }
+                }
                 HStack(spacing: 10) {
                     PermissionBadge(done: buddy.hasAPIKey)
                     if buddy.hasAPIKey {
@@ -318,7 +335,7 @@ private struct BuddyStep: View {
                 }
                 HStack(spacing: 10) {
                     PermissionBadge(done: screenAllowed)
-                    Text("Screen Recording, so Claude can see your screen").font(.system(size: 13))
+                    Text("Screen Recording, used only when you ask").font(.system(size: 13))
                     Spacer()
                     if !screenAllowed {
                         Button("Allow") {
@@ -330,15 +347,15 @@ private struct BuddyStep: View {
                 }
                 HStack(spacing: 10) {
                     PermissionBadge(done: circleSearch)
-                    Toggle(isOn: $circleSearch) {
-                        Text("Circle to search: Control-Option-S, then draw around anything").font(.system(size: 13))
-                    }
-                    .toggleStyle(.switch)
+                    Text("Circle to search: Control-Option-S, then draw around anything").font(.system(size: 13))
+                    Spacer()
+                    Toggle("", isOn: $circleSearch)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
                 }
-                Text("Sent to Anthropic only when you ask: your question as text, a screenshot of the screen under your pointer (or just the area you circled), and the recent chat. Your voice never leaves your Mac. If you just allowed Screen Recording, macOS may ask you to quit and reopen the app.")
+                Text("If you just allowed Screen Recording, macOS may ask you to quit and reopen Brimstash.")
                     .font(.system(size: 11))
                     .foregroundStyle(Color.white.opacity(0.55))
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -375,6 +392,8 @@ private struct DoneStep: View {
                 .font(.system(size: 14))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Color.white.opacity(0.75))
+            Tip(symbol: "text.aligncenter", text: "Write a note, then press Control-Option-P to read it under your camera.")
+                .fixedSize()
             Toggle("Open Brimstash when I log in", isOn: $launchAtLogin)
                 .toggleStyle(.switch)
                 .onChange(of: launchAtLogin) { enabled in
@@ -455,6 +474,34 @@ private struct NotchDemo: View {
         content()
             .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 56)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.08)))
+    }
+}
+
+/// Every tab icon with its name, so the row of icons at the top of the panel makes sense.
+private struct TabLegend: View {
+    var body: some View {
+        let tabs = NotchTab.allCases.filter { $0 != .agents }
+        let half = (tabs.count + 1) / 2
+        HStack(alignment: .top, spacing: 28) {
+            ForEach([Array(tabs.prefix(half)), Array(tabs.dropFirst(half))], id: \.self) { column in
+                VStack(alignment: .leading, spacing: 7) {
+                    ForEach(column) { tab in
+                        HStack(spacing: 8) {
+                            Image(systemName: tab.symbol)
+                                .font(.system(size: 14))
+                                .frame(width: 20)
+                                .foregroundStyle(Color.white.opacity(0.85))
+                            Text(tab.title)
+                                .font(.system(size: 12))
+                                .foregroundStyle(Color.white.opacity(0.8))
+                        }
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.06)))
     }
 }
 

@@ -29,6 +29,7 @@ extension Prefs {
         static let autoUpdate = "autoUpdate"
         static let deviceBatteries = "deviceBatteries"
         static let lowDeviceBattery = "lowDeviceBattery"
+        static let hideFromCapture = "hideFromCapture"
     }
 
     enum FullScreenMode: String, CaseIterable, Identifiable {
@@ -131,6 +132,8 @@ extension Prefs {
     static var privacyDot: Bool { bool(Extra.privacyDot, default: true) }
     static var autoUpdate: Bool { bool(Extra.autoUpdate, default: true) }
     static var deviceBatteries: Bool { bool(Extra.deviceBatteries, default: true) }
+    /// Keep the notch out of screen shares and recordings (macOS's window sharing setting).
+    static var hideFromCapture: Bool { bool(Extra.hideFromCapture, default: true) }
     static var lowDeviceBattery: Double { defaults.object(forKey: Extra.lowDeviceBattery) as? Double ?? 20 }
 }
 

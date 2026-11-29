@@ -171,10 +171,10 @@ struct WeatherCard: View {
                         Spacer(minLength: 4)
                         Image(systemName: WeatherCode.symbol(now.code, isDay: now.isDay))
                             .symbolRenderingMode(.multicolor)
-                            .font(.system(size: 26))
+                            .font(.system(size: 20))
                     }
                     Text("\(Int(now.temperature.rounded()))°")
-                        .font(.system(size: 46, weight: .semibold, design: .rounded))
+                        .font(.system(size: 34, weight: .semibold, design: .rounded))
                         .contentTransition(.numericText())
                         .padding(.top, -6)
                     Spacer(minLength: 0)
@@ -223,14 +223,14 @@ struct TodayCard: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(Date().formatted(.dateTime.weekday(.abbreviated)).uppercased())
                         .font(.system(size: 13, weight: .heavy, design: .rounded))
-                        .foregroundStyle(ActivityTint.red.color())
+                        .foregroundStyle(Theme.secondary)
                     Text(Date().formatted(.dateTime.day()))
                         .font(.system(size: 13, weight: .heavy, design: .rounded))
                     Spacer()
                     if calendarEnabled, let call = meeting.upcoming {
                         Text(call.start > Date() ? "\(call.service) in \(max(Int((call.start.timeIntervalSinceNow / 60).rounded(.up)), 1)) min" : "\(call.service) now")
                             .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(ActivityTint.blue.color())
+                            .foregroundStyle(Theme.secondary)
                     }
                 }
                 .onTapGesture { showTab(.calendar) }
@@ -251,7 +251,7 @@ struct TodayCard: View {
                         HStack(spacing: 6) {
                             Button("Join") { meeting.join() }
                                 .buttonStyle(PillButtonStyle(prominent: true, tint: ActivityTint.blue.color()))
-                            Button("Mirror") { showTab(.mirror) }
+                            Button("Check Camera") { showTab(.mirror) }
                                 .buttonStyle(PillButtonStyle())
                         }
                     }
@@ -341,7 +341,7 @@ struct BatteryRing: View {
         if state.isCharging || state.isPluggedIn { return ActivityTint.green.color() }
         if state.percent <= 10 { return ActivityTint.red.color() }
         if state.percent <= 20 { return ActivityTint.orange.color() }
-        return ActivityTint.green.color()
+        return Color.white.opacity(0.9)
     }
 }
 
@@ -360,9 +360,15 @@ struct EventRow: View {
                     .font(.system(size: 12.5, weight: .medium))
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                Text(timeText)
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(event.isNow ? ActivityTint.green.color() : Theme.secondary)
+                if let url = joinURL {
+                    Button("Join") { NSWorkspace.shared.open(url) }
+                        .buttonStyle(PillButtonStyle(prominent: true, tint: ActivityTint.blue.color()))
+                        .help("\(MeetingService.serviceName(url)), \(timeText)")
+                } else {
+                    Text(timeText)
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(event.isNow ? ActivityTint.green.color() : Theme.secondary)
+                }
             }
             .opacity(event.end < Date() && !event.isAllDay ? 0.45 : 1)
         } else {
@@ -385,6 +391,12 @@ struct EventRow: View {
             }
         }
         .opacity(event.end < Date() && !event.isAllDay ? 0.45 : 1)
+    }
+
+    /// A video call that's on now or starts within the meeting lead time gets a Join button instead of its time.
+    private var joinURL: URL? {
+        guard Prefs.meetingMode, let url = event.meetingURL, event.end > Date() else { return nil }
+        return event.start.timeIntervalSinceNow <= Prefs.meetingLead * 60 ? url : nil
     }
 
     private var timeText: String {
@@ -430,8 +442,9 @@ struct ShelfTab: View {
                     }
                     .buttonStyle(PillButtonStyle())
                     .help("Send everything on the shelf with AirDrop")
-                    Button("Clear") { withAnimation(Theme.spring) { shelf.removeAll() } }
-                        .buttonStyle(PillButtonStyle())
+                    Button("Clear Shelf") { withAnimation(Theme.spring) { shelf.removeAll() } }
+                        .buttonStyle(QuietTextButtonStyle())
+                        .help("Takes everything off the shelf. Your files stay where they are.")
                 }
             }
 

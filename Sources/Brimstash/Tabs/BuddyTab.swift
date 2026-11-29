@@ -22,9 +22,14 @@ struct BuddyTab: View {
     private var setup: some View {
         VStack(alignment: .leading, spacing: 8) {
             CardTitle(text: "Buddy", symbol: "sparkles")
-            HintText(text: "Ask Claude about what's on your screen, by voice or by typing. It's off until you turn it on and add your Claude API key. When you ask something, your question and a screenshot of the screen under your pointer go to Anthropic. Your voice is turned into text on this Mac.")
-            Button("Set Up in Settings", action: openSettings)
-                .buttonStyle(PillButtonStyle(prominent: true))
+            HintText(text: "Ask Claude about what's on your screen, by voice or by typing. When you ask, your question and a screenshot of the screen under your pointer go to Anthropic. Your voice is turned into text on this Mac. " + BuddyCopy.keyExplainer)
+            HStack(spacing: 8) {
+                Button("Set Up in Settings", action: openSettings)
+                    .buttonStyle(PillButtonStyle(prominent: true))
+                Button("Get a Key") { NSWorkspace.shared.open(BuddyCopy.keysURL) }
+                    .buttonStyle(PillButtonStyle())
+                    .help("Opens Anthropic's API keys page in your browser")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

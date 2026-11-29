@@ -188,6 +188,17 @@ final class AgentCenter: ObservableObject {
 
     // MARK: Helpers
 
+    /// What a tool request means, in plain words.
+    static func verb(for tool: String) -> String {
+        switch tool {
+        case "Bash": return "wants to run a command"
+        case "Edit", "Write", "MultiEdit", "NotebookEdit": return "wants to edit a file"
+        case "Read", "Glob", "Grep": return "wants to read files"
+        case "WebFetch", "WebSearch": return "wants to go online"
+        default: return "wants to use \(tool)"
+        }
+    }
+
     static func projectName(_ folder: String) -> String {
         let name = URL(fileURLWithPath: folder).lastPathComponent
         return name.isEmpty ? "Claude Code" : name

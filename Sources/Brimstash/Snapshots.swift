@@ -43,21 +43,27 @@ enum SnapshotRenderer {
         let collapsed: [(String, NotchActivity)] = [
             ("closed-music", NotchActivity(symbol: "music.note", tint: .accent, showsBars: true, showsArtwork: true)),
             ("closed-track-change", NotchActivity(symbol: "music.note", tint: .accent, wide: true, showsBars: true, showsArtwork: true, detail: "Midnight Static", subtitle: "Harbor Lights")),
-            ("closed-timer", NotchActivity(symbol: "timer", text: "17:42", tint: .orange)),
-            ("closed-event", NotchActivity(symbol: "calendar", text: "Now", tint: .red, wide: true, detail: "Design review")),
+            ("closed-timer", NotchActivity(symbol: "timer", text: "17:42", tint: .info, kind: .timer)),
+            ("closed-event", NotchActivity(symbol: "calendar", text: "Now", tint: .needsYou, wide: true, detail: "Design review", kind: .events)),
             ("closed-volume", NotchActivity(symbol: "speaker.wave.2.fill", tint: .white, wide: true, level: 0.62)),
             ("closed-charging", NotchActivity(symbol: "bolt.fill", text: "84%", tint: .green, wide: true, level: 0.84)),
-            ("closed-airpods", NotchActivity(symbol: "airpodspro", text: "L 85 R 90", tint: .blue, wide: true, detail: "Veer's AirPods Pro", subtitle: "Case 70%")),
-            ("closed-meeting", NotchActivity(symbol: "video.fill", text: "4m", tint: .blue, wide: true, kind: .meeting)),
-            ("closed-agent-ask", NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .orange, wide: true, detail: "notch-shelf", subtitle: "Bash", kind: .agents)),
+            ("closed-airpods", NotchActivity(symbol: "airpodspro", text: "85%", tint: .blue, wide: true, level: 0.85, detail: "Veer's AirPods Pro", subtitle: "L 85 · R 90 · Case 70%", kind: .devices)),
+            ("closed-meeting", NotchActivity(symbol: "video.fill", text: "in 4 min", tint: .blue, wide: true, kind: .meeting)),
+            ("closed-meeting-soon", NotchActivity(symbol: "video.fill", text: "in 2 min", tint: .blue, wide: true, detail: "Design review", subtitle: "Zoom", kind: .meeting)),
+            ("closed-agent-ask", NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .needsYou, wide: true, detail: "notch-shelf", subtitle: "wants to run a command", kind: .agents, deadline: Date().addingTimeInterval(45))),
             ("closed-agent-done", NotchActivity(symbol: "checkmark.circle.fill", text: "Done", tint: .green, wide: true, detail: "notch-shelf", subtitle: "Claude finished", kind: .agents)),
-            ("closed-mic", NotchActivity(symbol: "mic.fill", text: "Mic", tint: .orange, kind: .privacy)),
+            ("closed-mic", NotchActivity(symbol: "mic.fill", tint: .privacy, kind: .privacy)),
         ]
         model.isExpanded = false
         for (name, activity) in collapsed {
             model.activity = activity
             render(root(), size: model.collapsedSize, name: name, into: out)
         }
+        // The mic dot riding along with another activity.
+        model.micInUse = true
+        model.activity = NotchActivity(symbol: "timer", text: "17:42", tint: .info, kind: .timer)
+        render(root(), size: model.collapsedSize, name: "closed-timer-mic", into: out)
+        model.micInUse = false
 
         // Every tab of the open panel. The frame matches the real window: the panel plus room for its shadow.
         model.isExpanded = true
@@ -71,6 +77,12 @@ enum SnapshotRenderer {
             model.tab = tab
             render(root(), size: panelSize, name: "open-\(tab.rawValue)", into: out)
         }
+        // A tab's name showing under its icon on hover.
+        model.tabs = NotchTab.allCases.filter { $0 != .agents }
+        model.tab = .home
+        model.hoveredTab = .controls
+        render(root(), size: panelSize, name: "open-tabhover", into: out)
+        model.hoveredTab = nil
 
         // The teleprompter strip, paused partway into a script.
         let prompter = services.prompter
@@ -80,7 +92,18 @@ enum SnapshotRenderer {
         // The menu bar the composites sit under, drawn with the system font and symbols.
         render(MenuBarStrip(), size: CGSize(width: 1512, height: 32), name: "menubar", into: out)
 
-        // Every step of the welcome tour.
+        // Every step of the welcome tour, with Buddy switched on to show its setup.
+        Prefs.defaults.register(defaults: [Prefs.Key.buddyEnabled: true])
+        let noKey = OnboardingView(
+            weather: services.weather,
+            calendar: services.calendar,
+            buddy: BuddyController(),
+            bluetooth: services.bluetooth,
+            onFinish: {},
+            startAt: .buddy
+        )
+        .environment(\.colorScheme, .dark)
+        render(noKey, size: CGSize(width: 700, height: 560), name: "onboarding-buddy-nokey", into: out, transparent: false, settle: 1.0)
         for step in OnboardingView.Step.allCases {
             let onboarding = OnboardingView(
                 weather: services.weather,

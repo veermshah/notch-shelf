@@ -31,6 +31,17 @@ final class DeviceBatteryService: ObservableObject {
             return parts.isEmpty ? nil : parts.joined(separator: ", ")
         }
 
+        /// "L 85 · R 90 · Case 70%" for the banner under the notch.
+        var compact: String? {
+            let parts = [
+                main.map { "\($0)%" },
+                left.map { "L \($0)" },
+                right.map { "R \($0)" },
+                caseLevel.map { "Case \($0)%" },
+            ].compactMap { $0 }
+            return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        }
+
         /// The lowest earbud or device level (the case doesn't count for low battery alerts).
         var lowest: Int? { [main, left, right].compactMap { $0 }.min() }
     }

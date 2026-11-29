@@ -102,11 +102,20 @@ struct DisplaySettings: View {
     @AppStorage(Prefs.Extra.fullScreenMode) private var fullScreen = Prefs.FullScreenMode.hide.rawValue
     @AppStorage(Prefs.Extra.hiddenApps) private var hiddenApps = ""
     @AppStorage(Prefs.Extra.ignoredPlayers) private var ignoredPlayers = ""
+    @AppStorage(Prefs.Extra.hideFromCapture) private var hideFromCapture = true
 
     private var apps: [String] { hiddenApps.split(separator: ",").map(String.init) }
 
     var body: some View {
         Form {
+            Section {
+                Toggle("Hide Brimstash when you share or record your screen", isOn: $hideFromCapture)
+            } header: {
+                Text("Screen sharing")
+            } footer: {
+                Text("Calls and screenshots won't show the notch, clipboard or notes. A few capture tools ignore this; add those apps below.")
+            }
+
             Section("Where") {
                 Picker("Show on", selection: $showOn) {
                     ForEach(Prefs.ShowOn.allCases) { Text($0.title).tag($0.rawValue) }
@@ -187,7 +196,7 @@ struct AgentSettings: View {
         Form {
             Section {
                 Toggle("Show Claude Code sessions in the notch", isOn: $enabled)
-                Text("When Claude Code wants to run something, Allow Once or Deny right from the notch. Nothing is ever allowed for you, and it talks to Claude Code over a socket only this Mac can reach.")
+                Text("When Claude Code wants to run something, Allow Once or Deny right from the notch. Nothing is ever allowed for you, and Brimstash only talks to Claude Code on this Mac.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -195,13 +204,13 @@ struct AgentSettings: View {
 
             Section {
                 HStack {
-                    Label(installed ? "Hooks installed" : "Hooks not installed", systemImage: installed ? "checkmark.circle.fill" : "circle.dashed")
+                    Label(installed ? "Connected to Claude Code" : "Not connected to Claude Code", systemImage: installed ? "checkmark.circle.fill" : "exclamationmark.circle")
                         .foregroundStyle(installed ? .green : .secondary)
                     Spacer()
                     if installed {
-                        Button("Remove", action: uninstall)
+                        Button("Disconnect", action: uninstall)
                     } else {
-                        Button("Install…") { showPreview = true }
+                        Button("Connect…") { showPreview = true }
                             .disabled(!enabled)
                     }
                 }
@@ -216,7 +225,7 @@ struct AgentSettings: View {
             } header: {
                 Text("Claude Code")
             } footer: {
-                Text("Install adds a few lines to ~/.claude/settings.json after backing it up. Remove takes out only those lines.")
+                Text("Connect adds a few lines to Claude Code's settings file, after backing it up. Disconnect takes out only those lines.")
             }
         }
         .formStyle(.grouped)
@@ -241,7 +250,7 @@ struct AgentSettings: View {
         do {
             try ClaudeHooksInstaller.uninstall()
             installed = false
-            message = "Removed Brimstash's hooks. Everything else is untouched."
+            message = "Disconnected. Everything else in Claude Code's settings is untouched."
         } catch {
             message = error.localizedDescription
         }
@@ -254,7 +263,7 @@ private struct HookPreview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Add these hooks to Claude Code?")
+            Text("Connect Brimstash to Claude Code?")
                 .font(.headline)
             Text("Brimstash adds exactly this to ~/.claude/settings.json, keeps everything already there, and saves a backup first.")
                 .font(.callout)
@@ -272,7 +281,7 @@ private struct HookPreview: View {
                 Spacer()
                 Button("Cancel", action: onCancel)
                     .keyboardShortcut(.cancelAction)
-                Button("Install", action: onInstall)
+                Button("Connect", action: onInstall)
                     .keyboardShortcut(.defaultAction)
             }
         }

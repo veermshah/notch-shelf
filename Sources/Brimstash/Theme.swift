@@ -81,6 +81,26 @@ struct PillButtonStyle: ButtonStyle {
     }
 }
 
+/// Quiet text button for actions like Clear: gray, white on hover, no pill.
+struct QuietTextButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        QuietLabel(configuration: configuration)
+    }
+
+    private struct QuietLabel: View {
+        let configuration: ButtonStyleConfiguration
+        @State private var hover = false
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(hover ? Color.white : Theme.secondary)
+                .opacity(configuration.isPressed ? 0.6 : 1)
+                .onHover { hover = $0 }
+        }
+    }
+}
+
 /// A small switch drawn by Brimstash itself, so it reads as on or off even when the panel isn't the key window
 /// (the native switch turns gray then, which looks disabled).
 struct NotchSwitchStyle: ToggleStyle {
