@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let privacy = PrivacyMonitor()
     private let devices = DeviceBatteryService()
     private let prompter = TeleprompterController()
+    private let updates = UpdateService()
     private var mirrors: [NotchWindowController] = []
     private var calendarWatch: AnyCancellable?
     private lazy var notes = NotesStore(folder: shelf.dataFolder)
@@ -135,6 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         devices.update(connectedCount: Prefs.deviceBatteries ? bluetooth.devices.filter(\.isConnected).count : 0)
         agents.update()
         privacy.update()
+        updates.applySettings()
         meeting.update(events: calendar.events)
         notchController?.settingsChanged()
         mirrors.forEach { $0.settingsChanged() }
@@ -223,6 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let pin = addItem(to: menu, title: "Keep Panel Open", action: #selector(togglePinned), key: "")
         pinItem = pin
         addItem(to: menu, title: "Add Files to Shelf…", action: #selector(addFiles), key: "")
+        addItem(to: menu, title: "Paste to Shelf", action: #selector(pasteToShelf), key: "")
         addItem(to: menu, title: "Clear Shelf", action: #selector(clearShelf), key: "")
         menu.addItem(.separator())
         addItem(to: menu, title: "Ask Buddy…", action: #selector(openBuddy), key: "")
@@ -266,6 +269,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if panel.runModal() == .OK {
             shelf.add(urls: panel.urls)
         }
+    }
+
+    @objc private func pasteToShelf() {
+        if shelf.paste() { notchController?.show(tab: .shelf, holdFor: 3) }
     }
 
     @objc private func clearShelf() {
@@ -349,7 +356,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 bluetooth: bluetooth,
                 dataFolder: shelf.dataFolder,
                 onShelfRetentionChange: { [weak self] in self?.shelf.refresh() },
-                agents: agents
+                agents: agents,
+                updates: updates
             )
             let window = NSWindow(contentViewController: NSHostingController(rootView: view))
             window.title = "Brimstash Settings"

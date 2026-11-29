@@ -27,6 +27,8 @@ enum SnapshotRenderer {
         }
         defaults.set("fahrenheit", forKey: Prefs.Key.units)
 
+        // Show the opt-in features as they look once turned on. Registered defaults aren't saved.
+        Prefs.defaults.register(defaults: [Prefs.Extra.agentsEnabled: true])
         let services = makeServices()
         let model = NotchViewModel()
         model.hasNotch = true

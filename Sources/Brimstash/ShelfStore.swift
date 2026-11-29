@@ -16,6 +16,8 @@ struct ShelfItem: Identifiable, Codable, Equatable {
 /// Keeps the shelf in ~/Library/Application Support/Brimstash/shelf.json. Nothing leaves the Mac.
 final class ShelfStore: ObservableObject {
     @Published private(set) var items: [ShelfItem] = []
+    /// Items picked with a click (Command-click adds more) for Quick Look, zipping or dragging out together.
+    @Published var selection: Set<UUID> = []
 
     private let storeURL: URL
 

@@ -227,6 +227,11 @@ struct TodayCard: View {
                     Text(Date().formatted(.dateTime.day()))
                         .font(.system(size: 13, weight: .heavy, design: .rounded))
                     Spacer()
+                    if calendarEnabled, let call = meeting.upcoming {
+                        Text(call.start > Date() ? "\(call.service) in \(max(Int((call.start.timeIntervalSinceNow / 60).rounded(.up)), 1)) min" : "\(call.service) now")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(ActivityTint.blue.color())
+                    }
                 }
                 .onTapGesture { showTab(.calendar) }
 
@@ -239,13 +244,10 @@ struct TodayCard: View {
                     .buttonStyle(PillButtonStyle())
                 } else if let call = meeting.upcoming {
                     // Meeting mode: the call that's about to start, with Join and a quick camera check.
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text(call.title)
                             .font(.system(size: 12.5, weight: .semibold))
                             .lineLimit(1)
-                        Text(call.start > Date() ? "\(call.service) in \(max(Int((call.start.timeIntervalSinceNow / 60).rounded(.up)), 1)) min" : "\(call.service) now")
-                            .font(.system(size: 11))
-                            .foregroundStyle(ActivityTint.blue.color())
                         HStack(spacing: 6) {
                             Button("Join") { meeting.join() }
                                 .buttonStyle(PillButtonStyle(prominent: true, tint: ActivityTint.blue.color()))
@@ -407,6 +409,21 @@ struct ShelfTab: View {
             HStack(spacing: 12) {
                 CardTitle(text: shelf.items.isEmpty ? "File Shelf" : "File Shelf · \(shelf.items.count)", symbol: "tray.full")
                 Spacer()
+                if !shelf.selection.isEmpty {
+                    Text("\(shelf.selection.count) selected")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.secondary)
+                    Button { ShelfQuickLook.shared.show(shelf.selectedItems) } label: {
+                        Image(systemName: "eye")
+                    }
+                    .buttonStyle(PillButtonStyle())
+                    .help("Quick Look (Space)")
+                    Button { shelf.zip(shelf.selectedItems) } label: {
+                        Image(systemName: "doc.zipper")
+                    }
+                    .buttonStyle(PillButtonStyle())
+                    .help("Zip the selected files")
+                }
                 if !shelf.items.isEmpty {
                     Button { shelf.airDropAll() } label: {
                         Label("AirDrop All", systemImage: "dot.radiowaves.left.and.right")
@@ -472,6 +489,8 @@ struct ShelfItemView: View {
     @ObservedObject var shelf: ShelfStore
     @State private var isHovering = false
 
+    private var isSelected: Bool { shelf.selection.contains(item.id) }
+
     var body: some View {
         VStack(spacing: 3) {
             Image(nsImage: NSWorkspace.shared.icon(forFile: item.path))
@@ -490,8 +509,10 @@ struct ShelfItemView: View {
         .padding(.vertical, 6)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.white.opacity(isHovering ? 0.1 : 0))
+                .fill(isSelected ? Color.accentColor.opacity(0.32) : Color.white.opacity(isHovering ? 0.1 : 0))
         )
+        // Click, Command-click, double-click, right-click and multi-file drags are handled in AppKit.
+        .overlay(ShelfTileInteraction(item: item, shelf: shelf, menu: { ShelfMenuBuilder(shelf: shelf, item: item).build() }))
         .scaleEffect(isHovering ? 1.04 : 1)
         .animation(Motion.spring(response: 0.25, dampingFraction: 0.7), value: isHovering)
         .overlay(alignment: .topTrailing) {
@@ -511,23 +532,6 @@ struct ShelfItemView: View {
         }
         .onHover { isHovering = $0 }
         .help(item.path)
-        .onTapGesture(count: 2) {
-            NSWorkspace.shared.open(item.url)
-        }
-        .onDrag {
-            NSItemProvider(contentsOf: item.url) ?? NSItemProvider()
-        }
-        .contextMenu {
-            Button("Open") { NSWorkspace.shared.open(item.url) }
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
-            Button("Copy Path") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(item.path, forType: .string)
-            }
-            Button("AirDrop") { shelf.airDrop([item]) }
-            Divider()
-            Button("Remove from Shelf") { shelf.remove(item) }
-        }
     }
 }
 

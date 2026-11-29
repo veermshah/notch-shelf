@@ -4,7 +4,7 @@ A macOS app that drops down from the MacBook notch. Hover over the notch, drag a
 
 - **Home:** what's playing (album art, a progress bar you can drag, controls), the weather, and today: the next event plus battery percent and time left.
 - **Music:** big album art with a glow in its color, scrubbing, lyrics when Apple Music has them, and a sound output picker. Music and Spotify.
-- **Shelf:** drop files on the notch to hold them, drag them back out anywhere, AirDrop them, or let them expire after a day or a week.
+- **Shelf:** drop files on the notch to hold them, drag them back out anywhere (several at once after Command-click), AirDrop them, or let them expire after a day or a week. Space opens Quick Look, Command-V pastes images, text or files from the clipboard, and right-click converts images to PNG, JPEG or HEIC, resizes them, compresses PDFs or zips files. New files go in the app's data folder under "Made on Shelf", never next to your originals.
 - **Calendar:** a month grid you can click through, the picked day's events, and a heads-up in the notch when an event starts.
 - **Notes:** quick notes saved as plain text on your Mac, and a teleprompter that scrolls a note (or the clipboard) in a strip right under the camera. It's hidden from screen sharing and recordings in apps that respect macOS's sharing setting; a few capture tools may still record it.
 - **Clipboard:** the last 200 things you copied, searchable, one click to copy again (off by default, memory only, skips passwords).
@@ -34,7 +34,7 @@ Model: Claude Opus 5.5 by default, with Sonnet 5.5 and Haiku 5.5 in Settings. Re
 
 ## Privacy: what leaves your Mac
 
-No accounts, analytics, telemetry, crash reporting or cloud sync. There are exactly four kinds of network request, and two are off unless you turn them on:
+No accounts, analytics, telemetry, crash reporting or cloud sync. There are exactly five kinds of network request, and two are off unless you turn them on:
 
 | Request | Sent to | What it contains | When |
 | --- | --- | --- | --- |
@@ -42,6 +42,7 @@ No accounts, analytics, telemetry, crash reporting or cloud sync. There are exac
 | City search | `geocoding-api.open-meteo.com` | The city name you type in Settings | Only when you press Set City |
 | Buddy question | `api.anthropic.com` | Your API key (as the auth header), your question as text, a JPEG screenshot of the display under your pointer (Brimstash's own windows left out, at most 1568 px wide) if "Let Claude see the screen" is on, or only the area you circled, and the text of the last few questions and answers in the current chat | Only when Buddy is on and you ask something |
 | Spotify album art | `i.scdn.co` (Spotify's image server) | A request for the current song's cover image | Only if you turn on "Load Spotify album art", once per song |
+| Update check | `brimstash.veermickey.com/appcast.xml` | A request for the update feed with Brimstash's name and version in the user agent (no system profile), then the new .dmg if there is one | At most once a day while "Check for updates automatically" is on (on by default), and when you press Check Now. Builds made without the update signing key never check |
 
 Every request uses an ephemeral session (no cookies, no cache). The servers also see your IP address, as with any web request.
 
@@ -93,6 +94,15 @@ The .dmg is a universal build (Apple silicon and Intel). The repo is private; th
 ## Making a release
 
 In the GitHub Actions tab, run the **Release** workflow and give it a version like `0.3.1`. It builds a universal app, wraps it in a .dmg with an Applications shortcut, tags the commit and publishes a release with the .dmg attached. Pushing a `v0.3.1` tag does the same.
+
+The same run then updates the website by itself: it renders fresh screenshots into `site/public/screens`, swaps the .dmg in `site/public`, sets the version in `site/app/brand.ts`, writes the update feed `site/public/appcast.xml`, and pushes that to main, which Vercel deploys.
+
+In-app updates need a signing key pair, made once on a Mac:
+
+1. Build once (`swift build`), then run `.build/artifacts/sparkle/Sparkle/bin/generate_keys`. It stores the private key in your login Keychain and prints the public key.
+2. In the repo's Settings, Secrets and variables, Actions: add a **variable** `SPARKLE_PUBLIC_KEY` with the public key, and a **secret** `SPARKLE_PRIVATE_KEY` with the private key (`generate_keys -x private.txt` exports it; delete the file after).
+
+Without them the release still works; that build just doesn't check for updates.
 
 ## Website
 

@@ -281,6 +281,41 @@ private struct HookPreview: View {
     }
 }
 
+// MARK: Updates
+
+struct UpdateSection: View {
+    @ObservedObject var updates: UpdateService
+    @AppStorage(Prefs.Extra.autoUpdate) private var autoUpdate = true
+
+    var body: some View {
+        Section("Updates") {
+            if let version = updates.readyVersion {
+                HStack {
+                    Circle().fill(Color.accentColor).frame(width: 8, height: 8)
+                    Text("Brimstash \(version) is ready")
+                    Spacer()
+                    Button("Restart to Update") { updates.restartToUpdate() }
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+            if updates.isAvailable {
+                Toggle("Check for updates automatically", isOn: $autoUpdate)
+                HStack {
+                    Text("Once a day, sending only the app version. Updates install when you quit.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Check Now") { updates.checkNow() }
+                }
+            } else {
+                Text("This build doesn't check for updates. Download new versions from brimstash.veermickey.com.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
 // MARK: Meeting, privacy dot and device batteries (on the General tab)
 
 struct FeatureToggles: View {

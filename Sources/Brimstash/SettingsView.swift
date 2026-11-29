@@ -53,6 +53,7 @@ struct SettingsView: View {
     @State private var keyMessage: String?
 
     var agents: AgentCenter?
+    var updates: UpdateService?
 
     var body: some View {
         TabView {
@@ -62,12 +63,15 @@ struct SettingsView: View {
                 musicSection
                 controlsSection
                 FeatureToggles()
+                if let updates {
+                    UpdateSection(updates: updates)
+                }
                 buddySection
                 generalSection
                 privacySection
             }
             .formStyle(.grouped)
-            .tabItem { Label("General", systemImage: "gearshape") }
+            .tabItem { Label(updates?.readyVersion == nil ? "General" : "General •", systemImage: "gearshape") }
 
             LayoutSettings()
                 .tabItem { Label("Layout", systemImage: "square.grid.2x2") }

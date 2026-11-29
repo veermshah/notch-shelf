@@ -1,0 +1,19 @@
+"""Turns composed screenshots (from compose-snapshots.py) into the site's /screens/*.jpg.
+Usage: python3 site-screens.py <composed folder> <site/public/screens>"""
+import sys
+from PIL import Image
+
+src, dst = sys.argv[1], sys.argv[2]
+K = 2
+# Open tabs: the panel, cropped to 932 x 280 points around the notch.
+opens = {"home": "02-open-home", "music": "03-open-music", "shelf": "04-open-shelf",
+         "calendar": "05-open-calendar", "controls": "09-open-controls", "buddy": "10-open-buddy"}
+for name, file in opens.items():
+    img = Image.open(f"{src}/{file}.png").convert("RGB")
+    w, h = 932 * K, 280 * K
+    x = (img.width - w) // 2
+    img.crop((x, 0, x + w, h)).save(f"{dst}/{name}.jpg", quality=86, optimize=True)
+# Live activity: the song change banner.
+img = Image.open(f"{src}/01b-closed-track-change.png").convert("RGB")
+img.save(f"{dst}/live.jpg", quality=86, optimize=True)
+print("Wrote site screens to", dst)

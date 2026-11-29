@@ -26,6 +26,19 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/$EXECUTABLE" "$APP/Contents/MacOS/$EXECUTABLE"
 
+# Sparkle (in-app updates) ships as a framework next to the binary; it goes in Contents/Frameworks.
+SPARKLE="$( (find "$BIN_DIR" -maxdepth 2 -name Sparkle.framework -type d 2>/dev/null; find .build/artifacts -path '*macos*' -name Sparkle.framework -type d 2>/dev/null) | head -1 || true)"
+if [[ -n "$SPARKLE" ]]; then
+    mkdir -p "$APP/Contents/Frameworks"
+    cp -R "$SPARKLE" "$APP/Contents/Frameworks/"
+    install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/$EXECUTABLE" 2>/dev/null || true
+else
+    echo "warning: Sparkle.framework not found; in-app updates won't work in this build" >&2
+fi
+
+# The update feed's public key comes from the SPARKLE_PUBLIC_KEY repo variable. Without it, updates stay off.
+SPARKLE_PUBLIC_KEY="${SPARKLE_PUBLIC_KEY:-}"
+
 # App icon: Resources/AppIcon.png (1024 px) turned into an .icns.
 if [[ -f "$ROOT/Resources/AppIcon.png" ]]; then
     ICONSET="$(mktemp -d)/AppIcon.iconset"
@@ -62,7 +75,19 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleShortVersionString</key>
     <string>$VERSION</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>$VERSION</string>
+    <key>SUFeedURL</key>
+    <string>https://brimstash.veermickey.com/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>$SPARKLE_PUBLIC_KEY</string>
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
+    <key>SUAutomaticallyUpdate</key>
+    <true/>
+    <key>SUScheduledCheckInterval</key>
+    <integer>86400</integer>
+    <key>SUEnableSystemProfiling</key>
+    <false/>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>
@@ -74,7 +99,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>Brimstash uses your approximate location only to show the local weather.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Buddy listens only while you hold Control-Option-Space, so you can ask Claude a question out loud.</string>
+    <string>Buddy listens only while you hold Control and Option, so you can ask Claude a question out loud.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Buddy turns your spoken question into text on this Mac before sending it to Claude.</string>
     <key>NSCameraUsageDescription</key>

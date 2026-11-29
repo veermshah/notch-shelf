@@ -31,6 +31,8 @@ jobs:
             echo "VERSION=0.0.0-dev" >> "$GITHUB_ENV"
           fi
       - name: Build universal app
+        env:
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
         run: UNIVERSAL=1 ./scripts/build-app.sh
       - name: Check app
         run: |
@@ -47,6 +49,11 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "Brimstash $VERSION" \
             --notes "Download the .dmg, drag Brimstash to Applications. First open: System Settings, Privacy & Security, Open Anyway (this build isn't notarized by Apple yet)."
+      - name: Update the website (download, screenshots, update feed)
+        if: github.ref_type == 'tag' || inputs.version != ''
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: ./scripts/publish-site.sh
       - uses: actions/upload-artifact@v4
         # A copy for test builds; a hiccup here shouldn't fail a release that's already published.
         continue-on-error: true

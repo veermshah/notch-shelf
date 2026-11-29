@@ -252,15 +252,18 @@ struct PrompterView: View {
             NotchShape(topRadius: 0, bottomRadius: 18)
                 .fill(Color.black)
 
-            Group {
-                if prompter.isPlaying {
-                    TimelineView(.animation) { context in
-                        scrollingText(offset: prompter.offset(at: context.date))
+            // An overlay on a fixed-size clear view, so the long text never changes the strip's size.
+            Color.clear
+                .overlay(alignment: .top) {
+                    if prompter.isPlaying {
+                        TimelineView(.animation) { context in
+                            scrollingText(offset: prompter.offset(at: context.date))
+                        }
+                    } else {
+                        scrollingText(offset: prompter.pausedOffset)
                     }
-                } else {
-                    scrollingText(offset: prompter.pausedOffset)
                 }
-            }
+                .clipped()
             .mask(
                 LinearGradient(stops: [
                     .init(color: .clear, location: 0),
@@ -298,7 +301,6 @@ struct PrompterView: View {
             .onPreferenceChange(PrompterHeightKey.self) { textHeight = $0 }
             // Starts just under the camera and moves up.
             .offset(y: 46 - offset)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .onChange(of: offset > textHeight + 20) { past in
                 if past { prompter.reachedEnd() }
             }

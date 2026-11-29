@@ -179,6 +179,7 @@ final class NotchWindowController: NSObject {
     private let services: NotchServices
 
     private var panel: NotchPanel?
+    private let shelfKeys = ShelfKeys()
     private var screen: NSScreen?
     private var pollTimer: Timer?
     private var outsideSince: Date?
@@ -218,6 +219,11 @@ final class NotchWindowController: NSObject {
     func start() {
         layout()
         observeSystem()
+        shelfKeys.start(
+            shelf: services.shelf,
+            isShelfShowing: { [weak self] in self?.model.isExpanded == true && self?.model.tab == .shelf },
+            window: { [weak self] in self?.panel }
+        )
 
         // Recompute the collapsed live activity whenever something it shows changes.
         let changes: [AnyPublisher<Void, Never>] = [
