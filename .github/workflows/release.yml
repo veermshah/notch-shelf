@@ -38,10 +38,6 @@ jobs:
           codesign --verify --verbose "build/Brimstash.app"
       - name: Make disk image
         run: ./scripts/make-dmg.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Brimstash-${{ env.VERSION }}
-          path: build/*.dmg
       - name: Publish release
         if: github.ref_type == 'tag' || inputs.version != ''
         env:
@@ -51,3 +47,9 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "Brimstash $VERSION" \
             --notes "Download the .dmg, drag Brimstash to Applications. First open: System Settings, Privacy & Security, Open Anyway (this build isn't notarized by Apple yet)."
+      - uses: actions/upload-artifact@v4
+        # A copy for test builds; a hiccup here shouldn't fail a release that's already published.
+        continue-on-error: true
+        with:
+          name: Brimstash-${{ env.VERSION }}
+          path: build/*.dmg
