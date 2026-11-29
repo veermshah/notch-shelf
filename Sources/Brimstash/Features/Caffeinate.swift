@@ -162,3 +162,19 @@ final class NotesStore: ObservableObject {
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.6, execute: work)
     }
 }
+
+// MARK: Sample data for rendered screenshots
+
+extension CaffeinateService {
+    func preview(endsAt end: Date?) {
+        isActive = true
+        endsAt = end
+    }
+}
+
+extension EyeBreakService {
+    func preview(nextBreak next: Date) {
+        isOnBreak = false
+        nextBreak = next
+    }
+}

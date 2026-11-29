@@ -1,0 +1,299 @@
+import AppKit
+import CoreAudio
+import SwiftUI
+
+/// True only while `--render-snapshots` is running, so views don't reload real data over the samples.
+enum SnapshotMode {
+    nonisolated(unsafe) static var isActive = false
+}
+
+/// Renders the real notch views with sample data to PNG files, for screenshots of the app.
+/// Run as `Brimstash --render-snapshots <folder>`. Nothing here runs in normal use.
+///
+/// Each scene is written twice, by two renderers, because neither handles every control:
+/// `<name>-window.png` draws the view in an offscreen window (keeps text fields, menus and scroll views),
+/// `<name>-swiftui.png` uses SwiftUI's ImageRenderer (sharp at 2x, but skips AppKit-backed controls).
+@MainActor
+enum SnapshotRenderer {
+    static func run(outputFolder: String) {
+        SnapshotMode.isActive = true
+        let out = URL(fileURLWithPath: outputFolder, isDirectory: true)
+        try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+
+        let defaults = UserDefaults.standard
+        for key in [Prefs.Key.calendarEnabled, Prefs.Key.clipboardEnabled, Prefs.Key.bluetoothEnabled,
+                    Prefs.Key.buddyEnabled, Prefs.Key.eyeBreaks, Prefs.Key.showMusic, Prefs.Key.buddyIncludeScreen] {
+            defaults.set(true, forKey: key)
+        }
+        defaults.set("fahrenheit", forKey: Prefs.Key.units)
+
+        let services = makeServices()
+        let model = NotchViewModel()
+        model.hasNotch = true
+        model.notchSize = CGSize(width: 185, height: 32)
+        model.topInset = 32
+
+        func root() -> some View {
+            NotchRootView(model: model, services: services, openSettings: {})
+        }
+
+        // Collapsed live activities. The frame is the collapsed size, so the PNG is just the notch.
+        let collapsed: [(String, NotchActivity)] = [
+            ("closed-music", NotchActivity(symbol: "music.note", tint: .accent, showsBars: true, showsArtwork: true)),
+            ("closed-track-change", NotchActivity(symbol: "music.note", tint: .accent, wide: true, showsBars: true, showsArtwork: true, detail: "Midnight Static, Harbor Lights")),
+            ("closed-timer", NotchActivity(symbol: "timer", text: "17:42", tint: .orange)),
+            ("closed-event", NotchActivity(symbol: "calendar", text: "Now", tint: .red, wide: true, detail: "Design review")),
+            ("closed-volume", NotchActivity(symbol: "speaker.wave.2.fill", tint: .white, wide: true, level: 0.62)),
+            ("closed-charging", NotchActivity(symbol: "bolt.fill", text: "84%", tint: .green, wide: true, level: 0.84)),
+            ("closed-airpods", NotchActivity(symbol: "airpodspro", text: "Connected", tint: .blue, wide: true, detail: "Veer's AirPods Pro")),
+        ]
+        model.isExpanded = false
+        for (name, activity) in collapsed {
+            model.activity = activity
+            render(root(), size: model.collapsedSize, name: name, into: out)
+        }
+
+        // Every tab of the open panel. The frame matches the real window: the panel plus room for its shadow.
+        model.isExpanded = true
+        model.activity = nil
+        let pad = NotchViewModel.shadowPad
+        let panelSize = CGSize(width: model.expandedSize.width + pad * 2, height: model.expandedSize.height + pad)
+        for tab in NotchTab.allCases {
+            model.tab = tab
+            render(root(), size: panelSize, name: "open-\(tab.rawValue)", into: out)
+        }
+
+        // The menu bar the composites sit under, drawn with the system font and symbols.
+        render(MenuBarStrip(), size: CGSize(width: 1512, height: 32), name: "menubar", into: out)
+
+        // First screen of the welcome tour.
+        let onboarding = OnboardingView(
+            weather: services.weather,
+            calendar: services.calendar,
+            buddy: services.buddy,
+            bluetooth: services.bluetooth,
+            onFinish: {}
+        )
+        .environment(\.colorScheme, .dark)
+        render(onboarding, size: CGSize(width: 700, height: 560), name: "onboarding-welcome", into: out, transparent: false, settle: 2.0)
+
+        print("Rendered snapshots to \(out.path)")
+    }
+
+    // MARK: Rendering
+
+    private static func render<V: View>(_ view: V, size: CGSize, name: String, into folder: URL, transparent: Bool = true, settle: TimeInterval = 0.8) {
+        let content = view.frame(width: size.width, height: size.height)
+
+        // 1. Offscreen window, captured with cacheDisplay into a 2x bitmap.
+        let hosting = NSHostingView(rootView: content)
+        hosting.frame = CGRect(origin: .zero, size: size)
+        let window = RetinaWindow(
+            contentRect: CGRect(x: -4000, y: -4000, width: size.width, height: size.height),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isOpaque = !transparent
+        window.backgroundColor = transparent ? .clear : .black
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = hosting
+        window.orderFrontRegardless()
+        RunLoop.main.run(until: Date().addingTimeInterval(settle))
+        hosting.layoutSubtreeIfNeeded()
+        hosting.display()
+
+        if let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: Int(size.width * 2),
+            pixelsHigh: Int(size.height * 2),
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) {
+            rep.size = size
+            hosting.cacheDisplay(in: hosting.bounds, to: rep)
+            write(rep, to: folder.appendingPathComponent("\(name)-window.png"))
+        }
+        window.orderOut(nil)
+
+        // 2. SwiftUI's own renderer at 2x.
+        let renderer = ImageRenderer(content: content.environment(\.colorScheme, .dark))
+        renderer.scale = 2
+        renderer.isOpaque = !transparent
+        if let cg = renderer.cgImage {
+            write(NSBitmapImageRep(cgImage: cg), to: folder.appendingPathComponent("\(name)-swiftui.png"))
+        }
+    }
+
+    private static func write(_ rep: NSBitmapImageRep, to url: URL) {
+        if let data = rep.representation(using: .png, properties: [:]) {
+            try? data.write(to: url)
+        }
+    }
+
+    // MARK: Sample data
+
+    private static func makeServices() -> NotchServices {
+        let now = Date()
+        let calendar = Calendar.current
+        func today(_ hour: Int, _ minute: Int) -> Date {
+            calendar.date(bySettingHour: hour, minute: minute, second: 0, of: now) ?? now
+        }
+
+        let shelf = ShelfStore()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("brimstash-samples", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let files = ["Q4 roadmap.pdf", "hero-shot.png", "Pitch deck.key", "invoice-1142.pdf", "notes.md", "Brimstash-0.5.0.dmg"]
+        shelf.preview(files.enumerated().map { index, file in
+            let url = folder.appendingPathComponent(file)
+            FileManager.default.createFile(atPath: url.path, contents: Data("sample".utf8))
+            return ShelfItem(id: UUID(), path: url.path, bookmark: nil, addedAt: now.addingTimeInterval(Double(-index * 600)))
+        })
+
+        let battery = BatteryMonitor()
+        var state = BatteryMonitor.State()
+        state.hasBattery = true
+        state.percent = 84
+        state.minutesToEmpty = 310
+        state.cycleCount = 212
+        state.healthPercent = 94
+        state.temperatureCelsius = 31
+        battery.preview(state)
+
+        let weather = WeatherService()
+        weather.preview(.init(temperature: 64, high: 68, low: 55, code: 2, isDay: true, place: "San Francisco", fetchedAt: now))
+
+        let nowPlaying = NowPlayingService()
+        let art = albumArt()
+        nowPlaying.preview(
+            track: .init(player: .music, title: "Midnight Static", artist: "Harbor Lights", album: "Low Tide Radio",
+                         isPlaying: true, position: 83, duration: 214, fetchedAt: now),
+            artwork: art,
+            accent: NSColor(calibratedRed: 0.98, green: 0.45, blue: 0.55, alpha: 1),
+            lyrics: "Static on the radio, the city's half asleep\nI keep your frequency, the one I couldn't keep\nMidnight on the overpass, the signal coming through\nEvery song is someone else, and every one is you"
+        )
+
+        let cal = CalendarService()
+        let blue = NSColor.systemBlue, purple = NSColor.systemPurple, orange = NSColor.systemOrange
+        cal.preview(events: [
+            .init(id: "1", title: "Design review", start: today(11, 0), end: today(11, 45), isAllDay: false, color: purple),
+            .init(id: "2", title: "Lunch with Sam", start: today(12, 30), end: today(13, 30), isAllDay: false, color: orange),
+            .init(id: "3", title: "Ship 0.5 release notes", start: today(15, 0), end: today(15, 30), isAllDay: false, color: blue),
+            .init(id: "4", title: "Gym", start: today(18, 0), end: today(19, 0), isAllDay: false, color: NSColor.systemGreen),
+        ], busyDays: [3, 4, 9, 12, 16, 17, 22, 25, calendar.component(.day, from: now)])
+
+        let clipboard = ClipboardHistory()
+        clipboard.preview([
+            .init(text: "git push -u origin release/0.5", date: now.addingTimeInterval(-40), sourceApp: "Terminal"),
+            .init(text: "https://brimstash.veermickey.com", date: now.addingTimeInterval(-300), sourceApp: "Safari"),
+            .init(text: "Can we move the design review to 11?", date: now.addingTimeInterval(-900), sourceApp: "Messages"),
+            .init(text: "#FF7389", date: now.addingTimeInterval(-1800), sourceApp: "Figma"),
+            .init(text: "let panel = NotchPanel(contentRect: frame)", date: now.addingTimeInterval(-3600), sourceApp: "Xcode"),
+            .init(text: "1600 Amphitheatre Pkwy", date: now.addingTimeInterval(-7200), sourceApp: "Maps"),
+        ])
+
+        let timer = TimerService()
+        timer.preview(total: 25 * 60, remaining: 17 * 60 + 42)
+
+        let buddy = BuddyController()
+        buddy.preview(turns: [
+            .init(isUser: true, text: "What does this error in my terminal mean?", usedScreen: true),
+            .init(isUser: false, text: "It says the build can't find the module CoreAudio. Add it to linkerSettings in Package.swift, next to AppKit, then build again. I pointed at the line it's complaining about."),
+            .init(isUser: true, text: "Done, it builds now. Thanks!"),
+            .init(isUser: false, text: "Nice. The warning below it is harmless, it's just a deprecated API on macOS 14."),
+        ])
+
+        let caffeinate = CaffeinateService()
+        caffeinate.preview(endsAt: now.addingTimeInterval(3600))
+        let eyeBreak = EyeBreakService()
+        eyeBreak.preview(nextBreak: now.addingTimeInterval(12 * 60))
+
+        let notes = NotesStore(folder: folder)
+        notes.text = "Brimstash 0.5\n- check volume HUD on external display\n- try circle search on a PDF\n- record the demo for the site\n\nGroceries: coffee, oat milk, lemons"
+
+        let audio = AudioService()
+        audio.preview(outputs: [
+            .init(id: 1, name: "MacBook Pro Speakers", transport: kAudioDeviceTransportTypeBuiltIn),
+            .init(id: 2, name: "Veer's AirPods Pro", transport: kAudioDeviceTransportTypeBluetooth),
+            .init(id: 3, name: "Studio Display", transport: kAudioDeviceTransportTypeUSB),
+        ], selected: 2, volume: 0.62)
+
+        let bluetooth = BluetoothService()
+        bluetooth.preview([
+            .init(id: "a", name: "Veer's AirPods Pro", isConnected: true, symbol: "airpodspro"),
+            .init(id: "b", name: "Magic Keyboard", isConnected: true, symbol: "keyboard"),
+            .init(id: "c", name: "MX Master 3S", isConnected: false, symbol: "computermouse"),
+        ])
+
+        let shortcuts = ShortcutsService()
+        shortcuts.preview(["Focus for an hour", "Log water", "Resize screenshots", "Start meeting notes", "Home lights off"])
+
+        return NotchServices(
+            shelf: shelf, battery: battery, weather: weather, nowPlaying: nowPlaying, calendar: cal,
+            clipboard: clipboard, timer: timer, buddy: buddy, caffeinate: caffeinate, eyeBreak: eyeBreak,
+            notes: notes, audio: audio, bluetooth: bluetooth, shortcuts: shortcuts
+        )
+    }
+
+    /// A made-up album cover: a sunset gradient with a few circles, drawn in code.
+    private static func albumArt() -> NSImage {
+        let size = CGSize(width: 300, height: 300)
+        return NSImage(size: size, flipped: false) { rect in
+            NSGradient(colors: [
+                NSColor(calibratedRed: 0.16, green: 0.10, blue: 0.35, alpha: 1),
+                NSColor(calibratedRed: 0.85, green: 0.30, blue: 0.50, alpha: 1),
+                NSColor(calibratedRed: 1.00, green: 0.66, blue: 0.40, alpha: 1),
+            ])?.draw(in: rect, angle: 90)
+            NSColor(calibratedRed: 1, green: 0.85, blue: 0.55, alpha: 0.9).setFill()
+            NSBezierPath(ovalIn: CGRect(x: 95, y: 120, width: 110, height: 110)).fill()
+            NSColor(calibratedRed: 0.10, green: 0.06, blue: 0.22, alpha: 0.85).setFill()
+            NSBezierPath(rect: CGRect(x: 0, y: 0, width: 300, height: 110)).fill()
+            for i in 0..<6 {
+                NSColor(calibratedWhite: 1, alpha: 0.12).setFill()
+                NSBezierPath(rect: CGRect(x: 0, y: 112 + i * 9, width: 300, height: 3)).fill()
+            }
+            return true
+        }
+    }
+}
+
+/// A borderless window that reports a 2x backing scale, so layers draw sharp in the capture.
+private final class RetinaWindow: NSWindow {
+    override var backingScaleFactor: CGFloat { 2 }
+}
+
+/// A plain macOS-style menu bar for the composites: Apple menu and app menus on the left,
+/// status icons and the clock on the right. The middle stays empty, where the notch is.
+private struct MenuBarStrip: View {
+    var body: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 20) {
+                Image(systemName: "apple.logo").font(.system(size: 14, weight: .medium))
+                Text("Finder").font(.system(size: 13, weight: .bold))
+                ForEach(["File", "Edit", "View", "Go", "Window", "Help"], id: \.self) { item in
+                    Text(item).font(.system(size: 13))
+                }
+            }
+            .padding(.leading, 20)
+            Spacer()
+            HStack(spacing: 16) {
+                Image(systemName: "tray.full.fill")
+                Image(systemName: "battery.75percent")
+                Image(systemName: "wifi")
+                Image(systemName: "magnifyingglass")
+                Image(systemName: "switch.2")
+                Text("Sun Nov 29  9:41 AM")
+            }
+            .font(.system(size: 13, weight: .medium))
+            .padding(.trailing, 18)
+        }
+        .foregroundStyle(Color.white)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.opacity(0.0001))
+    }
+}

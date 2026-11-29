@@ -292,3 +292,12 @@ enum WeatherCode {
         }
     }
 }
+
+// MARK: Sample data for rendered screenshots
+
+extension WeatherService {
+    func preview(_ sample: Current) {
+        current = sample
+        message = nil
+    }
+}

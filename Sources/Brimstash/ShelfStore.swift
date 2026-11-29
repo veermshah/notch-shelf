@@ -141,3 +141,9 @@ final class ShelfStore: ObservableObject {
         }
     }
 }
+
+// MARK: Sample data for rendered screenshots
+
+extension ShelfStore {
+    func preview(_ sample: [ShelfItem]) { items = sample }
+}

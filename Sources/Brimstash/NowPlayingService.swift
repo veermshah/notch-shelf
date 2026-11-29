@@ -339,3 +339,15 @@ final class NowPlayingService: ObservableObject {
         return (text, process.terminationStatus, errorText)
     }
 }
+
+// MARK: Sample data for rendered screenshots
+
+extension NowPlayingService {
+    func preview(track sample: Track, artwork art: NSImage?, accent color: NSColor?, lyrics words: String?) {
+        track = sample
+        artwork = art
+        accent = color
+        lyrics = words
+        permissionDenied = false
+    }
+}

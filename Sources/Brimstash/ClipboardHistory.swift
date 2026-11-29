@@ -80,3 +80,9 @@ final class ClipboardHistory: ObservableObject {
         }
     }
 }
+
+// MARK: Sample data for rendered screenshots
+
+extension ClipboardHistory {
+    func preview(_ sample: [Entry]) { entries = sample }
+}

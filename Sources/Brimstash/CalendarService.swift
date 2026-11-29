@@ -48,6 +48,7 @@ final class CalendarService: ObservableObject {
 
     /// Called when you turn the calendar on. Asks for access the first time.
     func enable() {
+        if SnapshotMode.isActive { return }
         switch Self.currentAccess() {
         case .granted:
             access = .granted
@@ -184,5 +185,16 @@ final class CalendarService: ObservableObject {
             }
             return .granted
         }
+    }
+}
+
+// MARK: Sample data for rendered screenshots
+
+extension CalendarService {
+    func preview(events sample: [Event], busyDays days: Set<Int>) {
+        access = .granted
+        events = sample
+        dayEvents = sample
+        busyDays = days
     }
 }

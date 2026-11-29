@@ -201,3 +201,14 @@ final class AudioService: ObservableObject {
         return value
     }
 }
+
+// MARK: Sample data for rendered screenshots
+
+extension AudioService {
+    func preview(outputs list: [Device], selected: AudioObjectID, volume level: Double) {
+        outputs = list
+        defaultOutput = selected
+        volume = level
+        isMuted = false
+    }
+}

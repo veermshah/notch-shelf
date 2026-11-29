@@ -435,3 +435,14 @@ final class BuddyController: NSObject, ObservableObject {
 enum BuddyError: Error {
     case api(String)
 }
+
+// MARK: Sample data for rendered screenshots
+
+extension BuddyController {
+    func preview(turns sample: [Turn]) {
+        turns = sample
+        hasAPIKey = true
+        phase = .idle
+        notice = nil
+    }
+}

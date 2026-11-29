@@ -10,7 +10,7 @@ final class ShortcutsService: ObservableObject {
     private var loaded = false
 
     func loadIfNeeded() {
-        guard !loaded else { return }
+        guard !loaded, !SnapshotMode.isActive else { return }
         refresh()
     }
 
@@ -55,4 +55,10 @@ final class ShortcutsService: ObservableObject {
         process.waitUntilExit()
         return (String(data: data, encoding: .utf8) ?? "", process.terminationStatus)
     }
+}
+
+// MARK: Sample data for rendered screenshots
+
+extension ShortcutsService {
+    func preview(_ sample: [String]) { names = sample }
 }

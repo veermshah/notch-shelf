@@ -23,7 +23,7 @@ final class BluetoothService: NSObject, ObservableObject {
     private var startedAt = Date()
 
     func start() {
-        guard Prefs.bluetoothEnabled else { return }
+        guard Prefs.bluetoothEnabled, !SnapshotMode.isActive else { return }
         if !started {
             started = true
             startedAt = Date()
@@ -125,4 +125,10 @@ final class BluetoothService: NSObject, ObservableObject {
             symbol: symbol
         )
     }
+}
+
+// MARK: Sample data for rendered screenshots
+
+extension BluetoothService {
+    func preview(_ sample: [Device]) { devices = sample }
 }

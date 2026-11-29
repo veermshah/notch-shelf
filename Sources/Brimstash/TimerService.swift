@@ -87,3 +87,14 @@ final class TimerService: ObservableObject {
         return String(format: "%d:%02d", minutes, secs)
     }
 }
+
+// MARK: Sample data for rendered screenshots
+
+extension TimerService {
+    func preview(total length: TimeInterval, remaining left: TimeInterval) {
+        total = length
+        remaining = left
+        isRunning = true
+        isPaused = false
+    }
+}

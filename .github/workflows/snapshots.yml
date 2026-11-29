@@ -1,0 +1,34 @@
+name: Snapshots
+
+# Renders the notch views with sample data to PNGs (not a desktop capture) and pushes them
+# to the "screenshots" branch. Run by hand from the Actions tab.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build app
+        run: ./scripts/build-app.sh
+      - name: Render views
+        run: |
+          mkdir -p shots
+          ( build/Brimstash.app/Contents/MacOS/Brimstash --render-snapshots "$PWD/shots" & pid=$!; \
+            for i in $(seq 1 180); do kill -0 $pid 2>/dev/null || break; sleep 1; done; \
+            kill $pid 2>/dev/null || true; wait $pid || true )
+          ls -la shots
+      - name: Push to screenshots branch
+        run: |
+          cd shots
+          git init -q -b screenshots
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Rendered views from ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" screenshots

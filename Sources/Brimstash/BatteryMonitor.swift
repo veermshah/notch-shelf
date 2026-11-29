@@ -133,3 +133,9 @@ final class BatteryMonitor: ObservableObject {
         return State()
     }
 }
+
+// MARK: Sample data for rendered screenshots
+
+extension BatteryMonitor {
+    func preview(_ sample: State) { state = sample }
+}
