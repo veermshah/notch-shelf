@@ -33,6 +33,9 @@ enum Prefs {
         static let buddyModel = "buddyModel"
         static let buddySpeak = "buddySpeak"
         static let buddyIncludeScreen = "buddyIncludeScreen"
+        static let buddyAppContext = "buddyAppContext"
+        static let buddyWindowTitle = "buddyWindowTitle"
+        static let buddyReadWindow = "buddyReadWindow"
 
         static let onboardingDone = "onboardingDone"
     }
@@ -159,6 +162,12 @@ enum Prefs {
     static var buddyEnabled: Bool { bool(Key.buddyEnabled, default: false) }
     static var buddySpeak: Bool { bool(Key.buddySpeak, default: true) }
     static var buddyIncludeScreen: Bool { bool(Key.buddyIncludeScreen, default: true) }
+    /// Tell Claude which app and version you're using. On by default; it's what the screenshot already shows.
+    static var buddyAppContext: Bool { bool(Key.buddyAppContext, default: true) }
+    /// Also tell Claude the focused window's title, which can name a document or website.
+    static var buddyWindowTitle: Bool { bool(Key.buddyWindowTitle, default: true) }
+    /// Read the front window's controls and the app's menus through Accessibility. Off by default.
+    static var buddyReadWindow: Bool { bool(Key.buddyReadWindow, default: false) }
 
     static var buddyModel: String {
         let stored = defaults.string(forKey: Key.buddyModel) ?? ""

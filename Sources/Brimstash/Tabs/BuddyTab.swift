@@ -66,6 +66,18 @@ struct BuddyTab: View {
                 }
             }
 
+            if let walk = buddy.walkthrough {
+                WalkthroughBar(walk: walk, next: buddy.nextStep, stop: buddy.endWalkthrough)
+            } else {
+                inputRow
+            }
+        }
+        .onChange(of: fieldFocused) { focused in
+            model.isTyping = focused
+        }
+    }
+
+    private var inputRow: some View {
             HStack(spacing: 6) {
                 Button {
                     buddy.toggleListening()
@@ -121,10 +133,6 @@ struct BuddyTab: View {
             .padding(.trailing, 4)
             .frame(height: 32)
             .background(Capsule().fill(Color.white.opacity(0.09)))
-        }
-        .onChange(of: fieldFocused) { focused in
-            model.isTyping = focused
-        }
     }
 
     private func send() {
@@ -135,7 +143,50 @@ struct BuddyTab: View {
     }
 }
 
+/// Shown in place of the text field while Buddy walks you through steps.
+private struct WalkthroughBar: View {
+    let walk: BuddyController.Walkthrough
+    let next: () -> Void
+    let stop: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("\(walk.index + 1) of \(walk.steps.count)")
+                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                .foregroundStyle(Color.black)
+                .padding(.horizontal, 7)
+                .frame(height: 20)
+                .background(Capsule().fill(Color.white.opacity(0.9)))
+            Text(walk.current.text.isEmpty ? "Click where the arrow points." : walk.current.text)
+                .font(.system(size: 12.5))
+                .foregroundStyle(Color.white.opacity(0.92))
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 6)
+            Button(walk.index + 1 < walk.steps.count ? "Next" : "Done", action: next)
+                .buttonStyle(PillButtonStyle(prominent: true))
+                .help("Clicking the spot the arrow points at moves on too")
+            Button("Stop", action: stop)
+                .buttonStyle(QuietTextButtonStyle())
+                .help("Ends the walkthrough (Escape)")
+        }
+        .padding(.leading, 6)
+        .padding(.trailing, 6)
+        .frame(height: 32)
+        .background(Capsule().fill(Color.white.opacity(0.09)))
+    }
+}
+
 private struct TurnBubble: View {
+    static func caption(for turn: BuddyController.Turn) -> String {
+        switch (turn.usedScreen, turn.appName) {
+        case (true, let app?): return "Shared screen · \(app)"
+        case (true, nil): return "Shared screen"
+        case (false, let app?): return "Asked in \(app)"
+        default: return ""
+        }
+    }
+
     let turn: BuddyController.Turn
 
     var body: some View {
@@ -152,8 +203,8 @@ private struct TurnBubble: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.1)))
-                    if turn.usedScreen {
-                        Label("Shared screen", systemImage: "camera.viewfinder")
+                    if turn.usedScreen || turn.appName != nil {
+                        Label(Self.caption(for: turn), systemImage: turn.usedScreen ? "camera.viewfinder" : "macwindow")
                             .font(.system(size: 9.5))
                             .foregroundStyle(Theme.tertiary)
                     }
@@ -190,7 +241,7 @@ private struct StatusLine: View {
                 Label(buddy.transcript.isEmpty ? "Listening..." : buddy.transcript, systemImage: "mic.fill")
                     .foregroundStyle(Color.red)
             case .thinking:
-                Label(buddy.isCapturingScreen ? "Looking at your screen..." : "Thinking...", systemImage: "sparkles")
+                Label(buddy.isReadingWindow ? "Reading this window..." : buddy.isCapturingScreen ? "Looking at your screen..." : "Thinking...", systemImage: "sparkles")
                     .foregroundStyle(Color.purple)
             case .answering, .idle:
                 if let notice = buddy.notice {

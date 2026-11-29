@@ -524,6 +524,8 @@ private struct StatusCluster: View {
             }
             if buddy.phase == .listening {
                 Label("Listening", systemImage: "mic.fill").foregroundStyle(ActivityTint.privacy.color())
+            } else if buddy.isReadingWindow {
+                Label("Reading window", systemImage: "macwindow").foregroundStyle(ActivityTint.privacy.color())
             } else if buddy.isCapturingScreen {
                 Label("Seeing screen", systemImage: "camera.viewfinder").foregroundStyle(ActivityTint.privacy.color())
             }

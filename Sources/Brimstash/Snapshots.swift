@@ -97,6 +97,18 @@ enum SnapshotRenderer {
         render(root(), size: panelSize, name: "open-tabhover", into: out)
         model.hoveredTab = nil
 
+        // Buddy walking through steps: the bar replaces the text field.
+        let savedTurns = services.buddy.turns
+        services.buddy.preview(turns: [
+            .init(isUser: true, text: "How do I export this as a PDF?", usedScreen: true, appName: "Keynote"),
+            .init(isUser: false, text: "Three clicks.\nOpen the File menu.\nChoose Export To, then PDF.\nClick Next, then Export."),
+        ], walkthroughStep: 1)
+        model.tab = .buddy
+        render(root(), size: panelSize, name: "open-buddy-walkthrough", into: out)
+        services.buddy.endWalkthrough()
+        services.buddy.preview(turns: savedTurns)
+        model.tab = .home
+
         // The teleprompter strip, paused partway into a script.
         let prompter = services.prompter
         prompter.preview(script: "Hi everyone, thanks for joining. Today I want to show you three things we shipped this week.\n\nFirst, the notch now counts down to your next call, so you can join with one click.\n\nSecond, Claude Code can ask for permission right here, without switching windows.", offset: 30)
@@ -275,7 +287,7 @@ enum SnapshotRenderer {
 
         let buddy = BuddyController()
         buddy.preview(turns: [
-            .init(isUser: true, text: "What does this error in my terminal mean?", usedScreen: true),
+            .init(isUser: true, text: "What does this error in my terminal mean?", usedScreen: true, appName: "Ghostty"),
             .init(isUser: false, text: "It says the build can't find the module CoreAudio. Add it to linkerSettings in Package.swift, next to AppKit, then build again. I pointed at the line it's complaining about."),
             .init(isUser: true, text: "Done, it builds now. Thanks!"),
             .init(isUser: false, text: "Nice. The warning below it is harmless, it's just a deprecated API on macOS 14."),

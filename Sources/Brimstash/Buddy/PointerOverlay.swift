@@ -7,7 +7,8 @@ import SwiftUI
 final class PointerOverlay: NSObject {
     private var window: NSWindow?
 
-    func show(at target: CGPoint, label: String, screenFrame: CGRect, from start: CGPoint) {
+    /// With `persistent`, it stays until hidden (a walkthrough step); otherwise it fades after 6 seconds.
+    func show(at target: CGPoint, label: String, screenFrame: CGRect, from start: CGPoint, persistent: Bool = false) {
         hide()
         let window = NSWindow(contentRect: screenFrame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.level = .screenSaver
@@ -33,7 +34,7 @@ final class PointerOverlay: NSObject {
         self.window = window
 
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(hideNow), object: nil)
-        perform(#selector(hideNow), with: nil, afterDelay: 6)
+        if !persistent { perform(#selector(hideNow), with: nil, afterDelay: 6) }
     }
 
     func hide() {

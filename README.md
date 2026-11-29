@@ -28,6 +28,10 @@ Inspired by [Clicky](https://github.com/farzaa/clicky) (MIT), written from scrat
 2. Hold **Control and Option** together (nothing else), ask your question out loud, and let go. Or type in the Buddy tab.
 3. Claude answers in the notch, reads the answer aloud with the built-in macOS voice, and when it helps, a blue cursor flies to the button or menu it's talking about.
 
+**Knowing the app:** Buddy tells Claude which app and version you're using (and the window's title, unless you turn that off), so answers match your version. Turn on "Read the app's buttons and menus" (needs Accessibility) and Buddy also reads the names of the front window's controls and the app's menu bar with shortcuts, so it can name exact menu paths and point at a control's real position instead of guessing from pixels. The notch says "Reading this window" while it does.
+
+**Walkthroughs:** for tasks that take several clicks, Buddy can answer with up to five steps. The arrow shows one step at a time and moves on when you click where it points, or press Next in the Buddy tab. Escape or Stop ends it.
+
 **Circle to search:** with Buddy on, press Control-Option-S, drag around anything on screen and let go. Only the area you circled is captured and sent, and Buddy explains it in the notch.
 
 Model: Claude Opus 5.5 by default, with Sonnet 5.5 and Haiku 5.5 in Settings. Requests use low effort for quick answers, and server-side fallback on Opus and Sonnet so a rare safety decline is retried on another model. Each question is billed to your Anthropic API account.
@@ -40,7 +44,7 @@ No accounts, analytics, telemetry, crash reporting or cloud sync. There are exac
 | --- | --- | --- | --- |
 | Forecast | `api.open-meteo.com` | Latitude and longitude rounded to 2 decimals (about 1 km), °F or °C | At launch, every 30 minutes, after waking from sleep, and on Refresh Weather |
 | City search | `geocoding-api.open-meteo.com` | The city name you type in Settings | Only when you press Set City |
-| Buddy question | `api.anthropic.com` | Your API key (as the auth header), your question as text, a JPEG screenshot of the display under your pointer (Brimstash's own windows left out, at most 1568 px wide) if "Let Claude see the screen" is on, or only the area you circled, and the text of the last few questions and answers in the current chat | Only when Buddy is on and you ask something |
+| Buddy question | `api.anthropic.com` | Your API key (as the auth header), your question as text, a JPEG screenshot of the display under your pointer (Brimstash's own windows left out, at most 1568 px wide) if "Let Claude see the screen" is on, or only the area you circled, the front app's name, version and bundle id and its focused window's title (each can be turned off; titles are never read from apps on the clipboard's ignore list), the names, roles and shortcuts of that window's controls and the app's menus if "Read the app's buttons and menus" is on (never field values, document text or password fields), and the text of the last few questions and answers in the current chat | Only when Buddy is on and you ask something |
 | Spotify album art | `i.scdn.co` (Spotify's image server) | A request for the current song's cover image | Only if you turn on "Load Spotify album art", once per song |
 | Update check | `brimstash.veermickey.com/appcast.xml` | A request for the update feed with Brimstash's name and version in the user agent (no system profile), then the new .dmg if there is one | At most once a day while "Check for updates automatically" is on (on by default), and when you press Check Now. Builds made without the update signing key never check |
 

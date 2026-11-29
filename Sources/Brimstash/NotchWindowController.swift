@@ -586,8 +586,12 @@ final class NotchWindowController: NSObject {
 
         if buddy.phase == .listening {
             candidates.append(NotchActivity(symbol: "mic.fill", text: "Listening", tint: .privacy, wide: true, kind: .buddy))
+        } else if buddy.isReadingWindow {
+            candidates.append(NotchActivity(symbol: "macwindow", text: "Reading this window", tint: .privacy, wide: true, kind: .buddy))
         } else if buddy.isCapturingScreen {
             candidates.append(NotchActivity(symbol: "camera.viewfinder", text: "Looking", tint: .privacy, wide: true, kind: .buddy))
+        } else if let walk = buddy.walkthrough {
+            candidates.append(NotchActivity(symbol: "cursorarrow.click", text: "Step \(walk.index + 1) of \(walk.steps.count)", tint: .info, wide: true, kind: .buddy))
         } else if buddy.phase == .thinking || buddy.phase == .answering {
             candidates.append(NotchActivity(symbol: "sparkles", text: "Thinking", tint: .purple, wide: true, kind: .buddy))
         }

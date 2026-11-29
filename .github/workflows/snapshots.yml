@@ -26,6 +26,9 @@ jobs:
       - name: Push to screenshots branch
         run: |
           cd shots
+          # Tell Vercel not to deploy this branch. Its project builds from site/, which this branch lacks,
+          # so without this every push shows up there as a failed preview.
+          mkdir -p site && printf '{"git":{"deploymentEnabled":false}}\n' > site/vercel.json
           git init -q -b screenshots
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

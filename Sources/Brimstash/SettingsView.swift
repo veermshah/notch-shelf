@@ -45,6 +45,9 @@ struct SettingsView: View {
     @AppStorage(Prefs.Key.buddyModel) private var buddyModel = ClaudeAPI.defaultModel
     @AppStorage(Prefs.Key.buddySpeak) private var buddySpeak = true
     @AppStorage(Prefs.Key.buddyIncludeScreen) private var buddyIncludeScreen = true
+    @AppStorage(Prefs.Key.buddyAppContext) private var buddyAppContext = true
+    @AppStorage(Prefs.Key.buddyWindowTitle) private var buddyWindowTitle = true
+    @AppStorage(Prefs.Key.buddyReadWindow) private var buddyReadWindow = false
 
     @State private var cityQuery = ""
     @State private var isLookingUp = false
@@ -249,9 +252,22 @@ struct SettingsView: View {
                 }
             }
             Toggle("Let Claude see the screen under your pointer", isOn: $buddyIncludeScreen)
+            Toggle("Tell Claude which app and version you're using", isOn: $buddyAppContext)
+            Toggle("Include the front window's title", isOn: $buddyWindowTitle)
+                .disabled(!buddyAppContext)
+                .padding(.leading, 18)
+            Toggle("Read the app's buttons and menus for better pointing", isOn: $buddyReadWindow)
+                .onChange(of: buddyReadWindow) { enabled in
+                    if enabled && !WindowSnapper.isTrusted { WindowSnapper.requestAccess() }
+                }
+            if buddyReadWindow && !accessibilityTrusted {
+                Label("Needs Accessibility permission. Until it's allowed, Buddy uses the screenshot only.", systemImage: "exclamationmark.circle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Toggle("Circle to search (Control-Option-S)", isOn: $circleSearch)
             Toggle("Read answers aloud (on-device voice)", isOn: $buddySpeak)
-            Text("Hold Control and Option to talk, let go to ask. Or type in the Buddy tab. Each question is billed to your Anthropic API account.")
+            Text("Hold Control and Option to talk, let go to ask. Or type in the Buddy tab. Each question is billed to your Anthropic API account. Reading buttons and menus sends their names and shortcuts, never what you typed, and skips password fields. The app and version make answers match what's on your screen; a window title can name a document or website, so turn that off if you'd rather not send it. Apps on the clipboard's ignore list never send a title.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -275,7 +291,7 @@ struct SettingsView: View {
 
     private var privacySection: some View {
         Section("Privacy") {
-            Text("Everything stays on this Mac except these. Weather asks Open-Meteo for the forecast with your location rounded to about 1 km (and the city name you type, when you set one). Buddy, only if you turn it on, sends your question, a screenshot of the screen under your pointer (or just the area you circled) and the recent chat to Anthropic when you ask something. Spotify album art, only if you turn it on, is downloaded from Spotify. Claude Code, only if you connect it, talks to Brimstash on this Mac. Your voice is transcribed on this Mac. No accounts, analytics or tracking.")
+            Text("Everything stays on this Mac except these. Weather asks Open-Meteo for the forecast with your location rounded to about 1 km (and the city name you type, when you set one). Buddy, only if you turn it on, sends your question, a screenshot of the screen under your pointer (or just the area you circled), the front app's name and version and its window title (each can be turned off), the names of its buttons and menus if you turn that on, and the recent chat to Anthropic when you ask something. Spotify album art, only if you turn it on, is downloaded from Spotify. Claude Code, only if you connect it, talks to Brimstash on this Mac. Your voice is transcribed on this Mac. No accounts, analytics or tracking.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

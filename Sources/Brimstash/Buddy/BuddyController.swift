@@ -22,6 +22,8 @@ final class BuddyController: NSObject, ObservableObject {
         let isUser: Bool
         var text: String
         var usedScreen = false
+        /// The app the question was about, shown under the question.
+        var appName: String?
     }
 
     @Published private(set) var phase: Phase = .idle
@@ -29,6 +31,24 @@ final class BuddyController: NSObject, ObservableObject {
     @Published private(set) var transcript = ""
     @Published private(set) var notice: String?
     @Published private(set) var isCapturingScreen = false
+    /// True while Buddy reads the front window's controls and menus (layer 2, opt-in).
+    @Published private(set) var isReadingWindow = false
+    /// A walkthrough in progress: Buddy shows one step at a time and moves on when you click it.
+    @Published private(set) var walkthrough: Walkthrough?
+
+    struct Walkthrough: Equatable {
+        var steps: [Step]
+        var index: Int
+        var current: Step { steps[index] }
+
+        struct Step: Equatable {
+            let text: String
+            let label: String
+            /// AppKit screen coordinates.
+            let point: CGPoint
+            let screenFrame: CGRect
+        }
+    }
     @Published private(set) var hasAPIKey = false
 
     /// Asks the notch to open on the Buddy tab.
@@ -44,6 +64,7 @@ final class BuddyController: NSObject, ObservableObject {
     private let hold = ModifierHold()
     private let synthesizer = AVSpeechSynthesizer()
     private let overlay = PointerOverlay()
+    private var walkMonitors: [Any] = []
     private let session: URLSession
     private var task: Task<Void, Never>?
     private var lastExchange = Date.distantPast
@@ -64,6 +85,7 @@ final class BuddyController: NSObject, ObservableObject {
         session = URLSession(configuration: config)
         super.init()
         hasAPIKey = Keychain.exists(account: Keychain.apiKeyAccount)
+        AppContext.startTracking()
         NotificationCenter.default.addObserver(self, selector: #selector(hotKeyPressed(_:)), name: HotKeyCenter.pressed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(hotKeyReleased(_:)), name: HotKeyCenter.released, object: nil)
         hold.onBegin = { [weak self] in self?.startListening() }
@@ -185,6 +207,7 @@ final class BuddyController: NSObject, ObservableObject {
     }
 
     func cancel() {
+        endWalkthrough()
         task?.cancel()
         task = nil
         if waitingForFinalTranscript {
@@ -194,6 +217,7 @@ final class BuddyController: NSObject, ObservableObject {
         speech.stop()
         transcript = ""
         isCapturingScreen = false
+        isReadingWindow = false
         synthesizer.stopSpeaking(at: .immediate)
         if let last = turns.last, !last.isUser, last.text.isEmpty {
             turns.removeLast()
@@ -228,14 +252,33 @@ final class BuddyController: NSObject, ObservableObject {
         notice = nil
 
         let target = (Prefs.buddyIncludeScreen && attachedImage == nil) ? captureTarget() : nil
+        let app = Prefs.buddyAppContext ? AppContext.current(includeTitle: Prefs.buddyWindowTitle) : nil
+        if let index = turns.indices.last { turns[index].appName = app?.name }
+        // Reading the window is opt-in, needs Accessibility and never touches apps on the ignore list.
+        var readTarget: (pid: pid_t, name: String)?
+        if Prefs.buddyReadWindow, attachedImage == nil, AXIsProcessTrusted(), let front = AppContext.frontApp(),
+           !(front.bundleIdentifier.map { Prefs.clipboardIgnoredApps.contains($0) } ?? false) {
+            readTarget = (front.processIdentifier, front.localizedName ?? "this app")
+        }
         let model = Prefs.buddyModel
         if attachedImage != nil { onShowPanel?() }
         task = Task { [weak self] in
-            await self?.run(question: text, history: history, apiKey: apiKey, model: model, target: target, attachedImage: attachedImage)
+            await self?.run(question: text, history: history, apiKey: apiKey, model: model, target: target,
+                            attachedImage: attachedImage, app: app, readTarget: readTarget)
         }
     }
 
-    private func run(question: String, history: [[String: Any]], apiKey: String, model: String, target: CaptureTarget?, attachedImage: Data?) async {
+    private func run(question: String, history: [[String: Any]], apiKey: String, model: String, target: CaptureTarget?,
+                     attachedImage: Data?, app: AppContext?, readTarget: (pid: pid_t, name: String)?) async {
+        var snapshot: WindowReader.Snapshot?
+        if let readTarget {
+            isReadingWindow = true
+            snapshot = await Task.detached(priority: .userInitiated) {
+                WindowReader.read(pid: readTarget.pid, appName: readTarget.name)
+            }.value
+            isReadingWindow = false
+        }
+        guard !Task.isCancelled else { return }
         var imageData: Data? = attachedImage
         if #available(macOS 14.0, *) {
             if let target, attachedImage == nil {
@@ -259,7 +302,7 @@ final class BuddyController: NSObject, ObservableObject {
         content.append(["type": "text", "text": question])
         let messages = history + [["role": "user", "content": content]]
         let usedTarget = (imageData != nil && attachedImage == nil) ? target : nil
-        let system = Self.systemPrompt(imageSize: usedTarget?.pixelSize, circled: attachedImage != nil)
+        let system = Self.systemPrompt(imageSize: usedTarget?.pixelSize, circled: attachedImage != nil, app: app, window: snapshot)
 
         do {
             let request = try ClaudeAPI.makeRequest(apiKey: apiKey, model: model, system: system, messages: messages)
@@ -292,7 +335,7 @@ final class BuddyController: NSObject, ObservableObject {
                     break
                 }
             }
-            finish(full: full, stopReason: stopReason, target: usedTarget)
+            finish(full: full, stopReason: stopReason, target: usedTarget, snapshot: snapshot)
         } catch {
             guard !Task.isCancelled else { return }
             if let last = turns.last, !last.isUser, last.text.isEmpty { turns.removeLast() }
@@ -306,32 +349,118 @@ final class BuddyController: NSObject, ObservableObject {
         }
     }
 
-    private func finish(full: String, stopReason: String?, target: CaptureTarget?) {
+    private func finish(full: String, stopReason: String?, target: CaptureTarget?, snapshot: WindowReader.Snapshot?) {
         lastExchange = Date()
         isCapturingScreen = false
+        isReadingWindow = false
         if stopReason == "refusal" {
             setLastAnswer("Claude declined to help with that one.")
             phase = .idle
             onAnswered?()
             return
         }
-        let parsed = Self.extractPoint(from: full)
+        let parsed = Self.extractPoints(from: full)
         setLastAnswer(parsed.text.isEmpty ? "(No answer)" : parsed.text)
         phase = .idle
         onAnswered?()
 
-        if let point = parsed.point, let target {
-            let x = target.frame.minX + point.x * target.frame.width / target.pixelSize.width
-            let y = target.frame.maxY - point.y * target.frame.height / target.pixelSize.height
-            let clamped = CGPoint(
-                x: min(max(x, target.frame.minX + 4), target.frame.maxX - 4),
-                y: min(max(y, target.frame.minY + 4), target.frame.maxY - 4)
-            )
-            overlay.show(at: clamped, label: point.label, screenFrame: target.frame, from: NSEvent.mouseLocation)
+        let steps: [Walkthrough.Step] = parsed.points.compactMap { resolve($0, target: target, snapshot: snapshot) }
+        if steps.count > 1 {
+            startWalkthrough(steps)
+            if Prefs.buddySpeak, let intro = parsed.intro, !intro.isEmpty { speak(intro) }
+            if Prefs.buddySpeak { speak(steps[0].text) }
+            return
+        }
+        if let step = steps.first {
+            overlay.show(at: step.point, label: step.label, screenFrame: step.screenFrame, from: NSEvent.mouseLocation)
         }
         if Prefs.buddySpeak, !parsed.text.isEmpty {
             speak(parsed.text)
         }
+    }
+
+    /// Turns a POINT tag into a spot on screen: an element's real frame when Claude named one from
+    /// the Accessibility list, otherwise screenshot pixels scaled to the display.
+    private func resolve(_ point: Point, target: CaptureTarget?, snapshot: WindowReader.Snapshot?) -> Walkthrough.Step? {
+        switch point.target {
+        case .element(let id):
+            guard let element = snapshot?.element(id) else { return nil }
+            let center = CGPoint(x: element.frame.midX, y: element.frame.midY)
+            guard let screen = NSScreen.screens.first(where: { NSMouseInRect(center, $0.frame, false) }) else { return nil }
+            return .init(text: point.text, label: point.label.isEmpty ? element.label : point.label, point: center, screenFrame: screen.frame)
+        case .pixel(let px, let py):
+            guard let target else { return nil }
+            let x = target.frame.minX + px * target.frame.width / target.pixelSize.width
+            let y = target.frame.maxY - py * target.frame.height / target.pixelSize.height
+            let clamped = CGPoint(
+                x: min(max(x, target.frame.minX + 4), target.frame.maxX - 4),
+                y: min(max(y, target.frame.minY + 4), target.frame.maxY - 4)
+            )
+            return .init(text: point.text, label: point.label, point: clamped, screenFrame: target.frame)
+        }
+    }
+
+    // MARK: Walkthroughs (layer 4)
+
+    private func startWalkthrough(_ steps: [Walkthrough.Step]) {
+        endWalkthrough()
+        walkthrough = Walkthrough(steps: steps, index: 0)
+        showCurrentStep(from: NSEvent.mouseLocation)
+        // A click near the target moves on. A global mouse monitor needs no permission.
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] _ in
+            let location = NSEvent.mouseLocation
+            Task { @MainActor in self?.clicked(at: location) }
+        }) { walkMonitors.append(monitor) }
+        // Escape stops it. Seen globally only with Accessibility, and always while Brimstash is in front.
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
+            guard event.keyCode == UInt16(kVK_Escape) else { return }
+            Task { @MainActor in self?.endWalkthrough() }
+        }) { walkMonitors.append(monitor) }
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
+            guard event.keyCode == UInt16(kVK_Escape), self?.walkthrough != nil else { return event }
+            self?.endWalkthrough()
+            return nil
+        }) { walkMonitors.append(monitor) }
+    }
+
+    private func showCurrentStep(from start: CGPoint) {
+        guard let walk = walkthrough else { return }
+        let step = walk.current
+        let label = "\(walk.index + 1)/\(walk.steps.count) " + (step.label.isEmpty ? "Here" : step.label)
+        overlay.show(at: step.point, label: label, screenFrame: step.screenFrame, from: start, persistent: true)
+    }
+
+    private func clicked(at location: CGPoint) {
+        guard let walk = walkthrough else { return }
+        let target = walk.current.point
+        if hypot(location.x - target.x, location.y - target.y) <= 48 {
+            nextStep()
+        }
+    }
+
+    /// Moves to the next step, or finishes after the last one.
+    func nextStep() {
+        guard var walk = walkthrough else { return }
+        let from = walk.current.point
+        guard walk.index + 1 < walk.steps.count else {
+            endWalkthrough()
+            return
+        }
+        walk.index += 1
+        walkthrough = walk
+        // Give the app a moment to open the menu or sheet the last click started.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            guard let self, self.walkthrough?.index == walk.index else { return }
+            self.showCurrentStep(from: from)
+            if Prefs.buddySpeak { self.speak(walk.current.text) }
+        }
+    }
+
+    func endWalkthrough() {
+        for monitor in walkMonitors { NSEvent.removeMonitor(monitor) }
+        walkMonitors.removeAll()
+        if walkthrough != nil { overlay.hide() }
+        walkthrough = nil
     }
 
     private func setLastAnswer(_ text: String) {
@@ -390,7 +519,7 @@ final class BuddyController: NSObject, ObservableObject {
 
     // MARK: Prompt and parsing
 
-    private static func systemPrompt(imageSize: CGSize?, circled: Bool = false) -> String {
+    static func systemPrompt(imageSize: CGSize?, circled: Bool = false, app: AppContext? = nil, window: WindowReader.Snapshot? = nil) -> String {
         var prompt = """
         You are Buddy, a friendly helper that lives in the MacBook notch of the person you're talking to. \
         They ask you questions by voice or by typing while they work on their Mac. \
@@ -398,17 +527,36 @@ final class BuddyController: NSObject, ObservableObject {
         Don't use markdown, bullet lists or headings unless they ask for code or a list. \
         If you're unsure what they mean, say what you'd guess and ask one short question.
         """
+        if let app {
+            prompt += "\n\n" + app.promptText
+        }
+        if let window, !window.promptText.isEmpty {
+            prompt += "\n\n" + window.promptText
+        }
+        let elements = !(window?.elements.isEmpty ?? true)
         if circled {
             prompt += "\n\nThey circled part of their screen, and that area is attached as an image. Explain what it is and anything useful about it. Don't use any POINT tag."
-        } else if let imageSize {
+        } else if imageSize != nil || elements {
+            if let imageSize {
+                prompt += """
+
+
+                A screenshot of the display under their pointer is attached. It is \(Int(imageSize.width)) by \(Int(imageSize.height)) pixels, \
+                with the origin at the top left. Use it to give specific, visual directions.
+                """
+            }
+            prompt += "\n\nIf pointing at one thing on screen would help (a button, a menu, a field), end your reply with exactly one tag on its own line. "
+            if elements {
+                prompt += "To point at a control from the list above, write [POINT:el:ID:label] with its id; that is the most accurate. "
+            }
+            if imageSize != nil {
+                prompt += "For anything else you can see in the screenshot, write [POINT:x,y:label] with pixel coordinates. "
+            }
             prompt += """
-
-
-            A screenshot of the display under their pointer is attached. It is \(Int(imageSize.width)) by \(Int(imageSize.height)) pixels, \
-            with the origin at the top left. Use it to give specific, visual directions. \
-            If pointing at one thing on screen would help (a button, a menu, a field), end your reply with exactly one tag on its own line: \
-            [POINT:x,y:label] where x and y are pixel coordinates in the screenshot and label is two to four words. \
-            Only point at something you can actually see in the screenshot.
+            The label is two to four words. Only point at something that is actually on screen now. \
+            If the task takes several clicks, you may instead give up to five steps in order: each step is one short sentence \
+            on its own line, followed by its own POINT tag on the next line. Brimstash shows one step at a time and moves on when they click it. \
+            A step can point at a menu bar item; for the command inside the menu, say its path in words, since the menu isn't open yet.
             """
         } else {
             prompt += "\n\nNo screenshot is attached this time, so don't claim to see their screen and don't use any POINT tag."
@@ -418,25 +566,57 @@ final class BuddyController: NSObject, ObservableObject {
 
     /// Hides a POINT tag while it is still streaming in.
     private static func visibleText(_ text: String) -> String {
-        guard let range = text.range(of: "[POINT") else { return text }
-        return String(text[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+        // Drop finished tags, then anything after a tag that's still streaming in.
+        var visible = text.replacingOccurrences(of: #"\[POINT:[^\]]*\]"#, with: "", options: .regularExpression)
+        if let range = visible.range(of: "[POINT") ?? visible.range(of: "[PO") ?? (visible.hasSuffix("[") ? visible.range(of: "[", options: .backwards) : nil) {
+            visible = String(visible[..<range.lowerBound])
+        }
+        return visible.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static func extractPoint(from text: String) -> (text: String, point: (x: Double, y: Double, label: String)?) {
-        let pattern = #"\[POINT:\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*(?::\s*([^\]]*))?\]"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return (text, nil) }
+    struct Point {
+        enum Target: Equatable {
+            case pixel(Double, Double)
+            case element(Int)
+        }
+        let target: Target
+        let label: String
+        /// The sentence just before the tag, used as the step's text in a walkthrough.
+        let text: String
+    }
+
+    /// Finds every POINT tag, in order. `[POINT:x,y:label]` is screenshot pixels;
+    /// `[POINT:el:42:label]` is element 42 from the Accessibility list.
+    static func extractPoints(from text: String) -> (text: String, intro: String?, points: [Point]) {
+        let pattern = #"\[POINT:\s*(?:el\s*:\s*(\d+)|(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?))\s*(?::\s*([^\]]*))?\]"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return (text, nil, []) }
         let ns = text as NSString
         let fullRange = NSRange(location: 0, length: ns.length)
         let cleaned = regex.stringByReplacingMatches(in: text, range: fullRange, withTemplate: "")
+            .replacingOccurrences(of: "\n\n\n", with: "\n\n")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let match = regex.matches(in: text, range: fullRange).last,
-              let x = Double(ns.substring(with: match.range(at: 1))),
-              let y = Double(ns.substring(with: match.range(at: 2))) else {
-            return (cleaned, nil)
+        func group(_ match: NSTextCheckingResult, _ index: Int) -> String? {
+            let range = match.range(at: index)
+            return range.location == NSNotFound ? nil : ns.substring(with: range)
         }
-        let labelRange = match.range(at: 3)
-        let label = labelRange.location != NSNotFound ? ns.substring(with: labelRange).trimmingCharacters(in: .whitespaces) : ""
-        return (cleaned, (x, y, label))
+        var points: [Point] = []
+        var intro: String?
+        var cursor = 0
+        for match in regex.matches(in: text, range: fullRange) {
+            let before = ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
+            cursor = match.range.location + match.range.length
+            // The step is the last line before the tag; anything earlier in the first chunk is the intro.
+            let lines = before.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            if points.isEmpty, lines.count > 1 { intro = lines.dropLast().joined(separator: " ") }
+            let stepText = lines.last ?? ""
+            let label = group(match, 4)?.trimmingCharacters(in: .whitespaces) ?? ""
+            if let id = group(match, 1).flatMap(Int.init) {
+                points.append(Point(target: .element(id), label: label, text: stepText))
+            } else if let x = group(match, 2).flatMap(Double.init), let y = group(match, 3).flatMap(Double.init) {
+                points.append(Point(target: .pixel(x, y), label: label, text: stepText))
+            }
+        }
+        return (cleaned, intro, Array(points.prefix(6)))
     }
 }
 
@@ -447,8 +627,16 @@ enum BuddyError: Error {
 // MARK: Sample data for rendered screenshots
 
 extension BuddyController {
-    func preview(turns sample: [Turn]) {
+    func preview(turns sample: [Turn], walkthroughStep: Int? = nil) {
         turns = sample
+        if let walkthroughStep {
+            let frame = NSScreen.main?.frame ?? CGRect(x: 0, y: 0, width: 1512, height: 982)
+            walkthrough = Walkthrough(steps: [
+                .init(text: "Open the File menu.", label: "File", point: CGPoint(x: 120, y: frame.maxY - 12), screenFrame: frame),
+                .init(text: "Choose Export To, then PDF.", label: "Export To", point: CGPoint(x: 160, y: frame.maxY - 200), screenFrame: frame),
+                .init(text: "Click Next, then Export.", label: "Next", point: CGPoint(x: 700, y: 300), screenFrame: frame),
+            ], index: walkthroughStep)
+        }
         hasAPIKey = true
         phase = .idle
         notice = nil
