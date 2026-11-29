@@ -12,6 +12,12 @@ let package = Package(
                 .linkedFramework("IOKit"),
                 .linkedFramework("CoreLocation"),
                 .linkedFramework("ServiceManagement"),
+                .linkedFramework("Carbon"),
+                .linkedFramework("EventKit"),
+                .linkedFramework("AVFoundation"),
+                .linkedFramework("Speech"),
+                .linkedFramework("ScreenCaptureKit"),
+                .linkedFramework("Security"),
             ]
         )
     ]

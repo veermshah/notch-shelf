@@ -1,0 +1,106 @@
+import Foundation
+
+/// Minimal client for Anthropic's Messages API (raw HTTPS; there is no official Swift SDK).
+/// Request shape follows https://platform.claude.com/docs (Messages API, streaming, images).
+enum ClaudeAPI {
+    struct ModelOption: Identifiable {
+        let id: String
+        let name: String
+    }
+
+    static let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
+    static let apiVersion = "2026-10-21"
+    static let defaultModel = "claude-opus-5-5"
+
+    static let models: [ModelOption] = [
+        ModelOption(id: "claude-opus-5-5", name: "Claude Opus 5.5 (smartest)"),
+        ModelOption(id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5 (faster)"),
+        ModelOption(id: "claude-haiku-5-5", name: "Claude Haiku 5.5 (fastest, cheapest)"),
+    ]
+
+    /// Server-side fallback on a safety decline is available for Opus 5.5 and Sonnet 5.5, not Haiku 5.5.
+    private static func supportsFallbacks(_ model: String) -> Bool {
+        model == "claude-opus-5-5" || model == "claude-sonnet-5-5"
+    }
+
+    static func makeRequest(apiKey: String, model: String, system: String, messages: [[String: Any]]) throws -> URLRequest {
+        var body: [String: Any] = [
+            "model": model,
+            "max_tokens": 16000,
+            "stream": true,
+            "system": system,
+            "messages": messages,
+            // A quick, conversational helper: low effort keeps answers fast.
+            "output_config": ["effort": "low"],
+        ]
+
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 90
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+        request.setValue(apiVersion, forHTTPHeaderField: "anthropic-version")
+        if supportsFallbacks(model) {
+            body["fallbacks"] = "default"
+            request.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
+        }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return request
+    }
+
+    enum Event {
+        case text(String)
+        case stop(String)
+        case error(String)
+    }
+
+    /// Parses one Server-Sent Events line from the streaming response.
+    static func parse(line: String) -> Event? {
+        guard line.hasPrefix("data:") else { return nil }
+        let json = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+        guard let data = json.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let type = object["type"] as? String else { return nil }
+
+        switch type {
+        case "content_block_delta":
+            if let delta = object["delta"] as? [String: Any],
+               delta["type"] as? String == "text_delta",
+               let text = delta["text"] as? String {
+                return .text(text)
+            }
+        case "message_delta":
+            if let delta = object["delta"] as? [String: Any],
+               let stop = delta["stop_reason"] as? String {
+                return .stop(stop)
+            }
+        case "error":
+            let message = (object["error"] as? [String: Any])?["message"] as? String
+            return .error(message ?? "The Claude API returned an error.")
+        default:
+            break
+        }
+        return nil
+    }
+
+    static func errorMessage(status: Int, body: String) -> String {
+        var detail: String?
+        if let data = body.data(using: .utf8),
+           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let error = object["error"] as? [String: Any] {
+            detail = error["message"] as? String
+        }
+        switch status {
+        case 401:
+            return "Your API key was rejected. Check it in Settings."
+        case 403:
+            return "This API key isn't allowed to use that model."
+        case 429:
+            return "Claude is rate limited right now. Try again in a moment."
+        case 529:
+            return "Claude is overloaded right now. Try again in a moment."
+        default:
+            return detail ?? "The Claude API returned error \(status)."
+        }
+    }
+}

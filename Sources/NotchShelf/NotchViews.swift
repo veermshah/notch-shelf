@@ -6,42 +6,35 @@ import UniformTypeIdentifiers
 
 struct NotchRootView: View {
     @ObservedObject var model: NotchViewModel
-    @ObservedObject var shelf: ShelfStore
-    @ObservedObject var battery: BatteryMonitor
-    @ObservedObject var weather: WeatherService
+    let services: NotchServices
     var openSettings: () -> Void
 
     var body: some View {
         let size = model.isExpanded ? model.expandedSize : model.collapsedSize
-        let radius: CGFloat = model.isExpanded ? 22 : (model.hasNotch ? 10 : 4)
+        let radius: CGFloat = model.isExpanded ? 22 : (model.hasNotch ? 10 : 6)
 
         ZStack(alignment: .top) {
             NotchShape(bottomRadius: radius)
                 .fill(Color.black)
 
             if model.isExpanded {
-                ExpandedView(
-                    shelf: shelf,
-                    battery: battery,
-                    weather: weather,
-                    isDropTargeted: model.isDropTargeted,
-                    openSettings: openSettings
+                ExpandedView(model: model, services: services, openSettings: openSettings)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+            } else if let activity = model.activity {
+                CollapsedActivityView(
+                    activity: activity,
+                    sideWidth: model.collapsedSideWidth,
+                    hasNotch: model.hasNotch
                 )
-                .padding(.top, model.topInset + 6)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 14)
-                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
-            } else if model.shelfCount > 0 {
-                CollapsedBadge(count: model.shelfCount)
-                    .frame(height: size.height)
-                    .transition(.opacity)
+                .frame(height: size.height)
+                .transition(.opacity)
             }
         }
         .frame(width: size.width, height: size.height)
         .clipShape(NotchShape(bottomRadius: radius))
         .contentShape(Rectangle())
         .onDrop(of: [UTType.fileURL], isTargeted: $model.isDropTargeted) { providers in
-            shelf.add(providers: providers)
+            services.shelf.add(providers: providers)
             return true
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -72,49 +65,158 @@ struct NotchShape: Shape {
     }
 }
 
-/// Shown beside the notch when the shelf holds files. The middle sits behind the camera housing.
-struct CollapsedBadge: View {
-    let count: Int
+// MARK: Collapsed live activity
+
+/// Icon on the left of the notch, text or a little equalizer on the right.
+/// The middle sits behind the camera housing, so nothing is drawn there.
+struct CollapsedActivityView: View {
+    let activity: NotchActivity
+    let sideWidth: CGFloat
+    let hasNotch: Bool
 
     var body: some View {
-        HStack {
-            Image(systemName: "tray.full.fill")
+        HStack(spacing: 0) {
+            Image(systemName: activity.symbol)
                 .font(.system(size: 11, weight: .semibold))
-            Spacer(minLength: 0)
-            Text("\(count)")
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .foregroundStyle(activity.tint.color)
+                .frame(width: sideWidth)
+            if hasNotch { Spacer(minLength: 0) }
+            Group {
+                if activity.showsBars {
+                    EqualizerBars(color: activity.tint.color)
+                } else {
+                    Text(activity.text)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(Color.white.opacity(0.9))
+                        .lineLimit(1)
+                }
+            }
+            .frame(width: sideWidth)
         }
-        .foregroundStyle(Color.white.opacity(0.85))
-        .padding(.horizontal, 14)
+    }
+}
+
+struct EqualizerBars: View {
+    let color: Color
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.18)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            HStack(alignment: .center, spacing: 2) {
+                ForEach(0..<4, id: \.self) { index in
+                    Capsule()
+                        .fill(color)
+                        .frame(width: 2.5, height: 4 + 8 * abs(sin(t * 3.1 + Double(index) * 1.3)))
+                }
+            }
+            .animation(.easeInOut(duration: 0.18), value: t)
+        }
+        .frame(height: 14)
     }
 }
 
 // MARK: Expanded panel
 
 struct ExpandedView: View {
-    @ObservedObject var shelf: ShelfStore
-    @ObservedObject var battery: BatteryMonitor
-    @ObservedObject var weather: WeatherService
-    var isDropTargeted: Bool
+    @ObservedObject var model: NotchViewModel
+    let services: NotchServices
     var openSettings: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
-            WeatherCard(weather: weather, openSettings: openSettings)
-                .frame(width: 150, alignment: .leading)
-            SectionDivider()
-            BatteryCard(battery: battery)
-                .frame(width: 130, alignment: .leading)
-            SectionDivider()
-            ShelfView(shelf: shelf, isDropTargeted: isDropTargeted)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(spacing: 0) {
+            TopBar(model: model, timer: services.timer, buddy: services.buddy, openSettings: openSettings)
+                .frame(height: model.topInset)
+
+            Group {
+                switch model.tab {
+                case .home:
+                    HomeTab(services: services, isDropTargeted: model.isDropTargeted, openSettings: openSettings)
+                case .media:
+                    MediaTab(nowPlaying: services.nowPlaying, calendar: services.calendar)
+                case .clipboard:
+                    ClipboardTab(clipboard: services.clipboard)
+                case .timer:
+                    TimerTab(timer: services.timer)
+                case .mirror:
+                    MirrorTab()
+                case .buddy:
+                    BuddyTab(buddy: services.buddy, model: model, openSettings: openSettings)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .foregroundStyle(Color.white)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
-private struct SectionDivider: View {
+/// Tabs to the left of the notch, status and settings to the right.
+struct TopBar: View {
+    @ObservedObject var model: NotchViewModel
+    @ObservedObject var timer: TimerService
+    @ObservedObject var buddy: BuddyController
+    var openSettings: () -> Void
+
+    var body: some View {
+        let side = max((model.expandedSize.width - model.notchSize.width) / 2, 0)
+        HStack(spacing: 0) {
+            HStack(spacing: 2) {
+                ForEach(NotchTab.allCases) { tab in
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.15)) { model.tab = tab }
+                    } label: {
+                        Image(systemName: tab.symbol)
+                            .font(.system(size: 11, weight: .semibold))
+                            .frame(width: 28, height: 22)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .fill(Color.white.opacity(model.tab == tab ? 0.18 : 0))
+                            )
+                            .foregroundStyle(Color.white.opacity(model.tab == tab ? 1 : 0.6))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(tab.title)
+                }
+            }
+            .padding(.leading, 18)
+            .frame(width: side, alignment: .leading)
+
+            Spacer(minLength: 0)
+
+            HStack(spacing: 10) {
+                if buddy.phase == .listening {
+                    Label("Listening", systemImage: "mic.fill").foregroundStyle(Color.red)
+                } else if buddy.isCapturingScreen {
+                    Label("Seeing screen", systemImage: "camera.viewfinder").foregroundStyle(Color.red)
+                }
+                if timer.isRunning {
+                    Label(timer.displayText, systemImage: "timer").foregroundStyle(Color.orange)
+                }
+                Button(action: { model.isPinned.toggle() }) {
+                    Image(systemName: model.isPinned ? "pin.fill" : "pin")
+                }
+                .buttonStyle(.plain)
+                .help(model.isPinned ? "Unpin panel" : "Keep panel open")
+                Button(action: openSettings) {
+                    Image(systemName: "gearshape.fill")
+                }
+                .buttonStyle(.plain)
+                .help("Settings")
+            }
+            .font(.system(size: 11, weight: .semibold).monospacedDigit())
+            .foregroundStyle(Color.white.opacity(0.7))
+            .padding(.trailing, 18)
+            .frame(width: side, alignment: .trailing)
+        }
+    }
+}
+
+// MARK: Shared pieces
+
+struct SectionDivider: View {
     var body: some View {
         Rectangle()
             .fill(Color.white.opacity(0.12))
@@ -123,7 +225,7 @@ private struct SectionDivider: View {
     }
 }
 
-private struct CardTitle: View {
+struct CardTitle: View {
     let text: String
 
     var body: some View {
@@ -134,203 +236,28 @@ private struct CardTitle: View {
     }
 }
 
-// MARK: Weather
+struct PillButtonStyle: ButtonStyle {
+    var prominent = false
 
-struct WeatherCard: View {
-    @ObservedObject var weather: WeatherService
-    var openSettings: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            CardTitle(text: "Weather")
-            if let now = weather.current {
-                HStack(spacing: 8) {
-                    Image(systemName: WeatherCode.symbol(now.code, isDay: now.isDay))
-                        .symbolRenderingMode(.multicolor)
-                        .font(.system(size: 24))
-                    Text("\(Int(now.temperature.rounded()))°")
-                        .font(.system(size: 30, weight: .semibold, design: .rounded))
-                }
-                Text(WeatherCode.description(now.code))
-                    .font(.system(size: 12, weight: .medium))
-                    .lineLimit(1)
-                HStack(spacing: 8) {
-                    if let high = now.high { Text("H \(Int(high.rounded()))°") }
-                    if let low = now.low { Text("L \(Int(low.rounded()))°") }
-                }
-                .font(.system(size: 11))
-                .foregroundStyle(Color.white.opacity(0.65))
-                Text(now.place)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.white.opacity(0.45))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            } else {
-                Text(weather.message ?? "No weather yet")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color.white.opacity(0.75))
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Open Settings", action: openSettings)
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Color.accentColor)
-            }
-        }
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 11, weight: .semibold))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(
+                Capsule().fill(Color.white.opacity(prominent ? 0.9 : (configuration.isPressed ? 0.25 : 0.14)))
+            )
+            .foregroundStyle(prominent ? Color.black : Color.white)
     }
 }
 
-// MARK: Battery
-
-struct BatteryCard: View {
-    @ObservedObject var battery: BatteryMonitor
+struct HintText: View {
+    let text: String
 
     var body: some View {
-        let state = battery.state
-        VStack(alignment: .leading, spacing: 6) {
-            CardTitle(text: "Battery")
-            if state.hasBattery {
-                HStack(spacing: 10) {
-                    ZStack {
-                        Circle()
-                            .stroke(Color.white.opacity(0.15), lineWidth: 5)
-                        Circle()
-                            .trim(from: 0, to: CGFloat(state.percent) / 100)
-                            .stroke(color(for: state), style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                        if state.isCharging || state.isPluggedIn {
-                            Image(systemName: "bolt.fill")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(color(for: state))
-                        }
-                    }
-                    .frame(width: 38, height: 38)
-                    Text("\(state.percent)%")
-                        .font(.system(size: 24, weight: .semibold, design: .rounded))
-                }
-                Text(state.summary)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.8))
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text("No battery found")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color.white.opacity(0.75))
-            }
-        }
-    }
-
-    private func color(for state: BatteryMonitor.State) -> Color {
-        if state.isCharging || state.isPluggedIn { return .green }
-        if state.percent <= 10 { return .red }
-        if state.percent <= 20 { return .orange }
-        return .white
-    }
-}
-
-// MARK: Shelf
-
-struct ShelfView: View {
-    @ObservedObject var shelf: ShelfStore
-    var isDropTargeted: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                CardTitle(text: "Shelf")
-                Spacer()
-                if !shelf.items.isEmpty {
-                    Button("Clear") { shelf.removeAll() }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.6))
-                }
-            }
-
-            if shelf.items.isEmpty {
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(
-                        Color.white.opacity(isDropTargeted ? 0.6 : 0.2),
-                        style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])
-                    )
-                    .background(
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(Color.white.opacity(isDropTargeted ? 0.08 : 0))
-                    )
-                    .overlay(
-                        VStack(spacing: 4) {
-                            Image(systemName: "tray.and.arrow.down")
-                                .font(.system(size: 18))
-                            Text("Drop files here")
-                                .font(.system(size: 11))
-                        }
-                        .foregroundStyle(Color.white.opacity(0.55))
-                    )
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(shelf.items) { item in
-                            ShelfItemView(item: item, shelf: shelf)
-                        }
-                    }
-                    .padding(.vertical, 2)
-                }
-                .background(
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color.white.opacity(isDropTargeted ? 0.08 : 0))
-                )
-            }
-        }
-    }
-}
-
-struct ShelfItemView: View {
-    let item: ShelfItem
-    @ObservedObject var shelf: ShelfStore
-    @State private var isHovering = false
-
-    var body: some View {
-        VStack(spacing: 4) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: item.path))
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 44, height: 44)
-            Text(item.name)
-                .font(.system(size: 10))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(width: 68)
-        }
-        .padding(4)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color.white.opacity(isHovering ? 0.1 : 0))
-        )
-        .overlay(alignment: .topTrailing) {
-            if isHovering {
-                Button {
-                    shelf.remove(item)
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Color.white.opacity(0.85))
-                }
-                .buttonStyle(.plain)
-                .help("Remove from shelf")
-            }
-        }
-        .onHover { isHovering = $0 }
-        .help(item.path)
-        .onTapGesture(count: 2) {
-            NSWorkspace.shared.open(item.url)
-        }
-        .onDrag {
-            NSItemProvider(contentsOf: item.url) ?? NSItemProvider()
-        }
-        .contextMenu {
-            Button("Open") { NSWorkspace.shared.open(item.url) }
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
-            Divider()
-            Button("Remove from Shelf") { shelf.remove(item) }
-        }
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundStyle(Color.white.opacity(0.7))
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

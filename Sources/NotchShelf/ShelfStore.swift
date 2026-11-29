@@ -78,10 +78,28 @@ final class ShelfStore: ObservableObject {
         save()
     }
 
-    /// Follows renamed or moved files and drops ones that were deleted or moved to the Trash.
+    // MARK: Sharing
+
+    func airDropAll() {
+        airDrop(items)
+    }
+
+    func airDrop(_ selection: [ShelfItem]) {
+        let urls = selection.map(\.url)
+        guard !urls.isEmpty, let service = NSSharingService(named: .sendViaAirDrop), service.canPerform(withItems: urls) else {
+            NSSound.beep()
+            return
+        }
+        service.perform(withItems: urls)
+    }
+
+    /// Follows renamed or moved files, and drops ones that were deleted, moved to the Trash,
+    /// or have been on the shelf longer than the "Keep files" setting.
     func refresh() {
         var updated: [ShelfItem] = []
+        let cutoff = Prefs.shelfRetention.seconds.map { Date().addingTimeInterval(-$0) }
         for var item in items {
+            if let cutoff, item.addedAt < cutoff { continue }
             if let bookmark = item.bookmark {
                 var isStale = false
                 if let resolved = try? URL(

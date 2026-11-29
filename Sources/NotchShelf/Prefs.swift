@@ -8,6 +8,19 @@ enum Prefs {
         static let cityLabel = "cityLabel"
         static let cityLatitude = "cityLatitude"
         static let cityLongitude = "cityLongitude"
+
+        static let hoverDelay = "hoverDelay"
+        static let haptics = "haptics"
+        static let showMusic = "showMusic"
+        static let batteryAlerts = "batteryAlerts"
+        static let shelfRetention = "shelfRetention"
+        static let clipboardEnabled = "clipboardEnabled"
+        static let calendarEnabled = "calendarEnabled"
+
+        static let buddyEnabled = "buddyEnabled"
+        static let buddyModel = "buddyModel"
+        static let buddySpeak = "buddySpeak"
+        static let buddyIncludeScreen = "buddyIncludeScreen"
     }
 
     enum LocationMode: String {
@@ -20,6 +33,30 @@ enum Prefs {
         case celsius
     }
 
+    enum ShelfRetention: String, CaseIterable, Identifiable {
+        case forever
+        case day
+        case week
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .forever: return "Until I remove them"
+            case .day: return "1 day"
+            case .week: return "1 week"
+            }
+        }
+
+        var seconds: TimeInterval? {
+            switch self {
+            case .forever: return nil
+            case .day: return 24 * 60 * 60
+            case .week: return 7 * 24 * 60 * 60
+            }
+        }
+    }
+
     struct City {
         var label: String
         var latitude: Double
@@ -27,6 +64,12 @@ enum Prefs {
     }
 
     private static var defaults: UserDefaults { .standard }
+
+    private static func bool(_ key: String, default value: Bool) -> Bool {
+        defaults.object(forKey: key) as? Bool ?? value
+    }
+
+    // MARK: Weather
 
     static var locationMode: LocationMode {
         LocationMode(rawValue: defaults.string(forKey: Key.locationMode) ?? "") ?? .automatic
@@ -56,5 +99,34 @@ enum Prefs {
                 defaults.removeObject(forKey: Key.cityLongitude)
             }
         }
+    }
+
+    // MARK: Notch
+
+    /// Seconds the pointer has to rest on the notch before it opens.
+    static var hoverDelay: Double {
+        defaults.object(forKey: Key.hoverDelay) as? Double ?? 0.1
+    }
+
+    static var haptics: Bool { bool(Key.haptics, default: true) }
+    static var showMusic: Bool { bool(Key.showMusic, default: true) }
+    static var batteryAlerts: Bool { bool(Key.batteryAlerts, default: true) }
+
+    static var shelfRetention: ShelfRetention {
+        ShelfRetention(rawValue: defaults.string(forKey: Key.shelfRetention) ?? "") ?? .forever
+    }
+
+    static var clipboardEnabled: Bool { bool(Key.clipboardEnabled, default: false) }
+    static var calendarEnabled: Bool { bool(Key.calendarEnabled, default: false) }
+
+    // MARK: Buddy (Claude)
+
+    static var buddyEnabled: Bool { bool(Key.buddyEnabled, default: false) }
+    static var buddySpeak: Bool { bool(Key.buddySpeak, default: true) }
+    static var buddyIncludeScreen: Bool { bool(Key.buddyIncludeScreen, default: true) }
+
+    static var buddyModel: String {
+        let stored = defaults.string(forKey: Key.buddyModel) ?? ""
+        return ClaudeAPI.models.contains(where: { $0.id == stored }) ? stored : ClaudeAPI.defaultModel
     }
 }

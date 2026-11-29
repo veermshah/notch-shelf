@@ -9,7 +9,7 @@ cd "$ROOT"
 APP_NAME="Notch Shelf"
 EXECUTABLE="NotchShelf"
 BUNDLE_ID="com.veermshah.notchshelf"
-VERSION="0.1.0"
+VERSION="0.2.0"
 
 echo "Building $EXECUTABLE (release)..."
 swift build -c release --product "$EXECUTABLE"
@@ -53,6 +53,33 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>Notch Shelf uses your approximate location only to show the local weather.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>Notch Shelf uses your approximate location only to show the local weather.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Buddy listens only while you hold Control-Option-Space, so you can ask Claude a question out loud.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Buddy turns your spoken question into text on this Mac before sending it to Claude.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>The Mirror tab shows your camera so you can check how you look. Nothing is recorded.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>Notch Shelf shows the rest of today's events in the notch.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Notch Shelf shows the rest of today's events in the notch.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Notch Shelf reads what's playing in Music or Spotify and sends play, pause and skip.</string>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Any file</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>None</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.item</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>
 PLIST
