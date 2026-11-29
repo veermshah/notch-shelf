@@ -90,6 +90,9 @@ struct ClipboardTab: View {
                             .font(.system(size: 12))
                             .focused($searching)
                             .onSubmit { pasteSelected(plain: false) }
+                            .onReceive(NotificationCenter.default.publisher(for: .notchFieldEscape)) { _ in
+                                if searching { query = "" }
+                            }
                     }
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)

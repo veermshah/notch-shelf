@@ -35,6 +35,9 @@ struct TodosTab: View {
                         .textFieldStyle(.plain)
                         .font(.system(size: 13))
                         .focused($focused)
+                        .onReceive(NotificationCenter.default.publisher(for: .notchFieldEscape)) { _ in
+                            if focused { draft = "" }
+                        }
                         .onSubmit {
                             withAnimation(Theme.spring) { store.add(draft) }
                             draft = ""
@@ -93,6 +96,9 @@ struct TodoRow: View {
                     .focused($editFocused)
                     .onSubmit { finishEditing() }
                     .onExitCommand { editing = false }
+                    .onReceive(NotificationCenter.default.publisher(for: .notchFieldEscape)) { _ in
+                        if editFocused { editing = false }
+                    }
             } else {
                 Text(item.title)
                     .font(.system(size: 13))

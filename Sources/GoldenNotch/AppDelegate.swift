@@ -155,6 +155,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let inNotch = event.window != nil && event.window === self.notchController?.panelWindow
                 // The clipboard window and Settings handle Escape themselves.
                 guard inNotch || self.buddy.canBeStopped else { return false }
+                // Typing in a field in the notch: the first Escape cancels the edit or clears the search
+                // and leaves the field; the next one closes the notch.
+                if inNotch, !self.buddy.canBeStopped, let window = event.window, window.firstResponder is NSTextView {
+                    NotificationCenter.default.post(name: .notchFieldEscape, object: nil)
+                    window.makeFirstResponder(nil)
+                    return true
+                }
                 return self.handleEscape(inNotch: inNotch)
             }
             return handled ? nil : event

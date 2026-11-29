@@ -95,6 +95,9 @@ struct BuddyTab: View {
                     .font(.system(size: 13))
                     .focused($fieldFocused)
                     .onSubmit(send)
+                    .onReceive(NotificationCenter.default.publisher(for: .notchFieldEscape)) { _ in
+                        if fieldFocused { draft = "" }
+                    }
 
                 Button {
                     includeScreen.toggle()

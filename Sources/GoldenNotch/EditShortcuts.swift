@@ -5,6 +5,11 @@ import Carbon.HIToolbox
 /// Command-X, C, V, A and Z into cut, copy, paste, select all and undo isn't there, and text fields
 /// ignore those keys. This puts them back for every text field in the app: the Settings window, onboarding,
 /// and the fields inside the notch (Buddy, clipboard search).
+extension Notification.Name {
+    /// Escape pressed while a text field in the notch is being edited. Each field clears or cancels itself.
+    static let notchFieldEscape = Notification.Name("GoldenNotchFieldEscape")
+}
+
 @MainActor
 enum EditShortcuts {
     private static var monitor: Any?
