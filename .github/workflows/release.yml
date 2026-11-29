@@ -33,11 +33,13 @@ jobs:
       - name: Build universal app
         env:
           SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+          CODESIGN_P12: ${{ secrets.CODESIGN_P12 }}
+          CODESIGN_PASSWORD: ${{ secrets.CODESIGN_PASSWORD }}
         run: UNIVERSAL=1 ./scripts/build-app.sh
       - name: Check app
         run: |
-          lipo -info "build/Brimstash.app/Contents/MacOS/Brimstash"
-          codesign --verify --verbose "build/Brimstash.app"
+          lipo -info "build/GoldenNotch.app/Contents/MacOS/GoldenNotch"
+          codesign --verify --verbose "build/GoldenNotch.app"
       - name: Make disk image
         run: ./scripts/make-dmg.sh
       - name: Publish release
@@ -47,8 +49,8 @@ jobs:
         run: |
           gh release create "v$VERSION" build/*.dmg \
             --target "$GITHUB_SHA" \
-            --title "Brimstash $VERSION" \
-            --notes "Download the .dmg, drag Brimstash to Applications. First open: System Settings, Privacy & Security, Open Anyway (this build isn't notarized by Apple yet)."
+            --title "GoldenNotch $VERSION" \
+            --notes "Download the .dmg, drag GoldenNotch to Applications. First open: System Settings, Privacy & Security, Open Anyway (this build isn't notarized by Apple yet)."
       - name: Update the website (download, screenshots, update feed)
         if: github.ref_type == 'tag' || inputs.version != ''
         env:
@@ -58,5 +60,5 @@ jobs:
         # A copy for test builds; a hiccup here shouldn't fail a release that's already published.
         continue-on-error: true
         with:
-          name: Brimstash-${{ env.VERSION }}
+          name: GoldenNotch-${{ env.VERSION }}
           path: build/*.dmg

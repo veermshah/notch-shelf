@@ -1,4 +1,4 @@
-# Brimstash
+# GoldenNotch
 
 A macOS app that drops down from the MacBook notch. Hover over the notch, drag a file onto it, or press Control-Option-N and it springs open into a panel with up to eleven tabs (reorder or hide them in Settings, Layout):
 
@@ -16,7 +16,7 @@ A macOS app that drops down from the MacBook notch. Hover over the notch, drag a
 
 While closed, the notch shows live activities beside the camera: album art and an equalizer tinted to match while music plays, the timer, keep-awake, shelf count, a charging flash, low battery, the new song when it changes, volume changes, Bluetooth devices connecting with their battery levels, a countdown to your next video call, events starting, eye breaks, a dot while the mic or camera is on, coding agents waiting on you, and Buddy listening or thinking. Settings, Layout lets you turn any of these off. Some drop a line below the notch like a notification.
 
-Other touches: spring animations, a hover delay you can set, a haptic tap when it opens, a pin to keep it open, window snapping with Control-Option shortcuts (opt-in), battery health and cycle count, `open -a "Brimstash" somefile` puts a file on the shelf, and a menu bar menu with Add Files to Shelf, Ask Buddy, Circle to Search, Keep Mac Awake and a 25-minute focus timer.
+Other touches: spring animations, a hover delay you can set, a haptic tap when it opens, a pin to keep it open, window snapping with Control-Option shortcuts (opt-in), battery health and cycle count, `open -a "GoldenNotch" somefile` puts a file on the shelf, and a menu bar menu with Add Files to Shelf, Ask Buddy, Circle to Search, Keep Mac Awake and a 25-minute focus timer.
 
 It runs as a menu bar app (tray icon at the top right, no Dock icon).
 
@@ -30,7 +30,7 @@ Inspired by [Clicky](https://github.com/farzaa/clicky) (MIT), written from scrat
 
 **Knowing the app:** Buddy tells Claude which app and version you're using (and the window's title, unless you turn that off), so answers match your version. Turn on "Read the app's buttons and menus" (needs Accessibility) and Buddy also reads the names of the front window's controls and the app's menu bar with shortcuts, so it can name exact menu paths and point at a control's real position instead of guessing from pixels. The notch says "Reading this window" while it does.
 
-**App guides:** Buddy keeps one small Markdown guide per app you ask about, in `~/Library/Application Support/Brimstash/Guides/`: the app's menus and shortcuts (when it may read them), lines from the help book the app ships inside its bundle, and answers you marked with This Worked. It goes with questions about that app (marked for prompt caching, so repeat questions cost less) and rebuilds when the app updates, keeping your saved answers. Settings, Buddy, Manage Guides lists them with Open, Rebuild and Delete. Apps on the clipboard's ignore list never get one. Looking up an app's docs online isn't built: it would cost extra per search on your key.
+**App guides:** Buddy keeps one small Markdown guide per app you ask about, in `~/Library/Application Support/GoldenNotch/Guides/`: the app's menus and shortcuts (when it may read them), lines from the help book the app ships inside its bundle, and answers you marked with This Worked. It goes with questions about that app (marked for prompt caching, so repeat questions cost less) and rebuilds when the app updates, keeping your saved answers. Settings, Buddy, Manage Guides lists them with Open, Rebuild and Delete. Apps on the clipboard's ignore list never get one. Looking up an app's docs online isn't built: it would cost extra per search on your key.
 
 **Walkthroughs:** for tasks that take several clicks, Buddy can answer with up to five steps. The arrow shows one step at a time and moves on when you click where it points, or press Next in the Buddy tab. Escape or Stop ends it.
 
@@ -46,9 +46,9 @@ No accounts, analytics, telemetry, crash reporting or cloud sync. There are exac
 | --- | --- | --- | --- |
 | Forecast | `api.open-meteo.com` | Latitude and longitude rounded to 2 decimals (about 1 km), °F or °C | At launch, every 30 minutes, after waking from sleep, and on Refresh Weather |
 | City search | `geocoding-api.open-meteo.com` | The city name you type in Settings | Only when you press Set City |
-| Buddy question | `api.anthropic.com` | Your API key (as the auth header), your question as text, a JPEG screenshot of the display under your pointer (Brimstash's own windows left out, at most 1568 px wide) if "Let Claude see the screen" is on, or only the area you circled, the front app's name, version and bundle id and its focused window's title (each can be turned off; titles are never read from apps on the clipboard's ignore list), the names, roles and shortcuts of that window's controls and the app's menus if "Read the app's buttons and menus" is on (never field values, document text or password fields), that app's guide from this Mac (its menus, bundled help and answers you marked as working) if guides are on, and the text of the last few questions and answers in the current chat | Only when Buddy is on and you ask something |
+| Buddy question | `api.anthropic.com` | Your API key (as the auth header), your question as text, a JPEG screenshot of the display under your pointer (GoldenNotch's own windows left out, at most 1568 px wide) if "Let Claude see the screen" is on, or only the area you circled, the front app's name, version and bundle id and its focused window's title (each can be turned off; titles are never read from apps on the clipboard's ignore list), the names, roles and shortcuts of that window's controls and the app's menus if "Read the app's buttons and menus" is on (never field values, document text or password fields), that app's guide from this Mac (its menus, bundled help and answers you marked as working) if guides are on, and the text of the last few questions and answers in the current chat | Only when Buddy is on and you ask something |
 | Spotify album art | `i.scdn.co` (Spotify's image server) | A request for the current song's cover image | Only if you turn on "Load Spotify album art", once per song |
-| Update check | `brimstash.veermickey.com/appcast.xml` | A request for the update feed with Brimstash's name and version in the user agent (no system profile), then the new .dmg if there is one | At most once a day while "Check for updates automatically" is on (on by default), and when you press Check Now. Builds made without the update signing key never check |
+| Update check | `goldennotch.veermickey.com/appcast.xml` | A request for the update feed with GoldenNotch's name and version in the user agent (no system profile), then the new .dmg if there is one | On launch and every 3 hours while "Check for updates automatically" is on (on by default), and when you press Check Now. Builds made without the update signing key never check |
 
 Every request uses an ephemeral session (no cookies, no cache). The servers also see your IP address, as with any web request.
 
@@ -57,19 +57,19 @@ What does not leave your Mac:
 - **Your voice.** Buddy uses Apple's speech recognizer with on-device recognition required, so audio never leaves the Mac. If on-device recognition isn't available, voice is turned off rather than sent to Apple, and you can still type.
 - **Spoken answers.** Read aloud with the built-in macOS voices.
 - **Screenshots** are taken only at the moment you ask, sent once, and not saved. While it captures, the notch shows a red "Seeing screen" indicator (and macOS shows its own screen recording indicator).
-- **Clipboard history** is off by default, kept in memory only and cleared when you quit (pinned items are the exception: they're saved to `~/Library/Application Support/Brimstash/clipboard-pins.json`, only when you pin or unpin). It ignores copies made in password managers and any app you add to the ignore list, and skips items that password managers mark as concealed and anything that looks like an API key, token or secret line (like `sk-...`, `ghp_...` or `API_KEY=...`).
+- **Clipboard history** is off by default, kept in memory only and cleared when you quit (pinned items are the exception: they're saved to `~/Library/Application Support/GoldenNotch/clipboard-pins.json`, only when you pin or unpin). It ignores copies made in password managers and any app you add to the ignore list, and skips items that password managers mark as concealed and anything that looks like an API key, token or secret line (like `sk-...`, `ghp_...` or `API_KEY=...`).
 - **Calendar, music, camera:** read on this Mac. Apple Music album art and lyrics are read from the Music app. The camera runs only while the Mirror tab is open.
 - **Notes, Bluetooth, sound, Shortcuts, battery health, window snapping:** all local. Notes are a text file in the app's data folder.
-- **Coding agents** (off until you turn it on and press Install): Claude Code's hooks send each session's folder, state and permission requests to Brimstash over a Unix socket at `~/Library/Application Support/Brimstash/agents.sock` that only your user can open. Nothing is allowed for you, and if you don't answer, Claude Code asks in the terminal as usual. Install backs up `~/.claude/settings.json` first; Remove takes out only Brimstash's lines.
+- **Coding agents** (off until you turn it on and press Install): Claude Code's hooks send each session's folder, state and permission requests to GoldenNotch over a Unix socket at `~/Library/Application Support/GoldenNotch/agents.sock` that only your user can open. Nothing is allowed for you, and if you don't answer, Claude Code asks in the terminal as usual. Install backs up `~/.claude/settings.json` first; Remove takes out only GoldenNotch's lines.
 - **Meeting countdown:** looks for Zoom, Meet, Teams and Webex links in calendar events already loaded on this Mac. Join just opens the link.
-- **Mic and camera dot:** Core Audio and Core Media tell Brimstash when any app is using the mic or a camera. It doesn't know which app and never records anything.
+- **Mic and camera dot:** Core Audio and Core Media tell GoldenNotch when any app is using the mic or a camera. It doesn't know which app and never records anything.
 - **AirPods and accessory batteries:** read from macOS's own Bluetooth report when a device connects and when Controls opens, then every 15 minutes only while a device with a battery is connected.
 - **Location:** if you choose "Use this Mac's location", macOS Location Services works out where you are (Apple's system service, under Apple's privacy policy). The app rounds it before sending it to Open-Meteo. Choose "Use a city" to skip Location Services.
 
 Stored on your Mac:
 
-- Shelf: `~/Library/Application Support/Brimstash/shelf.json` (file paths and bookmarks, not copies of your files).
-- Notes: `~/Library/Application Support/Brimstash/notes.txt`.
+- Shelf: `~/Library/Application Support/GoldenNotch/shelf.json` (file paths and bookmarks, not copies of your files).
+- Notes: `~/Library/Application Support/GoldenNotch/notes.txt`.
 - Settings: macOS preferences (`defaults read com.veermshah.brimstash`).
 - Claude API key: your login Keychain, item "com.veermshah.brimstash".
 
@@ -90,9 +90,9 @@ No Input Monitoring permission is needed: the shortcuts use the system hotkey AP
 
 ## Install (download)
 
-1. Download `Brimstash.dmg` from [brimstash.veermickey.com](https://brimstash.veermickey.com) (or `Brimstash-<version>.dmg` from the [Releases page](https://github.com/veermshah/notch-shelf/releases/latest) if you have repo access).
-2. Open it and drag **Brimstash** onto **Applications**.
-3. Open it from Applications. This build is not notarized by Apple yet, so the first time macOS blocks it. Go to System Settings, Privacy & Security, scroll down and click **Open Anyway**, then confirm. (Or run `xattr -dr com.apple.quarantine "/Applications/Brimstash.app"`.)
+1. Download `GoldenNotch.dmg` from [goldennotch.veermickey.com](https://goldennotch.veermickey.com) (or `GoldenNotch-<version>.dmg` from the [Releases page](https://github.com/veermshah/notch-shelf/releases/latest) if you have repo access).
+2. Open it and drag **GoldenNotch** onto **Applications**.
+3. Open it from Applications. This build is not notarized by Apple yet, so the first time macOS blocks it. Go to System Settings, Privacy & Security, scroll down and click **Open Anyway**, then confirm. (Or run `xattr -dr com.apple.quarantine "/Applications/GoldenNotch.app"`.)
 4. A welcome tour walks you through the notch, the weather, the extras and Buddy, asking for each permission only if you want that feature. You can rerun it from the menu bar icon (Welcome Tour).
 
 The .dmg is a universal build (Apple silicon and Intel). The repo is private; the website serves a copy of the .dmg so anyone can download it.
@@ -103,16 +103,19 @@ In the GitHub Actions tab, run the **Release** workflow and give it a version li
 
 The same run then updates the website by itself: it renders fresh screenshots into `site/public/screens`, swaps the .dmg in `site/public`, sets the version in `site/app/brand.ts`, writes the update feed `site/public/appcast.xml`, and pushes that to main, which Vercel deploys.
 
-In-app updates need a signing key pair, made once on a Mac:
+Automatic updates need a one-time setup on a Mac, from the repo folder, with the GitHub CLI signed in:
 
-1. Build once (`swift build`), then run `.build/artifacts/sparkle/Sparkle/bin/generate_keys`. It stores the private key in your login Keychain and prints the public key.
-2. In the repo's Settings, Secrets and variables, Actions: add a **variable** `SPARKLE_PUBLIC_KEY` with the public key, and a **secret** `SPARKLE_PRIVATE_KEY` with the private key (`generate_keys -x private.txt` exports it; delete the file after).
+```
+./scripts/setup-updates.sh
+```
+
+It makes the update signing key and a self-signed code signing certificate and saves them only as GitHub secrets (`SPARKLE_PRIVATE_KEY`, `CODESIGN_P12`, `CODESIGN_PASSWORD`) plus the `SPARKLE_PUBLIC_KEY` variable, with a backup of the key in your login Keychain. Releases after that are signed the same way every time, check for updates on launch and every 3 hours, download quietly, and install when you quit or pick Restart to Update in the menu bar. The stable signature is what lets macOS keep Accessibility and Screen Recording permissions across updates.
 
 Without them the release still works; that build just doesn't check for updates.
 
 ## Website
 
-`site/` is a one-page Next.js site for the app (the notch pictures on it are HTML and CSS illustrations, not screenshots), deployed on Vercel at https://brimstash.veermickey.com (project root directory `site`, deploys on every push to `main`). The name, tagline, URL and version live in `site/app/brand.ts`. The download is `site/public/Brimstash-<version>.dmg`: after a new release, put the new .dmg in `site/public/` as `Brimstash-<version>.dmg`, delete the old one and bump `VERSION` in `brand.ts`; `/Brimstash.dmg` redirects to the newest.
+`site/` is a one-page Next.js site for the app (the notch pictures on it are HTML and CSS illustrations, not screenshots), deployed on Vercel at https://goldennotch.veermickey.com (project root directory `site`, deploys on every push to `main`). The name, tagline, URL and version live in `site/app/brand.ts`. The download is `site/public/GoldenNotch-<version>.dmg`: after a new release, put the new .dmg in `site/public/` as `GoldenNotch-<version>.dmg`, delete the old one and bump `VERSION` in `brand.ts`; `/GoldenNotch.dmg` redirects to the newest.
 
 ```bash
 cd site && npm install && npm run dev
@@ -126,10 +129,10 @@ Requirements: macOS 13 Ventura or later (Buddy's screenshots need macOS 14 Sonom
 git clone https://github.com/veermshah/notch-shelf.git
 cd notch-shelf
 ./scripts/build-app.sh
-open "build/Brimstash.app"
+open "build/GoldenNotch.app"
 ```
 
-The script builds a release binary with `swift build`, wraps it in `build/Brimstash.app` with an Info.plist (menu bar only, permission texts), and signs it ad hoc so it runs locally. To keep it, drag the app into `/Applications`, then turn on Open at login in Settings.
+The script builds a release binary with `swift build`, wraps it in `build/GoldenNotch.app` with an Info.plist (menu bar only, permission texts), and signs it ad hoc so it runs locally. To keep it, drag the app into `/Applications`, then turn on Open at login in Settings.
 
 To work on it in Xcode: `open Package.swift`, then Run. Running from Xcode skips the Info.plist, so permission prompts (location, microphone, camera) may not appear there; use the built app for those.
 
@@ -157,9 +160,9 @@ To work on it in Xcode: `open Package.swift`, then Run. Running from Xcode skips
 
 Feature ideas (not code) came from [Sapphire](https://sapphire-app.tech) (AGPL v3), [boring.notch](https://github.com/TheBoredTeam/boring.notch), [Atoll](https://github.com/Ebullioscopic/Atoll) (GPL v3), [NotchDrop](https://github.com/Lakr233/NotchDrop) (MIT), [mew-notch](https://github.com/monuk7735/mew-notch) (GPL v3) and [Clicky](https://github.com/farzaa/clicky) (MIT). No source code, text or images were copied from any of them. Sapphire's AGPL license would require this app to be open source under the same license, so only its ideas are used.
 
-How Brimstash covers Sapphire's feature list:
+How GoldenNotch covers Sapphire's feature list:
 
-| Sapphire feature | Brimstash |
+| Sapphire feature | GoldenNotch |
 | --- | --- |
 | Live activities around the notch | Done |
 | File shelf with AirDrop | Done |
@@ -179,7 +182,7 @@ How Brimstash covers Sapphire's feature list:
 | Volume HUD with Spotify controls | Partly: volume shows in the notch; the system's own HUD still appears, since replacing it needs an event tap |
 | Multi audio (per-app volume and EQ, multi-device) | Partly: output device switching and volume only. Per-app volume and EQ need an audio driver |
 | Battery management | Partly: health, cycle count and time left. An 80% charge limit needs a privileged helper that writes to the SMC, which is risky to ship unsigned |
-| Notch banner notifications | Partly: Brimstash's own alerts drop down from the notch. Other apps' notifications have no public API |
+| Notch banner notifications | Partly: GoldenNotch's own alerts drop down from the notch. Other apps' notifications have no public API |
 | Agent that acts across your apps (Blip) | Skipped for now: Buddy answers and points but doesn't click or type for you |
 | Face ID unlock | Skipped: unlocking macOS from an app means replacing the login authorization, which would weaken security |
 | Sports and finance live activities | Skipped: needs a licensed live data feed (paid), and would add network requests |

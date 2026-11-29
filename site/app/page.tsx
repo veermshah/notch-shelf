@@ -40,7 +40,7 @@ const features: Feature[] = [
     badges: ["Free"],
     title: "Alive, even when it's closed.",
     sub: "Small live activities wrap around the notch.",
-    body: "You don't have to open anything to know what's going on. Brimstash tucks tiny activities on either side of the notch, then gets out of the way when they're done.",
+    body: "You don't have to open anything to know what's going on. GoldenNotch tucks tiny activities on either side of the notch, then gets out of the way when they're done.",
     points: [
       "Album art and a dancing equalizer while music plays",
       "A timer counting down, a flash when you plug in, a heads-up when battery runs low",
@@ -77,7 +77,7 @@ const features: Feature[] = [
     badges: ["Free"],
     title: "Weather, one glance up.",
     sub: "No weather app, no browser tab.",
-    body: "See the current temperature and conditions with today's high and low. Brimstash rounds your location to about 1 km before asking for the forecast, or you can pick a city and skip location entirely.",
+    body: "See the current temperature and conditions with today's high and low. GoldenNotch rounds your location to about 1 km before asking for the forecast, or you can pick a city and skip location entirely.",
     points: ["Current temperature and conditions", "Today's high and low", "Approximate location, or a city you choose"],
     visual: <WeatherVisual />,
     accent: ["#3fb6ff", "#ffb547"],
@@ -88,7 +88,7 @@ const features: Feature[] = [
     badges: ["Free"],
     title: "Know what's next.",
     sub: "Today's events and the whole month, under the notch.",
-    body: "Brimstash shows the rest of today from your calendars, plus a month grid when you want the bigger picture. When an event starts, the closed notch gives you a quick heads-up so nothing sneaks past.",
+    body: "GoldenNotch shows the rest of today from your calendars, plus a month grid when you want the bigger picture. When an event starts, the closed notch gives you a quick heads-up so nothing sneaks past.",
     points: ["The rest of today's events", "A month grid", "A heads-up in the notch when an event begins"],
     visual: <CalendarVisual />,
     accent: ["#ff5c8a", "#5b7cff"],
@@ -159,7 +159,7 @@ const features: Feature[] = [
     badges: ["Free"],
     title: "Focus, then rest your eyes.",
     sub: "One-click timers and 20-20-20 reminders.",
-    body: "Start a timer in one click and watch it count down beside the notch. Turn on eye breaks and every 20 minutes Brimstash reminds you to look about 20 feet away for 20 seconds.",
+    body: "Start a timer in one click and watch it count down beside the notch. Turn on eye breaks and every 20 minutes GoldenNotch reminds you to look about 20 feet away for 20 seconds.",
     points: ["One-click timers", "Eye breaks every 20 minutes"],
     visual: <FocusVisual />,
     accent: ["#2fd27a", "#ffb547"],
@@ -201,7 +201,7 @@ const moreRowB = [
 
 const steps = [
   { title: "Download", body: "Get the .dmg and open it." },
-  { title: "Drag to Applications", body: "Drop Brimstash on the Applications folder." },
+  { title: "Drag to Applications", body: "Drop GoldenNotch on the Applications folder." },
   {
     title: "Open it once",
     body: "macOS will warn you the first time because this early version isn't notarized yet. Go to System Settings, Privacy & Security and click Open Anyway.",
@@ -232,7 +232,7 @@ const faqs = [
   },
   {
     q: "Does Buddy cost anything?",
-    a: "Brimstash is free. Buddy and Circle to search use your own Anthropic API key, so any usage is billed to your Anthropic account. Both stay off until you turn them on.",
+    a: "GoldenNotch is free. Buddy and Circle to search use your own Anthropic API key, so any usage is billed to your Anthropic account. Both stay off until you turn them on.",
   },
 ];
 

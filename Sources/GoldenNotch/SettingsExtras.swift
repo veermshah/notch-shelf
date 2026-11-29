@@ -1,0 +1,583 @@
+import AppKit
+import SwiftUI
+
+// The newer Settings tabs: Layout ("make it yours"), Displays, and Coding agents.
+
+/// Two-way binding to a comma-separated list stored in UserDefaults, as a set of members.
+private func listMember(_ storage: Binding<String>, _ member: String, present: Bool = true) -> Binding<Bool> {
+    Binding(
+        get: {
+            let has = storage.wrappedValue.split(separator: ",").map(String.init).contains(member)
+            return present ? has : !has
+        },
+        set: { on in
+            var items = storage.wrappedValue.split(separator: ",").map(String.init).filter { !$0.isEmpty && $0 != member }
+            if on == present { items.append(member) }
+            storage.wrappedValue = items.joined(separator: ",")
+        }
+    )
+}
+
+// MARK: Layout
+
+struct LayoutSettings: View {
+    @AppStorage(Prefs.Extra.tabOrder) private var tabOrder = ""
+    @AppStorage(Prefs.Extra.hiddenTabs) private var hiddenTabs = ""
+    @AppStorage(Prefs.Extra.hiddenHomeCards) private var hiddenHomeCards = ""
+    @AppStorage(Prefs.Extra.panelWidth) private var panelWidth = Prefs.PanelWidth.standard.rawValue
+    @AppStorage(Prefs.Extra.reduceMotion) private var motion = Prefs.MotionChoice.system.rawValue
+    @AppStorage(Prefs.Extra.blockedActivities) private var blockedActivities = ""
+
+    private var orderedTabs: [NotchTab] {
+        let stored = tabOrder.split(separator: ",").compactMap { NotchTab(rawValue: String($0)) }.filter { $0 != .home }
+        var order = stored
+        for tab in NotchTab.allCases where tab != .home && !order.contains(tab) { order.append(tab) }
+        return order
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                List {
+                    ForEach(orderedTabs) { tab in
+                        HStack(spacing: 10) {
+                            Image(systemName: "line.3.horizontal")
+                                .foregroundStyle(.tertiary)
+                            Image(systemName: tab.symbol)
+                                .frame(width: 18)
+                            Text(tab.title)
+                            Spacer()
+                            Toggle("", isOn: listMember($hiddenTabs, tab.rawValue, present: false))
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .controlSize(.mini)
+                        }
+                    }
+                    .onMove { from, to in
+                        var order = orderedTabs
+                        order.move(fromOffsets: from, toOffset: to)
+                        tabOrder = order.map(\.rawValue).joined(separator: ",")
+                    }
+                }
+                .frame(height: CGFloat(orderedTabs.count) * 30)
+            } header: {
+                Text("Tabs")
+            } footer: {
+                Caption("Drag to reorder. Home always comes first. Buddy and Claude Code show up once you turn them on.")
+            }
+
+            Section("Home") {
+                ForEach(HomeCard.allCases) { card in
+                    Toggle(card.title, isOn: listMember($hiddenHomeCards, card.rawValue, present: false))
+                }
+            }
+
+            Section("Look and feel") {
+                Picker("Panel width", selection: $panelWidth) {
+                    ForEach(Prefs.PanelWidth.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                Picker("Motion", selection: $motion) {
+                    ForEach(Prefs.MotionChoice.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+            }
+
+            Section {
+                ForEach(ActivityKind.choosable) { kind in
+                    Toggle(kind.title, isOn: listMember($blockedActivities, kind.rawValue, present: false))
+                }
+            } header: {
+                Text("Show in the closed notch")
+            } footer: {
+                Caption("Turn off anything you'd rather not see while the notch is closed.")
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: Displays
+
+struct DisplaySettings: View {
+    @AppStorage(Prefs.Extra.showOn) private var showOn = Prefs.ShowOn.builtIn.rawValue
+    @AppStorage(Prefs.Extra.fullScreenMode) private var fullScreen = Prefs.FullScreenMode.hide.rawValue
+    @AppStorage(Prefs.Extra.hiddenApps) private var hiddenApps = ""
+    @AppStorage(Prefs.Extra.ignoredPlayers) private var ignoredPlayers = ""
+    @AppStorage(Prefs.Extra.hideFromCapture) private var hideFromCapture = true
+    @AppStorage(Prefs.Extra.agentsEnabled) private var agentsEnabled = false
+    @AppStorage(Prefs.Extra.agentsFollowPointer) private var followPointer = true
+
+    private var apps: [String] { hiddenApps.split(separator: ",").map(String.init) }
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Hide GoldenNotch when you share or record your screen", isOn: $hideFromCapture)
+            } header: {
+                Text("Screen sharing")
+            } footer: {
+                Caption("Calls and screenshots won't show the notch, clipboard or notes. A few capture tools ignore this; add those apps below.")
+            }
+
+            Section {
+                Picker("Show on", selection: $showOn) {
+                    ForEach(Prefs.ShowOn.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                if agentsEnabled {
+                    Toggle("Claude Code requests follow your pointer", isOn: $followPointer)
+                }
+                Picker("In full screen apps", selection: $fullScreen) {
+                    ForEach(Prefs.FullScreenMode.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+            } header: {
+                Text("Where")
+            } footer: {
+                if agentsEnabled && followPointer {
+                    Caption("Requests show on the display you're using, even over full screen apps. Apps in the list below still hide them. Hidden from screen shares like the rest of GoldenNotch.")
+                }
+            }
+
+            Section {
+                ForEach(apps, id: \.self) { bundleID in
+                    HStack {
+                        AppLabel(bundleID: bundleID)
+                        Spacer()
+                        Button {
+                            hiddenApps = apps.filter { $0 != bundleID }.joined(separator: ",")
+                        } label: {
+                            Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Show GoldenNotch again in this app")
+                    }
+                }
+                Button("Add App…", action: addApp)
+            } header: {
+                Text("Hide while these apps are in front")
+            } footer: {
+                Caption("Handy for presentations, games and screen sharing.")
+            }
+
+            Section("Music") {
+                Toggle("Show Apple Music", isOn: listMember($ignoredPlayers, "music", present: false))
+                Toggle("Show Spotify", isOn: listMember($ignoredPlayers, "spotify", present: false))
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func addApp() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Hide GoldenNotch"
+        guard panel.runModal() == .OK else { return }
+        let ids = panel.urls.compactMap { Bundle(url: $0)?.bundleIdentifier }
+        hiddenApps = Array(Set(apps + ids)).sorted().joined(separator: ",")
+    }
+}
+
+private struct AppLabel: View {
+    let bundleID: String
+
+    var body: some View {
+        let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+        HStack(spacing: 8) {
+            if let url {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                    .resizable()
+                    .frame(width: 18, height: 18)
+            }
+            Text(url.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? bundleID)
+        }
+    }
+}
+
+// MARK: Coding agents
+
+struct AgentSettings: View {
+    @ObservedObject var agents: AgentCenter
+    @AppStorage(Prefs.Extra.agentsEnabled) private var enabled = false
+    @AppStorage(Prefs.Extra.agentsTimeout) private var timeout = 60.0
+    @State private var installed = ClaudeHooksInstaller.isInstalled
+    @State private var stale = ClaudeHooksInstaller.pointsElsewhere
+    @State private var showPreview = false
+    @State private var message: String?
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Show Claude Code in the notch", isOn: $enabled)
+                if enabled && !installed {
+                    Label("Not connected yet, so nothing reaches the notch. Use Review and Connect below.", systemImage: "exclamationmark.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Text("When Claude Code wants to run something, Allow Once or Deny right from the notch. Nothing is ever allowed for you, and GoldenNotch only talks to Claude Code on this Mac.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Section {
+                HStack {
+                    Label(installed ? "Connected to Claude Code" : "Not connected to Claude Code", systemImage: installed ? "checkmark.circle.fill" : "exclamationmark.circle")
+                        .foregroundStyle(installed ? .green : .secondary)
+                    Spacer()
+                    if installed {
+                        if stale {
+                            Button("Review and Reconnect…") { showPreview = true }
+                        }
+                        Button("Disconnect", action: uninstall)
+                    } else {
+                        Button("Review and Connect…") { showPreview = true }
+                            .disabled(!enabled)
+                    }
+                }
+                if installed && stale {
+                    Label("Connected to an older copy of the app (it was called Brimstash). Reconnect so requests reach this one.", systemImage: "exclamationmark.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Picker("If you don't answer", selection: $timeout) {
+                    Text("Move to the terminal after 30 seconds").tag(30.0)
+                    Text("Move to the terminal after 1 minute").tag(60.0)
+                    Text("Move to the terminal after 2 minutes").tag(110.0)
+                }
+                if let message {
+                    Text(message).font(.caption).foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Claude Code")
+            } footer: {
+                Caption("Connect shows the exact lines first, then adds them to your user settings, ~/.claude/settings.json, next to any hooks you already have. Nothing is replaced and a backup is saved first. Project settings aren't touched. Disconnect removes only GoldenNotch's lines.")
+            }
+        }
+        .formStyle(.grouped)
+        .sheet(isPresented: $showPreview) {
+            HookPreview(onInstall: install, onCancel: { showPreview = false })
+        }
+    }
+
+    private func install() {
+        showPreview = false
+        do {
+            let backup = try ClaudeHooksInstaller.install()
+            installed = true
+            stale = false
+            message = backup.map { "Backed up your settings to \($0.lastPathComponent)." } ?? "Created ~/.claude/settings.json."
+            agents.update()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func uninstall() {
+        do {
+            try ClaudeHooksInstaller.uninstall()
+            installed = false
+            stale = false
+            message = "Disconnected. Everything else in Claude Code's settings is untouched."
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+}
+
+struct HookPreview: View {
+    var onInstall: () -> Void
+    var onCancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Connect GoldenNotch to Claude Code?")
+                .font(.headline)
+            Text("GoldenNotch adds exactly this to ~/.claude/settings.json, keeps everything already there, and saves a backup first.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                Text(ClaudeHooksInstaller.previewText())
+                    .font(.system(size: 11, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+            }
+            .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
+            HStack {
+                Spacer()
+                Button("Cancel", action: onCancel)
+                    .keyboardShortcut(.cancelAction)
+                Button("Connect", action: onInstall)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 520, height: 440)
+    }
+}
+
+// MARK: Updates
+
+struct UpdateSection: View {
+    @ObservedObject var updates: UpdateService
+    @AppStorage(Prefs.Extra.autoUpdate) private var autoUpdate = true
+
+    var body: some View {
+        Section("Updates") {
+            if let version = updates.readyVersion {
+                HStack {
+                    Circle().fill(Color.accentColor).frame(width: 8, height: 8)
+                    Text("GoldenNotch \(version) is ready")
+                    Spacer()
+                    Button("Restart to Update") { updates.restartToUpdate() }
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+            if updates.isAvailable {
+                Toggle("Check for updates automatically", isOn: $autoUpdate)
+                HStack {
+                    Text("Once a day, sending only the app version. Updates install when you quit.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Check Now") { updates.checkNow() }
+                }
+            } else {
+                Text("This build doesn't check for updates. Download new versions from goldennotch.veermickey.com.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+// MARK: Meeting, privacy dot and device batteries (on the General tab)
+
+struct FeatureToggles: View {
+    @AppStorage(Prefs.Extra.meetingMode) private var meetingMode = true
+    @AppStorage(Prefs.Extra.meetingLead) private var meetingLead = 5.0
+    @AppStorage(Prefs.Extra.privacyDot) private var privacyDot = true
+    @AppStorage(Prefs.Extra.deviceBatteries) private var deviceBatteries = true
+    @AppStorage(Prefs.Extra.lowDeviceBattery) private var lowDeviceBattery = 20.0
+
+    var body: some View {
+        Section("Meetings and devices") {
+            Toggle("Count down to video calls", isOn: $meetingMode)
+            if meetingMode {
+                Picker("Start counting", selection: $meetingLead) {
+                    Text("2 minutes before").tag(2.0)
+                    Text("5 minutes before").tag(5.0)
+                    Text("10 minutes before").tag(10.0)
+                }
+            }
+            Toggle("Show when the mic or camera is on", isOn: $privacyDot)
+            Toggle("Show AirPods and keyboard battery", isOn: $deviceBatteries)
+            if deviceBatteries {
+                Picker("Warn when below", selection: $lowDeviceBattery) {
+                    Text("10%").tag(10.0)
+                    Text("20%").tag(20.0)
+                    Text("30%").tag(30.0)
+                }
+            }
+            Text("Meeting countdowns use events already on your calendar and work with Zoom, Google Meet, Teams and Webex links.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// A Settings footer: small, gray, and left-aligned under its section.
+struct Caption: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+// MARK: Clipboard
+
+struct ClipboardSection: View {
+    @AppStorage(Prefs.Key.clipboardEnabled) private var enabled = false
+    @AppStorage(Prefs.Extra.clipboardLimit) private var limit = 200
+    @AppStorage(Prefs.Extra.clipboardHotKey) private var hotKey = HotKeySpec.clipboardDefault.stored
+    @AppStorage(Prefs.Extra.clipboardIgnoredApps) private var ignoredStored: String = ClipboardHistory.defaultIgnoredApps.joined(separator: ",")
+    @State private var recording = false
+    @State private var monitor: Any?
+    @State private var showApps = false
+
+    private var ignored: [String] { ignoredStored.split(separator: ",").map(String.init) }
+
+    var body: some View {
+        Section {
+            Toggle("Keep clipboard history", isOn: $enabled)
+            HStack {
+                Text("Open clipboard history")
+                Spacer()
+                Button(recording ? "Press a shortcut…" : (HotKeySpec(stored: hotKey) ?? .clipboardDefault).title) {
+                    recording ? stopRecording() : startRecording()
+                }
+                .help("Click, then press the keys you want. It needs Control, Option or Command.")
+                if hotKey != HotKeySpec.clipboardDefault.stored {
+                    Button("Reset") { hotKey = HotKeySpec.clipboardDefault.stored }
+                }
+            }
+            Picker("Remember", selection: $limit) {
+                Text("50 items").tag(50)
+                Text("100 items").tag(100)
+                Text("200 items").tag(200)
+                Text("500 items").tag(500)
+            }
+            DisclosureGroup("Never keep copies from \(ignored.count) apps", isExpanded: $showApps) {
+                ForEach(ignored, id: \.self) { bundleID in
+                    HStack {
+                        IgnoredAppLabel(bundleID: bundleID)
+                        Spacer()
+                        Button {
+                            ignoredStored = ignored.filter { $0 != bundleID }.joined(separator: ",")
+                        } label: {
+                            Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                Button("Add App…", action: addApp)
+            }
+        } header: {
+            Text("Clipboard")
+        } footer: {
+            Caption("In the list, Return pastes into the app you were using, Shift-Return pastes as plain text, Command-1 to 9 pastes that item and Command-P pins. Pressing Command-V for you needs Accessibility permission; without it, the item is copied and you paste. History stays in memory; only pinned items are saved on this Mac.")
+        }
+        .onDisappear(perform: stopRecording)
+    }
+
+    private func startRecording() {
+        recording = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == 53 { // Escape cancels
+                stopRecording()
+                return nil
+            }
+            if let spec = HotKeySpec(event: event) {
+                hotKey = spec.stored
+                stopRecording()
+                return nil
+            }
+            NSSound.beep()
+            return nil
+        }
+    }
+
+    private func stopRecording() {
+        recording = false
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+
+    private func addApp() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Ignore"
+        guard panel.runModal() == .OK else { return }
+        let ids = panel.urls.compactMap { Bundle(url: $0)?.bundleIdentifier }
+        ignoredStored = Array(Set(ignored + ids)).sorted().joined(separator: ",")
+    }
+}
+
+private struct IgnoredAppLabel: View {
+    let bundleID: String
+
+    var body: some View {
+        let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+        HStack(spacing: 8) {
+            if let url {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 16, height: 16)
+            }
+            Text(url.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? bundleID)
+                .foregroundStyle(url == nil ? .secondary : .primary)
+        }
+    }
+}
+
+/// Lists Buddy's per-app guides with Open, Rebuild and Delete.
+struct AppGuidesSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var guides: [AppGuides.Summary] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("App guides")
+                .font(.headline)
+            Text("Buddy keeps one small guide per app you ask about, on this Mac only: the app's menus and shortcuts (if Buddy may read them), its built-in help, and steps you marked as working. It's sent with questions about that app. Guides rebuild when an app updates; your saved steps stay.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if guides.isEmpty {
+                Text("No guides yet. Ask Buddy about an app and one appears here.")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 80)
+            } else {
+                List(guides) { guide in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(guide.appName)
+                            Text(detail(guide))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Open") { NSWorkspace.shared.open(guide.url) }
+                        Button("Rebuild") {
+                            AppGuides.rebuild(guide.bundleID)
+                            reload()
+                        }
+                        .help("Reads the app's menus and help again on your next question. Saved steps stay.")
+                        Button("Delete", role: .destructive) {
+                            AppGuides.delete(guide.bundleID)
+                            reload()
+                        }
+                    }
+                }
+                .frame(minHeight: 200)
+            }
+
+            HStack {
+                Button("Show in Finder") {
+                    try? FileManager.default.createDirectory(at: AppGuides.folder, withIntermediateDirectories: true)
+                    NSWorkspace.shared.activateFileViewerSelecting([AppGuides.folder])
+                }
+                Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
+        .onAppear(perform: reload)
+    }
+
+    private func detail(_ guide: AppGuides.Summary) -> String {
+        var parts: [String] = []
+        if !guide.version.isEmpty, guide.version != "rebuild" { parts.append("Version \(guide.version)") }
+        if guide.version == "rebuild" { parts.append("Rebuilds on your next question") }
+        parts.append(guide.recipes == 1 ? "1 saved answer" : "\(guide.recipes) saved answers")
+        parts.append(ByteCountFormatter.string(fromByteCount: Int64(guide.size), countStyle: .file))
+        return parts.joined(separator: " · ")
+    }
+
+    private func reload() {
+        guides = AppGuides.all()
+    }
+}

@@ -19,7 +19,7 @@ jobs:
       - name: Render views
         run: |
           mkdir -p shots
-          ( build/Brimstash.app/Contents/MacOS/Brimstash --render-snapshots "$PWD/shots" & pid=$!; \
+          ( build/GoldenNotch.app/Contents/MacOS/GoldenNotch --render-snapshots "$PWD/shots" & pid=$!; \
             for i in $(seq 1 180); do kill -0 $pid 2>/dev/null || break; sleep 1; done; \
             kill $pid 2>/dev/null || true; wait $pid || true )
           ls -la shots

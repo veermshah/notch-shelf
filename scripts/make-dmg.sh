@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Wraps build/Brimstash.app in a disk image with a shortcut to /Applications,
+# Wraps build/GoldenNotch.app in a disk image with a shortcut to /Applications,
 # so installing is: open the .dmg, drag the app onto Applications.
 # Usage: ./scripts/make-dmg.sh   (run ./scripts/build-app.sh first)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP_NAME="Brimstash"
-VERSION="${VERSION:-0.7.0}"
+APP_NAME="GoldenNotch"
+VERSION="${VERSION:-0.8.0}"
 APP="$ROOT/build/$APP_NAME.app"
-DMG="$ROOT/build/Brimstash-$VERSION.dmg"
+DMG="$ROOT/build/GoldenNotch-$VERSION.dmg"
 
 if [[ ! -d "$APP" ]]; then
     echo "Missing $APP. Run ./scripts/build-app.sh first." >&2

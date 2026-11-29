@@ -21,5 +21,5 @@ jobs:
         run: ./scripts/build-app.sh
       - name: Check bundle
         run: |
-          plutil -lint "build/Brimstash.app/Contents/Info.plist"
-          codesign --verify --verbose "build/Brimstash.app"
+          plutil -lint "build/GoldenNotch.app/Contents/Info.plist"
+          codesign --verify --verbose "build/GoldenNotch.app"

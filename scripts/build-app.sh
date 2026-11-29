@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds "Brimstash.app" into ./build from the Swift package.
+# Builds "GoldenNotch.app" into ./build from the Swift package.
 # Usage: ./scripts/build-app.sh            (builds for this Mac's chip)
 #        UNIVERSAL=1 ./scripts/build-app.sh (Apple silicon and Intel, needs full Xcode)
 set -euo pipefail
@@ -7,10 +7,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-APP_NAME="Brimstash"
-EXECUTABLE="Brimstash"
+APP_NAME="GoldenNotch"
+EXECUTABLE="GoldenNotch"
 BUNDLE_ID="com.veermshah.brimstash"
-VERSION="${VERSION:-0.7.0}"
+VERSION="${VERSION:-0.8.0}"
 
 ARCH_FLAGS=()
 if [[ "${UNIVERSAL:-0}" == "1" ]]; then
@@ -37,6 +37,8 @@ else
 fi
 
 # The update feed's public key comes from the SPARKLE_PUBLIC_KEY repo variable. Without it, updates stay off.
+# Public half of the update signing key, from the SPARKLE_PUBLIC_KEY repo variable that
+# scripts/setup-updates.sh sets (the private half is the SPARKLE_PRIVATE_KEY secret).
 SPARKLE_PUBLIC_KEY="${SPARKLE_PUBLIC_KEY:-}"
 
 # App icon: Resources/AppIcon.png (1024 px) turned into an .icns.
@@ -77,7 +79,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleVersion</key>
     <string>$VERSION</string>
     <key>SUFeedURL</key>
-    <string>https://brimstash.veermickey.com/appcast.xml</string>
+    <string>https://goldennotch.veermickey.com/appcast.xml</string>
     <key>SUPublicEDKey</key>
     <string>$SPARKLE_PUBLIC_KEY</string>
     <key>SUEnableAutomaticChecks</key>
@@ -85,7 +87,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>SUAutomaticallyUpdate</key>
     <true/>
     <key>SUScheduledCheckInterval</key>
-    <integer>86400</integer>
+    <integer>10800</integer>
     <key>SUEnableSystemProfiling</key>
     <false/>
     <key>LSMinimumSystemVersion</key>
@@ -95,9 +97,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSLocationUsageDescription</key>
-    <string>Brimstash uses your approximate location only to show the local weather.</string>
+    <string>GoldenNotch uses your approximate location only to show the local weather.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>Brimstash uses your approximate location only to show the local weather.</string>
+    <string>GoldenNotch uses your approximate location only to show the local weather.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Buddy listens only while you hold Control and Option, so you can ask Claude a question out loud.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
@@ -105,13 +107,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSCameraUsageDescription</key>
     <string>The Mirror tab shows your camera so you can check how you look. Nothing is recorded.</string>
     <key>NSCalendarsUsageDescription</key>
-    <string>Brimstash shows the rest of today's events in the notch.</string>
+    <string>GoldenNotch shows the rest of today's events in the notch.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>Brimstash shows the rest of today's events in the notch.</string>
+    <string>GoldenNotch shows the rest of today's events in the notch.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>Brimstash lists your paired Bluetooth devices so you can connect them from the notch, and tells you when one connects. Nothing is sent anywhere.</string>
+    <string>GoldenNotch lists your paired Bluetooth devices so you can connect them from the notch, and tells you when one connects. Nothing is sent anywhere.</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>Brimstash reads what's playing in Music or Spotify and sends play, pause and skip.</string>
+    <string>GoldenNotch reads what's playing in Music or Spotify and sends play, pause and skip.</string>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
@@ -131,8 +133,34 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# Ad hoc signature so macOS runs it locally and can remember the location permission.
-codesign --force --sign - "$APP"
+# Signing. With the CODESIGN_P12 and CODESIGN_PASSWORD secrets, every build is signed with the same
+# self-signed certificate, so macOS keeps Accessibility and Screen Recording permissions across
+# automatic updates. Without them (local builds), an ad hoc signature, which macOS treats as a new app
+# for those permissions each time.
+IDENTITY="-"
+if [[ -n "${CODESIGN_P12:-}" && -n "${CODESIGN_PASSWORD:-}" ]]; then
+    KC="$ROOT/build/signing.keychain-db"
+    KCPW="$(uuidgen)"
+    rm -f "$KC"
+    P12="$(mktemp)"
+    if printf '%s' "$CODESIGN_P12" | base64 --decode > "$P12" \
+        && security create-keychain -p "$KCPW" "$KC" \
+        && security set-keychain-settings -lut 3600 "$KC" \
+        && security unlock-keychain -p "$KCPW" "$KC" \
+        && security import "$P12" -k "$KC" -P "$CODESIGN_PASSWORD" -T /usr/bin/codesign >/dev/null \
+        && security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPW" "$KC" >/dev/null; then
+        security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+        IDENTITY="GoldenNotch Self-Signed"
+    else
+        echo "Couldn't load the signing certificate; signing ad hoc instead." >&2
+    fi
+    rm -f "$P12"
+fi
+if ! codesign --force --sign "$IDENTITY" "$APP"; then
+    echo "Signing with $IDENTITY failed; signing ad hoc instead." >&2
+    codesign --force --sign - "$APP"
+fi
+codesign -dv "$APP" 2>&1 | grep -E "Authority|Signature" || true
 
 echo ""
 echo "Built: $APP"
