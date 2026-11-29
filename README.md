@@ -65,7 +65,28 @@ Each is asked the first time you use the feature that needs it:
 
 No Accessibility or Input Monitoring permission is needed: the shortcuts use the system hotkey API.
 
-## Build and run
+## Install (download)
+
+1. Download `NotchShelf-<version>.dmg` from the [Releases page](https://github.com/veermshah/notch-shelf/releases/latest).
+2. Open it and drag **Notch Shelf** onto **Applications**.
+3. Open it from Applications. This build is not notarized by Apple yet, so the first time macOS blocks it. Go to System Settings, Privacy & Security, scroll down and click **Open Anyway**, then confirm. (Or run `xattr -dr com.apple.quarantine "/Applications/Notch Shelf.app"`.)
+4. A welcome tour walks you through the notch, the weather, the extras and Buddy, asking for each permission only if you want that feature. You can rerun it from the menu bar icon (Welcome Tour).
+
+The release .dmg is a universal build (Apple silicon and Intel). The repo is private, so the download only works for people with access until it's made public.
+
+## Making a release
+
+In the GitHub Actions tab, run the **Release** workflow and give it a version like `0.3.1`. It builds a universal app, wraps it in a .dmg with an Applications shortcut, tags the commit and publishes a release with the .dmg attached. Pushing a `v0.3.1` tag does the same.
+
+## Website
+
+`site/` is a one-page Next.js site for the app, ready for Vercel (set the project's root directory to `site`). The name, tagline and download link live in `site/app/brand.ts`. It has not been deployed.
+
+```bash
+cd site && npm install && npm run dev
+```
+
+## Build and run from source
 
 Requirements: macOS 13 Ventura or later (Buddy's screenshots need macOS 14 Sonoma or later), and Xcode 15 or later (or the Xcode Command Line Tools with Swift 5.9+).
 
