@@ -385,3 +385,177 @@ final class ShelfMenuBuilder: NSObject {
         actions[sender.tag]()
     }
 }
+
+// MARK: The stack: every file on the shelf as one tile
+
+/// The first tile when the shelf holds two or more files: drag it to take everything at once
+/// (like Dropover's stacks), click to select everything, right-click for actions on all of them.
+struct ShelfStackTile: View {
+    @ObservedObject var shelf: ShelfStore
+    @State private var hover = false
+
+    var body: some View {
+        VStack(spacing: 3) {
+            ZStack {
+                ForEach(Array(shelf.items.suffix(3).enumerated()), id: \.element.id) { index, item in
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: item.path))
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: 50, height: 50)
+                        .rotationEffect(.degrees(Double(index - 1) * 8))
+                        .offset(x: CGFloat(index - 1) * 7)
+                        .shadow(color: .black.opacity(0.4), radius: 3, y: 2)
+                }
+            }
+            .frame(width: 62, height: 62)
+            Text("All \(shelf.items.count)")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.92))
+        }
+        .frame(width: 92)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.white.opacity(hover ? 0.12 : 0.06))
+        )
+        .overlay(StackInteraction(shelf: shelf))
+        .onHover { hover = $0 }
+        .help("Drag to move or copy every file at once. Right-click for AirDrop, Share, Zip and more.")
+    }
+}
+
+private struct StackInteraction: NSViewRepresentable {
+    let shelf: ShelfStore
+
+    func makeNSView(context: Context) -> StackView {
+        let view = StackView()
+        view.shelf = shelf
+        return view
+    }
+
+    func updateNSView(_ view: StackView, context: Context) { view.shelf = shelf }
+
+    final class StackView: NSView, NSDraggingSource {
+        weak var shelf: ShelfStore?
+        private var downEvent: NSEvent?
+        private var actions: [() -> Void] = []
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            downEvent = event
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            guard downEvent != nil, let shelf else { return }
+            downEvent = nil
+            shelf.selection = Set(shelf.items.map(\.id))
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let down = downEvent, let shelf, !shelf.items.isEmpty else { return }
+            let distance = hypot(event.locationInWindow.x - down.locationInWindow.x, event.locationInWindow.y - down.locationInWindow.y)
+            guard distance > 3 else { return }
+            downEvent = nil
+            let start = convert(down.locationInWindow, from: nil)
+            let items = shelf.items.enumerated().map { index, entry -> NSDraggingItem in
+                let item = NSDraggingItem(pasteboardWriter: entry.url as NSURL)
+                let offset = CGFloat(min(index, 6)) * 5
+                item.setDraggingFrame(NSRect(x: start.x - 28 + offset, y: start.y - 28 - offset, width: 56, height: 56),
+                                      contents: NSWorkspace.shared.icon(forFile: entry.path))
+                return item
+            }
+            let session = beginDraggingSession(with: items, event: event, source: self)
+            session.draggingFormation = .stack
+        }
+
+        func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+            context == .outsideApplication ? [.copy, .move, .link, .generic] : .copy
+        }
+
+        override func menu(for event: NSEvent) -> NSMenu? {
+            guard let shelf else { return nil }
+            actions = []
+            let menu = NSMenu()
+            let urls = shelf.items.map(\.url)
+            add(menu, "Quick Look All") { ShelfQuickLook.shared.show(shelf.items) }
+            add(menu, "AirDrop All") { shelf.airDropAll() }
+            add(menu, "Share…") { [weak self] in
+                guard let self else { return }
+                NSSharingServicePicker(items: urls).show(relativeTo: self.bounds, of: self, preferredEdge: .minY)
+            }
+            add(menu, "Zip All") { shelf.zip(shelf.items) }
+            add(menu, "Copy Paths") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(urls.map(\.path).joined(separator: "\n"), forType: .string)
+            }
+            add(menu, "Show All in Finder") { NSWorkspace.shared.activateFileViewerSelecting(urls) }
+            menu.addItem(.separator())
+            add(menu, "Clear Shelf") { shelf.removeAll() }
+            return menu
+        }
+
+        private func add(_ menu: NSMenu, _ title: String, _ action: @escaping () -> Void) {
+            let entry = NSMenuItem(title: title, action: #selector(run(_:)), keyEquivalent: "")
+            entry.target = self
+            entry.tag = actions.count
+            actions.append(action)
+            menu.addItem(entry)
+        }
+
+        @objc private func run(_ sender: NSMenuItem) { actions[sender.tag]() }
+    }
+}
+
+// MARK: Shake to open the shelf
+
+/// Optional: give a file a quick shake while dragging it and the shelf opens to catch it.
+/// Watches mouse drags only while the setting is on, and only acts while something is being dragged.
+final class ShakeDetector {
+    var onShake: (() -> Void)?
+    private var monitor: Any?
+    private var points: [(x: CGFloat, time: TimeInterval)] = []
+    private var dragChangeCount = NSPasteboard(name: .drag).changeCount
+    private var lastShake: TimeInterval = 0
+
+    func update() {
+        if Prefs.shelfShake, monitor == nil {
+            monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged, .leftMouseDown]) { [weak self] event in
+                self?.handle(event)
+            }
+        } else if !Prefs.shelfShake, let monitor {
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
+        }
+    }
+
+    private func handle(_ event: NSEvent) {
+        if event.type == .leftMouseDown {
+            points.removeAll()
+            dragChangeCount = NSPasteboard(name: .drag).changeCount
+            return
+        }
+        // Only a real drag of something (the drag pasteboard changed) counts, not selecting text.
+        guard NSPasteboard(name: .drag).changeCount != dragChangeCount else { return }
+        let now = event.timestamp
+        points.append((NSEvent.mouseLocation.x, now))
+        points.removeAll { now - $0.time > 0.6 }
+        guard points.count >= 6, now - lastShake > 1.5 else { return }
+        var turns = 0
+        var lastDirection: CGFloat = 0
+        var travel: CGFloat = 0
+        for pair in zip(points, points.dropFirst()) {
+            let dx = pair.1.x - pair.0.x
+            guard abs(dx) > 2 else { continue }
+            travel += abs(dx)
+            let direction: CGFloat = dx > 0 ? 1 : -1
+            if lastDirection != 0, direction != lastDirection { turns += 1 }
+            lastDirection = direction
+        }
+        if turns >= 4, travel > 180 {
+            lastShake = now
+            points.removeAll()
+            DispatchQueue.main.async { self.onShake?() }
+        }
+    }
+}

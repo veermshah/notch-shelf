@@ -83,6 +83,12 @@ enum SnapshotRenderer {
             model.tab = tab
             render(root(), size: panelSize, name: "open-\(tab.rawValue)", into: out)
         }
+        // The shelf's Recently Removed list.
+        model.tab = .shelf
+        model.shelfShowsRecent = true
+        render(root(), size: panelSize, name: "open-shelf-recent", into: out)
+        model.shelfShowsRecent = false
+
         // A tab's name showing under its icon on hover.
         model.tabs = NotchTab.allCases.filter { $0 != .agents }
         model.tab = .home
@@ -207,11 +213,16 @@ enum SnapshotRenderer {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("brimstash-samples", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let files = ["Q4 roadmap.pdf", "hero-shot.png", "Pitch deck.key", "invoice-1142.pdf", "notes.md", "Brimstash-0.5.0.dmg"]
+        let recentFiles = ["Contract draft v3.docx", "logo-final.svg"].map { file -> ShelfItem in
+            let url = folder.appendingPathComponent(file)
+            FileManager.default.createFile(atPath: url.path, contents: Data("sample".utf8))
+            return ShelfItem(id: UUID(), path: url.path, bookmark: nil, addedAt: now)
+        }
         shelf.preview(files.enumerated().map { index, file in
             let url = folder.appendingPathComponent(file)
             FileManager.default.createFile(atPath: url.path, contents: Data("sample".utf8))
             return ShelfItem(id: UUID(), path: url.path, bookmark: nil, addedAt: now.addingTimeInterval(Double(-index * 600)))
-        })
+        }, recent: recentFiles)
 
         let battery = BatteryMonitor()
         var state = BatteryMonitor.State()
@@ -247,7 +258,10 @@ enum SnapshotRenderer {
 
         let clipboard = ClipboardHistory()
         clipboard.preview([
+            .init(text: "Thanks, I'll send the signed contract by Friday.", date: now.addingTimeInterval(-86400), sourceApp: "Mail", pinned: true),
+            .init(text: "Image, 1440 by 900", date: now.addingTimeInterval(-20), sourceApp: "Screenshot", kind: .image, imageData: art.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }),
             .init(text: "git push -u origin release/0.5", date: now.addingTimeInterval(-40), sourceApp: "Terminal"),
+            .init(text: folder.appendingPathComponent("Q4 roadmap.pdf").path, date: now.addingTimeInterval(-120), sourceApp: "Finder", kind: .file),
             .init(text: "https://brimstash.veermickey.com", date: now.addingTimeInterval(-300), sourceApp: "Safari"),
             .init(text: "Can we move the design review to 11?", date: now.addingTimeInterval(-900), sourceApp: "Messages"),
             .init(text: "#FF7389", date: now.addingTimeInterval(-1800), sourceApp: "Figma"),

@@ -64,9 +64,12 @@ struct NotesTab: View {
 struct ClipboardTab: View {
     @ObservedObject var clipboard: ClipboardHistory
     @ObservedObject var model: NotchViewModel
+    var paste: (ClipboardHistory.Entry, Bool) -> Void = { _, _ in }
     @AppStorage(Prefs.Key.clipboardEnabled) private var enabled = false
     @State private var copiedID: UUID?
     @State private var query = ""
+    @State private var kind: ClipboardHistory.Kind?
+    @State private var selected = 0
     @FocusState private var searching: Bool
 
     var body: some View {
@@ -75,9 +78,9 @@ struct ClipboardTab: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 CardTitle(text: "Clipboard", symbol: "clipboard")
-                if enabled && !clipboard.entries.isEmpty {
+                if enabled {
                     HStack(spacing: 5) {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 10, weight: .bold))
@@ -86,72 +89,225 @@ struct ClipboardTab: View {
                             .textFieldStyle(.plain)
                             .font(.system(size: 12))
                             .focused($searching)
+                            .onSubmit { pasteSelected(plain: false) }
                     }
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)
                     .background(Capsule().fill(Color.white.opacity(0.08)))
-                    .frame(maxWidth: 220)
+                    .frame(maxWidth: 190)
+                    HStack(spacing: 2) {
+                        filterChip(nil, "All")
+                        ForEach(ClipboardHistory.Kind.allCases, id: \.self) { item in
+                            filterChip(item, item.title)
+                        }
+                    }
                 }
-                Spacer()
-                if enabled && !clipboard.entries.isEmpty {
+                Spacer(minLength: 4)
+                if enabled && clipboard.entries.contains(where: { !$0.pinned }) {
                     Button("Clear History") { clipboard.clear() }
                         .buttonStyle(QuietTextButtonStyle())
-                        .help("Forgets everything you copied. Kept in memory only and cleared when you quit.")
+                        .help("Forgets everything you copied except pinned items. Kept in memory only and cleared when you quit.")
                 }
             }
             if !enabled {
-                HintText(text: "Keeps the last \(ClipboardHistory.limit) things you copy so you can copy them again with one click. In memory only, cleared when you quit. Skips passwords and anything that looks like an API key or token.")
+                HintText(text: "Keeps the last things you copy, text, links, images and files, so you can paste them again. In memory only, cleared when you quit, except items you pin. Skips password managers and anything that looks like an API key or token.")
                 Button("Turn On") { enabled = true }
                     .buttonStyle(PillButtonStyle(prominent: true))
             } else if clipboard.entries.isEmpty {
-                HintText(text: "Copy some text and it shows up here.")
+                HintText(text: "Copy something and it shows up here. \(Prefs.clipboardHotKey.title) opens this from anywhere; Return pastes, Shift-Return pastes as plain text.")
             } else {
-                FadingScroll(bottom: 16) {
-                    LazyVStack(alignment: .leading, spacing: 5) {
-                        ForEach(filtered) { entry in
-                            Button {
-                                clipboard.copy(entry)
-                                copiedID = entry.id
-                            } label: {
-                                HStack(spacing: 8) {
-                                    ClipKindBadge(text: entry.text)
-                                    Text(entry.preview)
-                                        .font(ClipKind(entry.text) == .code ? .system(size: 12, design: .monospaced) : .system(size: 12.5))
-                                        .lineLimit(1)
-                                        .truncationMode(.tail)
-                                    Spacer(minLength: 8)
-                                    Text(copiedID == entry.id ? "Copied" : (entry.sourceApp ?? ""))
-                                        .font(.system(size: 10, weight: .medium))
-                                        .foregroundStyle(copiedID == entry.id ? ActivityTint.green.color() : Theme.tertiary)
-                                        .lineLimit(1)
-                                }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 6)
-                                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.06)))
-                                .contentShape(Rectangle())
+                ScrollViewReader { proxy in
+                    FadingScroll(bottom: 16) {
+                        LazyVStack(alignment: .leading, spacing: 4) {
+                            ForEach(Array(filtered.enumerated()), id: \.element.id) { index, entry in
+                                ClipRow(
+                                    entry: entry,
+                                    index: index,
+                                    isSelected: index == selected,
+                                    copied: copiedID == entry.id,
+                                    onPaste: { plain in
+                                        copiedID = entry.id
+                                        paste(entry, plain)
+                                    },
+                                    clipboard: clipboard
+                                )
+                                .id(entry.id)
                             }
-                            .buttonStyle(.plain)
                         }
+                        .padding(.bottom, 18)
                     }
-                    .padding(.bottom, 18)
+                    .onChange(of: selected) { value in
+                        let list = filtered
+                        if list.indices.contains(value) { proxy.scrollTo(list[value].id) }
+                    }
                 }
-                .mask(
-                    VStack(spacing: 0) {
-                        Color.black
-                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                            .frame(height: 22)
-                    }
-                )
             }
         }
         .onChange(of: searching) { value in model.isTyping = value }
+        .onChange(of: query) { _ in selected = 0 }
+        .onChange(of: model.clipboardFocusRequest) { _ in
+            searching = true
+            selected = 0
+        }
+        .onAppear { if model.clipboardFocusRequest > 0 { searching = true } }
         .onDisappear { model.isTyping = false }
+        .background(ClipboardKeys(
+            isActive: { searching },
+            move: { delta in selected = max(0, min(filtered.count - 1, selected + delta)) },
+            paste: { plain in pasteSelected(plain: plain) },
+            number: { n in
+                let list = filtered
+                if list.indices.contains(n) { paste(list[n], false) }
+            },
+            pin: {
+                let list = filtered
+                if list.indices.contains(selected) { clipboard.togglePin(list[selected]) }
+            }
+        ))
+    }
+
+    private func filterChip(_ value: ClipboardHistory.Kind?, _ title: String) -> some View {
+        Button(title) { kind = value; selected = 0 }
+            .buttonStyle(.plain)
+            .font(.system(size: 10.5, weight: .semibold))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(Color.white.opacity(kind == value ? 0.18 : 0)))
+            .foregroundStyle(kind == value ? Color.white : Theme.secondary)
+    }
+
+    private func pasteSelected(plain: Bool) {
+        let list = filtered
+        guard list.indices.contains(selected) else { return }
+        copiedID = list[selected].id
+        paste(list[selected], plain)
     }
 
     private var filtered: [ClipboardHistory.Entry] {
+        var list = clipboard.ordered
+        if let kind { list = list.filter { $0.kind == kind } }
         let needle = query.trimmingCharacters(in: .whitespaces)
-        guard !needle.isEmpty else { return clipboard.entries }
-        return clipboard.entries.filter { $0.text.localizedCaseInsensitiveContains(needle) }
+        guard !needle.isEmpty else { return list }
+        return list
+            .compactMap { entry in ClipboardHistory.score(entry.preview, needle).map { (entry, $0) } }
+            .sorted { $0.1 > $1.1 }
+            .map(\.0)
+    }
+}
+
+/// One copied item: badge or image thumbnail, the text, and on hover pin and remove.
+private struct ClipRow: View {
+    let entry: ClipboardHistory.Entry
+    let index: Int
+    let isSelected: Bool
+    let copied: Bool
+    var onPaste: (Bool) -> Void
+    @ObservedObject var clipboard: ClipboardHistory
+    @State private var hover = false
+
+    var body: some View {
+        Button { onPaste(NSEvent.modifierFlags.contains(.shift)) } label: {
+            HStack(spacing: 8) {
+                if entry.kind == .image, let data = entry.imageData, let image = NSImage(data: data) {
+                    Image(nsImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: 28, height: 20)
+                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                } else if entry.kind == .file, let first = entry.fileURLs.first {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: first.path))
+                        .resizable()
+                        .frame(width: 18, height: 18)
+                } else {
+                    ClipKindBadge(text: entry.text)
+                }
+                Text(entry.preview)
+                    .font(ClipKind(entry.text) == .code && entry.kind == .text ? .system(size: 12, design: .monospaced) : .system(size: 12.5))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 8)
+                if hover {
+                    Button { clipboard.togglePin(entry) } label: {
+                        Image(systemName: entry.pinned ? "pin.slash" : "pin")
+                    }
+                    .buttonStyle(.plain)
+                    .help(entry.pinned ? "Unpin" : "Pin, so it stays at the top and is kept after you quit")
+                    Button { clipboard.remove(entry) } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.plain)
+                        .help("Remove")
+                } else if entry.pinned {
+                    Image(systemName: "pin.fill").foregroundStyle(Theme.tertiary)
+                }
+                Text(copied ? "Pasted" : (index < 9 ? "⌘\(index + 1)" : (entry.sourceApp ?? "")))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(copied ? ActivityTint.good.color() : Theme.tertiary)
+                    .lineLimit(1)
+            }
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundStyle(Color.white.opacity(0.92))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(isSelected ? 0.14 : (hover ? 0.1 : 0.06))))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .help("Click to paste. Shift-click pastes as plain text.")
+        .contextMenu {
+            Button("Paste") { onPaste(false) }
+            Button("Paste as Plain Text") { onPaste(true) }
+            Button(entry.pinned ? "Unpin" : "Pin") { clipboard.togglePin(entry) }
+            Divider()
+            Button("Remove") { clipboard.remove(entry) }
+        }
+    }
+}
+
+/// Arrow keys, Return, Command-number and Command-P while the clipboard search is focused.
+private struct ClipboardKeys: NSViewRepresentable {
+    var isActive: () -> Bool
+    var move: (Int) -> Void
+    var paste: (Bool) -> Void
+    var number: (Int) -> Void
+    var pin: () -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        context.coordinator.parent = self
+        context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            context.coordinator.handle(event) ? nil : event
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) { context.coordinator.parent = self }
+
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        if let monitor = coordinator.monitor { NSEvent.removeMonitor(monitor) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator {
+        var parent: ClipboardKeys?
+        var monitor: Any?
+
+        func handle(_ event: NSEvent) -> Bool {
+            guard let parent, parent.isActive() else { return false }
+            let command = event.modifierFlags.contains(.command)
+            switch Int(event.keyCode) {
+            case 125: parent.move(1); return true          // down
+            case 126: parent.move(-1); return true         // up
+            case 36, 76:                                   // return
+                parent.paste(event.modifierFlags.contains(.shift)); return true
+            default: break
+            }
+            if command, let chars = event.charactersIgnoringModifiers {
+                if let n = Int(chars), (1...9).contains(n) { parent.number(n - 1); return true }
+                if chars == "p" { parent.pin(); return true }
+            }
+            return false
+        }
     }
 }
 

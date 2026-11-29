@@ -286,6 +286,8 @@ const screens = [
   { src: "/screens/shelf.jpg", w: 1864, h: 560, caption: "Shelf: drop files on the notch and drag them out later.", alt: "The File Shelf tab holding six files" },
   { src: "/screens/controls.jpg", w: 1864, h: 560, caption: "Controls: keep awake, sound, Bluetooth and your Shortcuts.", alt: "The Controls tab with keep awake, a volume slider, Bluetooth devices and Shortcuts" },
   { src: "/screens/buddy.jpg", w: 1864, h: 560, caption: "Buddy: ask Claude about your screen, with your own key.", alt: "The Buddy tab showing a short chat with Claude about a build error" },
+  { src: "/screens/agents.jpg", w: 1864, h: 560, caption: "Claude Code: allow once or deny its requests from the notch, never automatically.", alt: "The Coding Agents tab showing a request to run a build command with Allow Once and Deny" },
+  { src: "/screens/prompter.jpg", w: 1640, h: 400, caption: "Teleprompter: read your notes right under the camera, hidden from screen shares.", alt: "A teleprompter strip under the notch showing a script with playback controls" },
 ];
 
 export default function Home() {

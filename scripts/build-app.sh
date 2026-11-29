@@ -10,7 +10,7 @@ cd "$ROOT"
 APP_NAME="Brimstash"
 EXECUTABLE="Brimstash"
 BUNDLE_ID="com.veermshah.brimstash"
-VERSION="${VERSION:-0.5.1}"
+VERSION="${VERSION:-0.6.0}"
 
 ARCH_FLAGS=()
 if [[ "${UNIVERSAL:-0}" == "1" ]]; then

@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let prompter = TeleprompterController()
     private let updates = UpdateService()
     private var mirrors: [NotchWindowController] = []
+    private let shake = ShakeDetector()
     private var calendarWatch: AnyCancellable?
     private lazy var notes = NotesStore(folder: shelf.dataFolder)
     private lazy var buddy = BuddyController()
@@ -116,6 +117,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         audio.start()
         bluetooth.start()
         snapper.updateHotKeys()
+        updateClipboardHotKey()
+        shake.onShake = { [weak self] in self?.notchController?.show(tab: .shelf, holdFor: 6) }
+        shake.update()
         snapper.onSnap = { [weak self] layout in
             self?.notchController?.showPeek(NotchActivity(symbol: "rectangle.split.2x1.fill", text: layout.title, tint: .white, wide: true, kind: .windows), for: 1.2)
         }
@@ -143,6 +147,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         snapper.updateHotKeys()
         circleSearch.updateHotKey()
         buddy.updateHotKey()
+        updateClipboardHotKey()
+        shake.update()
         if Prefs.bluetoothEnabled { bluetooth.start() } else { bluetooth.stop() }
         devices.update(connectedCount: Prefs.deviceBatteries ? bluetooth.devices.filter(\.isConnected).count : 0)
         agents.update()
@@ -158,6 +164,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private static let allowKeyID: UInt32 = 5
     private static let denyKeyID: UInt32 = 6
+    private static let clipboardKeyID: UInt32 = 7
+    private var clipboardKey: HotKeySpec?
+
+    /// The clipboard history shortcut, set in Settings; only while clipboard history is on.
+    private func updateClipboardHotKey() {
+        let wanted = Prefs.clipboardEnabled ? Prefs.clipboardHotKey : nil
+        guard wanted != clipboardKey else { return }
+        HotKeyCenter.shared.unregister(id: Self.clipboardKeyID)
+        clipboardKey = wanted
+        if let wanted { HotKeyCenter.shared.register(id: Self.clipboardKeyID, keyCode: wanted.keyCode, modifiers: wanted.modifiers) }
+    }
 
     private func agentsChanged() {
         let waiting = !agents.requests.isEmpty
@@ -176,8 +193,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func hotKeyPressed(_ note: Notification) {
-        guard let id = note.userInfo?["id"] as? UInt32, id == Self.allowKeyID || id == Self.denyKeyID,
-              let request = agents.requests.first else { return }
+        guard let id = note.userInfo?["id"] as? UInt32 else { return }
+        if id == Self.clipboardKeyID {
+            notchController?.showClipboard()
+            return
+        }
+        guard id == Self.allowKeyID || id == Self.denyKeyID, let request = agents.requests.first else { return }
+        // Allow from the keyboard only when you could see the whole command: in the open panel,
+        // or in the closed notch when it fits. Otherwise the shortcut opens the panel to show it.
+        let fits = (request.detail.isEmpty ? request.tool : request.detail).count <= AgentCenter.closedCommandLimit
+        let panelShowing = notchController?.model.isExpanded == true && notchController?.model.tab == .agents
+        if id == Self.allowKeyID, !fits, !panelShowing {
+            notchController?.show(tab: .agents, holdFor: Prefs.agentsTimeout)
+            return
+        }
         let allow = id == Self.allowKeyID
         agents.decide(request, allow ? .allow : .deny)
         notchController?.showPeek(NotchActivity(symbol: allow ? "checkmark.circle.fill" : "xmark.circle.fill", text: allow ? "Allowed" : "Denied", tint: allow ? .good : .info, wide: true, kind: .agents), for: 1.5)
@@ -188,7 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch urgency {
         case .urgent:
             if let request = agents.requests.first {
-                return NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .needsYou, wide: true, detail: agents.label(for: request), subtitle: AgentCenter.verb(for: request.tool), kind: .agents, deadline: request.receivedAt.addingTimeInterval(Prefs.agentsTimeout), code: request.detail.isEmpty ? request.tool : request.detail, keyHint: agents.answerKeysWork ? "⌃⌥⌘Y Allow · ⌃⌥⌘N Deny" : nil)
+                return NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .needsYou, wide: true, detail: agents.label(for: request), subtitle: AgentCenter.verb(for: request.tool), kind: .agents, deadline: request.receivedAt.addingTimeInterval(Prefs.agentsTimeout), code: request.detail.isEmpty ? request.tool : request.detail, keyHint: agents.answerKeysWork ? ((request.detail.isEmpty ? request.tool : request.detail).count <= AgentCenter.closedCommandLimit ? "⌃⌥⌘Y Allow · ⌃⌥⌘N Deny" : "⌃⌥⌘Y Show all · ⌃⌥⌘N Deny") : nil)
             }
             let waiting = agents.sessions.filter { $0.state == .waiting }
             guard !waiting.isEmpty else { return nil }

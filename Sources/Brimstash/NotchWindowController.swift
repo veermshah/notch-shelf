@@ -121,6 +121,12 @@ final class NotchViewModel: ObservableObject {
     @Published var tab: NotchTab = .home
     /// Opens the panel (a click on the closed notch).
     var requestExpand: (() -> Void)?
+    /// Closes the panel (after pasting from the clipboard).
+    var requestCollapse: (() -> Void)?
+    /// Bumped when the clipboard shortcut opens the panel, so the search field takes focus.
+    @Published var clipboardFocusRequest = 0
+    /// The shelf shows Recently Removed instead of the files.
+    @Published var shelfShowsRecent = false
     /// The tab icon under the pointer, whose name shows below it.
     @Published var hoveredTab: NotchTab?
     @Published var activity: NotchActivity?
@@ -141,12 +147,14 @@ final class NotchViewModel: ObservableObject {
     /// The little outward curves where the panel meets the top edge of the screen.
     var earRadius: CGFloat { isExpanded ? 14 : (hasNotch ? 6 : 4) }
 
-    var collapsedSize: CGSize {
+    var collapsedSize: CGSize { collapsedSize(for: activity) }
+
+    func collapsedSize(for activity: NotchActivity?) -> CGSize {
         let ears: CGFloat = (hasNotch ? 6 : 4) * 2
         guard let activity else {
             return CGSize(width: notchSize.width + ears, height: notchSize.height)
         }
-        let bannerHeight: CGFloat = (activity.detail != nil ? 30 : 0) + (activity.code != nil ? 20 : 0)
+        let bannerHeight: CGFloat = (activity.detail != nil ? 30 : 0) + (activity.code != nil ? 34 : 0)
         if hasNotch {
             let side: CGFloat = activity.code != nil ? 110 : 82
             return CGSize(width: notchSize.width + side * 2 + ears, height: notchSize.height + bannerHeight)
@@ -253,6 +261,10 @@ final class NotchWindowController: NSObject {
         layout()
         observeSystem()
         model.requestExpand = { [weak self] in self?.expand() }
+        model.requestCollapse = { [weak self] in
+            self?.holdOpenUntil = nil
+            self?.collapse()
+        }
         shelfKeys.start(
             shelf: services.shelf,
             isShelfShowing: { [weak self] in self?.model.isExpanded == true && self?.model.tab == .shelf },
@@ -527,6 +539,14 @@ final class NotchWindowController: NSObject {
         expand()
     }
 
+    /// The clipboard shortcut: open on Clipboard with the search field ready for typing.
+    /// The panel takes keys without activating Brimstash, so the app you were in still gets the paste.
+    func showClipboard() {
+        show(tab: .clipboard, holdFor: 30)
+        panel?.makeKey()
+        model.clipboardFocusRequest += 1
+    }
+
     func showPeek(_ activity: NotchActivity, for seconds: TimeInterval = 2.5) {
         peek = activity
         recomputeActivity()
@@ -604,14 +624,20 @@ final class NotchWindowController: NSObject {
 
         guard activity != model.activity else { return }
         let oldSize = model.collapsedSize
+        // A bigger window is laid out before the shape animates, so the shape grows out of the notch
+        // instead of sliding in from the window's old left edge.
+        let newSize = model.collapsedSize(for: activity)
+        let grows = newSize.width >= oldSize.width && newSize.height >= oldSize.height
+        if grows, !model.isExpanded, let panel {
+            resizeWithoutAnimation(panel, to: frame(for: newSize))
+        }
         withAnimation(Motion.spring(response: 0.42, dampingFraction: 0.78)) {
             model.activity = activity
         }
         applyVisibility()
-        guard !model.isExpanded, let panel else { return }
-        let newSize = model.collapsedSize
-        if newSize.width >= oldSize.width && newSize.height >= oldSize.height {
-            panel.setFrame(windowFrame(), display: true)
+        guard !model.isExpanded, panel != nil else { return }
+        if grows {
+            // Already sized above.
         } else {
             // Shrink the window after the shape has animated smaller.
             NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(finishCollapse), object: nil)
@@ -708,6 +734,18 @@ final class NotchWindowController: NSObject {
         return frame(for: model.collapsedSize)
     }
 
+    /// Resizes the window and lets SwiftUI lay out the new size right away, outside any animation.
+    private func resizeWithoutAnimation(_ panel: NSPanel, to frame: NSRect) {
+        guard panel.frame != frame else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            panel.setFrame(frame, display: false)
+            panel.contentView?.layoutSubtreeIfNeeded()
+            panel.displayIfNeeded()
+        }
+    }
+
     private func applyFrame() {
         guard let panel else { return }
         let target = windowFrame()
@@ -728,13 +766,18 @@ final class NotchWindowController: NSObject {
         outsideSince = nil
         guard !model.isExpanded, let panel else { return }
         // Grow the window first (it is transparent), then animate the black shape inside it.
-        panel.setFrame(windowFrame(expanded: true), display: true)
+        // The window's new size is laid out before the animation starts; otherwise SwiftUI animates
+        // the shape from the window's old position too, and it looks like it grows from the left.
+        resizeWithoutAnimation(panel, to: windowFrame(expanded: true))
         services.shelf.refresh()
         if Prefs.haptics {
             NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
         }
-        withAnimation(Motion.spring(response: 0.44, dampingFraction: 0.74)) {
-            model.isExpanded = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.model.isExpanded else { return }
+            withAnimation(Motion.spring(response: 0.44, dampingFraction: 0.74)) {
+                self.model.isExpanded = true
+            }
         }
     }
 

@@ -7,7 +7,8 @@ src, dst = sys.argv[1], sys.argv[2]
 K = 2
 # Open tabs: the panel, cropped to 932 x 280 points around the notch.
 opens = {"home": "02-open-home", "music": "03-open-music", "shelf": "04-open-shelf",
-         "calendar": "05-open-calendar", "controls": "09-open-controls", "buddy": "10-open-buddy"}
+         "calendar": "05-open-calendar", "controls": "09-open-controls", "buddy": "10-open-buddy",
+         "agents": "12-open-agents"}
 for name, file in opens.items():
     img = Image.open(f"{src}/{file}.png").convert("RGB")
     w, h = 932 * K, 280 * K
@@ -16,4 +17,6 @@ for name, file in opens.items():
 # Live activity: the song change banner.
 img = Image.open(f"{src}/01b-closed-track-change.png").convert("RGB")
 img.save(f"{dst}/live.jpg", quality=86, optimize=True)
+img = Image.open(f"{src}/13-prompter.png").convert("RGB")
+img.save(f"{dst}/prompter.jpg", quality=86, optimize=True)
 print("Wrote site screens to", dst)

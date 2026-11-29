@@ -18,6 +18,9 @@ final class ShelfStore: ObservableObject {
     @Published private(set) var items: [ShelfItem] = []
     /// Items picked with a click (Command-click adds more) for Quick Look, zipping or dragging out together.
     @Published var selection: Set<UUID> = []
+    /// Recently taken off the shelf (removed, cleared or expired), newest first, so you can put them back.
+    @Published private(set) var recent: [ShelfItem] = []
+    static let recentLimit = 30
 
     private let storeURL: URL
 
@@ -71,13 +74,46 @@ final class ShelfStore: ObservableObject {
 
     func remove(_ item: ShelfItem) {
         items.removeAll { $0.id == item.id }
+        selection.remove(item.id)
+        remember([item])
         save()
     }
 
     func removeAll() {
         guard !items.isEmpty else { return }
+        remember(items)
         items.removeAll()
+        selection = []
         save()
+    }
+
+    /// Puts a recently removed file back on the shelf, if it still exists.
+    func restore(_ item: ShelfItem) {
+        recent.removeAll { $0.id == item.id }
+        saveRecent()
+        add(urls: [item.url])
+    }
+
+    func restoreAll() {
+        let urls = recent.map(\.url)
+        recent.removeAll()
+        saveRecent()
+        add(urls: urls)
+    }
+
+    func forgetRecent() {
+        recent.removeAll()
+        saveRecent()
+    }
+
+    private func remember(_ removed: [ShelfItem]) {
+        let existing = removed.filter { FileManager.default.fileExists(atPath: $0.path) }
+        guard !existing.isEmpty else { return }
+        let paths = Set(existing.map(\.path))
+        recent.removeAll { paths.contains($0.path) }
+        recent.insert(contentsOf: existing.map { var copy = $0; copy.addedAt = Date(); return copy }, at: 0)
+        if recent.count > Self.recentLimit { recent.removeLast(recent.count - Self.recentLimit) }
+        saveRecent()
     }
 
     // MARK: Sharing
@@ -121,6 +157,9 @@ final class ShelfStore: ObservableObject {
                 updated.append(item)
             }
         }
+        // Files that expired (not deleted ones) go to Recently Removed.
+        let kept = Set(updated.map(\.id))
+        remember(items.filter { !kept.contains($0.id) && !$0.path.contains("/.Trash/") })
         if updated != items {
             items = updated
             save()
@@ -129,10 +168,23 @@ final class ShelfStore: ObservableObject {
 
     // MARK: Persistence
 
+    private var recentURL: URL { dataFolder.appendingPathComponent("shelf-recent.json") }
+
     private func load() {
+        if let data = try? Data(contentsOf: recentURL), let decoded = try? JSONDecoder().decode([ShelfItem].self, from: data) {
+            recent = decoded
+        }
         guard let data = try? Data(contentsOf: storeURL),
               let decoded = try? JSONDecoder().decode([ShelfItem].self, from: data) else { return }
         items = decoded
+    }
+
+    /// Written only when something is removed or restored.
+    private func saveRecent() {
+        guard !SnapshotMode.isActive else { return }
+        if let data = try? JSONEncoder().encode(recent) {
+            try? data.write(to: recentURL, options: .atomic)
+        }
     }
 
     private func save() {
@@ -147,5 +199,8 @@ final class ShelfStore: ObservableObject {
 // MARK: Sample data for rendered screenshots
 
 extension ShelfStore {
-    func preview(_ sample: [ShelfItem]) { items = sample }
+    func preview(_ sample: [ShelfItem], recent sampleRecent: [ShelfItem] = []) {
+        items = sample
+        recent = sampleRecent
+    }
 }

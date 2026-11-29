@@ -390,3 +390,109 @@ struct Caption: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 }
+
+// MARK: Clipboard
+
+struct ClipboardSection: View {
+    @AppStorage(Prefs.Key.clipboardEnabled) private var enabled = false
+    @AppStorage(Prefs.Extra.clipboardLimit) private var limit = 200
+    @AppStorage(Prefs.Extra.clipboardHotKey) private var hotKey = HotKeySpec.clipboardDefault.stored
+    @AppStorage(Prefs.Extra.clipboardIgnoredApps) private var ignoredStored: String = ClipboardHistory.defaultIgnoredApps.joined(separator: ",")
+    @State private var recording = false
+    @State private var monitor: Any?
+    @State private var showApps = false
+
+    private var ignored: [String] { ignoredStored.split(separator: ",").map(String.init) }
+
+    var body: some View {
+        Section {
+            Toggle("Keep clipboard history", isOn: $enabled)
+            HStack {
+                Text("Open clipboard history")
+                Spacer()
+                Button(recording ? "Press a shortcut…" : (HotKeySpec(stored: hotKey) ?? .clipboardDefault).title) {
+                    recording ? stopRecording() : startRecording()
+                }
+                .help("Click, then press the keys you want. It needs Control, Option or Command.")
+                if hotKey != HotKeySpec.clipboardDefault.stored {
+                    Button("Reset") { hotKey = HotKeySpec.clipboardDefault.stored }
+                }
+            }
+            Picker("Remember", selection: $limit) {
+                Text("50 items").tag(50)
+                Text("100 items").tag(100)
+                Text("200 items").tag(200)
+                Text("500 items").tag(500)
+            }
+            DisclosureGroup("Never keep copies from \(ignored.count) apps", isExpanded: $showApps) {
+                ForEach(ignored, id: \.self) { bundleID in
+                    HStack {
+                        IgnoredAppLabel(bundleID: bundleID)
+                        Spacer()
+                        Button {
+                            ignoredStored = ignored.filter { $0 != bundleID }.joined(separator: ",")
+                        } label: {
+                            Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                Button("Add App…", action: addApp)
+            }
+        } header: {
+            Text("Clipboard")
+        } footer: {
+            Caption("In the list, Return pastes into the app you were using, Shift-Return pastes as plain text, Command-1 to 9 pastes that item and Command-P pins. Pressing Command-V for you needs Accessibility permission; without it, the item is copied and you paste. History stays in memory; only pinned items are saved on this Mac.")
+        }
+        .onDisappear(perform: stopRecording)
+    }
+
+    private func startRecording() {
+        recording = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == 53 { // Escape cancels
+                stopRecording()
+                return nil
+            }
+            if let spec = HotKeySpec(event: event) {
+                hotKey = spec.stored
+                stopRecording()
+                return nil
+            }
+            NSSound.beep()
+            return nil
+        }
+    }
+
+    private func stopRecording() {
+        recording = false
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+
+    private func addApp() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Ignore"
+        guard panel.runModal() == .OK else { return }
+        let ids = panel.urls.compactMap { Bundle(url: $0)?.bundleIdentifier }
+        ignoredStored = Array(Set(ignored + ids)).sorted().joined(separator: ",")
+    }
+}
+
+private struct IgnoredAppLabel: View {
+    let bundleID: String
+
+    var body: some View {
+        let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+        HStack(spacing: 8) {
+            if let url {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 16, height: 16)
+            }
+            Text(url.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? bundleID)
+                .foregroundStyle(url == nil ? .secondary : .primary)
+        }
+    }
+}

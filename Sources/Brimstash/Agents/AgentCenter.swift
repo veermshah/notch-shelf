@@ -191,6 +191,9 @@ final class AgentCenter: ObservableObject {
 
     // MARK: Helpers
 
+    /// Commands up to this long show whole in the closed notch (it wraps to two lines).
+    static let closedCommandLimit = 110
+
     /// The session's name, with "(2)" on the later one when two share a project folder name.
     func label(forSession id: String) -> String {
         guard let session = sessions.first(where: { $0.id == id }) else { return "Claude Code" }

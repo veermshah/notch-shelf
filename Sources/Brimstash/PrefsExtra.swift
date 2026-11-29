@@ -32,6 +32,10 @@ extension Prefs {
         static let hideFromCapture = "hideFromCapture"
         static let agentsFollowPointer = "agentsFollowPointer"
         static let hoverOpens = "hoverOpens"
+        static let clipboardLimit = "clipboardLimit"
+        static let clipboardIgnoredApps = "clipboardIgnoredApps"
+        static let clipboardHotKey = "clipboardHotKey"
+        static let shelfShake = "shelfShake"
     }
 
     enum FullScreenMode: String, CaseIterable, Identifiable {
@@ -139,6 +143,17 @@ extension Prefs {
     static var agentsFollowPointer: Bool { bool(Extra.agentsFollowPointer, default: true) }
     /// Off: the notch opens on a click instead of when the pointer touches it.
     static var hoverOpens: Bool { bool(Extra.hoverOpens, default: true) }
+    static var clipboardHotKey: HotKeySpec {
+        defaults.string(forKey: Extra.clipboardHotKey).flatMap(HotKeySpec.init(stored:)) ?? .clipboardDefault
+    }
+    static var clipboardLimit: Int { (defaults.object(forKey: Extra.clipboardLimit) as? Int) ?? 200 }
+    /// Apps whose copies are never kept: the password managers, plus any you add.
+    static var clipboardIgnoredApps: Set<String> {
+        let stored = defaults.string(forKey: Extra.clipboardIgnoredApps)
+        return stored == nil ? Set(ClipboardHistory.defaultIgnoredApps) : Set(list(Extra.clipboardIgnoredApps))
+    }
+    /// Shake while dragging a file to open the shelf (off by default; watches mouse drags only while on).
+    static var shelfShake: Bool { bool(Extra.shelfShake, default: false) }
     static var lowDeviceBattery: Double { defaults.object(forKey: Extra.lowDeviceBattery) as? Double ?? 20 }
 }
 

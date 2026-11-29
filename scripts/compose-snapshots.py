@@ -49,8 +49,8 @@ def merged_music():
     out=w.copy(); out.paste(s,(0,0),mask); out.save("music-merged.png")
     return "music-merged.png"
 
-opens=["home","music","shelf","calendar","clipboard","notes","timer","controls","buddy"]
-order={"home":"02","music":"03","shelf":"04","calendar":"05","notes":"06","clipboard":"07","timer":"08","controls":"09","buddy":"10"}
+opens=["home","music","shelf","calendar","clipboard","notes","timer","controls","buddy","agents"]
+order={"home":"02","music":"03","shelf":"04","calendar":"05","notes":"06","clipboard":"07","timer":"08","controls":"09","buddy":"10","agents":"12"}
 for t in opens:
     img=place(screen_top(290),merged_music() if t=="music" else f"{raw}/open-{t}-window.png")
     img.convert("RGB").save(f"{out}/{order[t]}-open-{t}.png",optimize=True)
@@ -59,6 +59,12 @@ for t,n in closed:
     img=place(screen_top(96),f"{raw}/closed-{t}-window.png")
     cw=820*K; x=(img.width-cw)//2
     img.crop((x,0,x+cw,img.height)).convert("RGB").save(f"{out}/{n}-closed-{t}.png",optimize=True)
+# teleprompter strip hanging under the notch
+img=screen_top(200)
+p=Image.open(f"{raw}/prompter-window.png").convert("RGBA")
+img.alpha_composite(p,((img.width-p.width)//2,MB*K))
+cw=820*K; x=(img.width-cw)//2
+img.crop((x,0,x+cw,img.height)).convert("RGB").save(f"{out}/13-prompter.png",optimize=True)
 # onboarding window on the desktop
 W,H=1000*K,720*K
 bg=wallpaper(W,H)

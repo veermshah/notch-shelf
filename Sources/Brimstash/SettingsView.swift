@@ -18,6 +18,7 @@ struct SettingsView: View {
     // Notch
     @AppStorage(Prefs.Key.hoverDelay) private var hoverDelay = 0.1
     @AppStorage(Prefs.Extra.hoverOpens) private var hoverOpens = true
+    @AppStorage(Prefs.Extra.shelfShake) private var shelfShake = false
     @AppStorage(Prefs.Key.haptics) private var haptics = true
     @AppStorage(Prefs.Key.showMusic) private var showMusic = true
     @AppStorage(Prefs.Key.batteryAlerts) private var batteryAlerts = true
@@ -63,6 +64,7 @@ struct SettingsView: View {
                 notchSection
                 musicSection
                 controlsSection
+                ClipboardSection()
                 FeatureToggles()
                 if let updates {
                     UpdateSection(updates: updates)
@@ -144,8 +146,7 @@ struct SettingsView: View {
                 }
             }
             .onChange(of: shelfRetention) { _ in onShelfRetentionChange() }
-            Toggle("Clipboard history (memory only)", isOn: $clipboardEnabled)
-                .help("Keeps the last 200 things you copied, in memory only. Skips passwords and anything that looks like an API key or token.")
+            Toggle("Shake a file while dragging it to open the shelf", isOn: $shelfShake)
             Toggle("Show your calendar", isOn: $calendarEnabled)
                 .onChange(of: calendarEnabled) { enabled in
                     if enabled { calendar.enable() } else { calendar.refresh() }

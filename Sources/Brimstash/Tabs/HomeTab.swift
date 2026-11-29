@@ -410,7 +410,12 @@ struct EventRow: View {
 
 struct ShelfTab: View {
     @ObservedObject var shelf: ShelfStore
+    @ObservedObject var model: NotchViewModel
     var isDropTargeted: Bool
+    private var showingRecent: Bool {
+        get { model.shelfShowsRecent }
+        nonmutating set { model.shelfShowsRecent = newValue }
+    }
 
     var body: some View {
         NotchCard(padding: 12) { content }
@@ -418,82 +423,164 @@ struct ShelfTab: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 12) {
-                CardTitle(text: shelf.items.isEmpty ? "File Shelf" : "File Shelf · \(shelf.items.count)", symbol: "tray.full")
+            HStack(spacing: 10) {
+                CardTitle(text: showingRecent ? "Recently Removed" : (shelf.items.isEmpty ? "File Shelf" : "File Shelf · \(shelf.items.count)"), symbol: showingRecent ? "clock.arrow.circlepath" : "tray.full")
                 Spacer()
-                if !shelf.selection.isEmpty {
-                    Text("\(shelf.selection.count) selected")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Theme.secondary)
-                    Button { ShelfQuickLook.shared.show(shelf.selectedItems) } label: {
-                        Image(systemName: "eye")
+                if showingRecent {
+                    if !shelf.recent.isEmpty {
+                        Button("Restore All") { withAnimation(Theme.spring) { shelf.restoreAll() } }
+                            .buttonStyle(PillButtonStyle())
+                        Button("Forget") { shelf.forgetRecent() }
+                            .buttonStyle(QuietTextButtonStyle())
+                            .help("Clears this list. Your files stay where they are.")
                     }
-                    .buttonStyle(PillButtonStyle())
-                    .help("Quick Look (Space)")
-                    Button { shelf.zip(shelf.selectedItems) } label: {
-                        Image(systemName: "doc.zipper")
-                    }
-                    .buttonStyle(PillButtonStyle())
-                    .help("Zip the selected files")
-                }
-                if !shelf.items.isEmpty {
-                    Button { shelf.airDropAll() } label: {
-                        Label("AirDrop All", systemImage: "dot.radiowaves.left.and.right")
-                    }
-                    .buttonStyle(PillButtonStyle())
-                    .help("Send everything on the shelf with AirDrop")
-                    Button("Clear Shelf") { withAnimation(Theme.spring) { shelf.removeAll() } }
-                        .buttonStyle(QuietTextButtonStyle())
-                        .help("Takes everything off the shelf. Your files stay where they are.")
-                }
-            }
-
-            ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.white.opacity(isDropTargeted ? 0.08 : 0))
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(
-                        Color.white.opacity(isDropTargeted ? 0.55 : (shelf.items.isEmpty ? 0.18 : 0)),
-                        style: StrokeStyle(lineWidth: 1.5, dash: shelf.items.isEmpty || isDropTargeted ? [6, 5] : [])
-                    )
-
-                if shelf.items.isEmpty {
-                    VStack(spacing: 6) {
-                        Image(systemName: "tray.and.arrow.down.fill")
-                            .font(.system(size: 24, weight: .medium))
-                            .symbolRenderingMode(.hierarchical)
-                        Text(isDropTargeted ? "Let go to keep it here" : "Drop files on the notch to keep them here")
-                            .font(.system(size: 12, weight: .medium))
-                        Text("Drag them out anywhere later")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(Theme.tertiary)
-                    }
-                    .foregroundStyle(Color.white.opacity(0.7))
                 } else {
-                    HStack(spacing: 8) {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 4) {
-                                ForEach(shelf.items) { item in
-                                    ShelfItemView(item: item, shelf: shelf)
-                                        .transition(.scale(scale: 0.6).combined(with: .opacity))
-                                }
-                            }
-                            .frame(maxHeight: .infinity)
-                            .animation(Theme.spring, value: shelf.items.map(\.id))
+                    if !shelf.selection.isEmpty {
+                        Text("\(shelf.selection.count) selected")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Theme.secondary)
+                        Button { ShelfQuickLook.shared.show(shelf.selectedItems) } label: {
+                            Image(systemName: "eye")
                         }
-                        .mask(
-                            HStack(spacing: 0) {
-                                Color.black
-                                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 16)
-                            }
-                        )
-                        DropMoreTile()
+                        .buttonStyle(PillButtonStyle())
+                        .help("Quick Look (Space)")
+                        Button { shelf.zip(shelf.selectedItems) } label: {
+                            Image(systemName: "doc.zipper")
+                        }
+                        .buttonStyle(PillButtonStyle())
+                        .help("Zip the selected files")
+                    }
+                    if !shelf.items.isEmpty {
+                        Button { shelf.airDropAll() } label: {
+                            Label("AirDrop All", systemImage: "dot.radiowaves.left.and.right")
+                        }
+                        .buttonStyle(PillButtonStyle())
+                        .help("Send everything on the shelf with AirDrop")
+                        Button("Clear Shelf") { withAnimation(Theme.spring) { shelf.removeAll() } }
+                            .buttonStyle(QuietTextButtonStyle())
+                            .help("Takes everything off the shelf. Your files stay where they are, and Recently Removed can put them back.")
                     }
                 }
+                if !shelf.recent.isEmpty || showingRecent {
+                    Button { withAnimation(Theme.spring) { showingRecent.toggle() } } label: {
+                        Image(systemName: showingRecent ? "tray.full" : "clock.arrow.circlepath")
+                    }
+                    .buttonStyle(CircleIconButtonStyle(size: 22))
+                    .help(showingRecent ? "Back to the shelf" : "Recently removed files")
+                }
             }
-            .scaleEffect(isDropTargeted ? 1.01 : 1)
-            .animation(Theme.spring, value: isDropTargeted)
+
+            if showingRecent {
+                recentStrip
+            } else {
+                shelfStrip
+            }
         }
+    }
+
+    private var recentStrip: some View {
+        Group {
+            if shelf.recent.isEmpty {
+                HintText(text: "Files you take off the shelf show up here for a while, so you can put them back.")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(shelf.recent) { item in
+                            RecentTile(item: item) { withAnimation(Theme.spring) { shelf.restore(item) } }
+                        }
+                    }
+                    .frame(maxHeight: .infinity)
+                }
+            }
+        }
+    }
+
+    private var shelfStrip: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.white.opacity(isDropTargeted ? 0.08 : 0))
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(
+                    Color.white.opacity(isDropTargeted ? 0.55 : (shelf.items.isEmpty ? 0.18 : 0)),
+                    style: StrokeStyle(lineWidth: 1.5, dash: shelf.items.isEmpty || isDropTargeted ? [6, 5] : [])
+                )
+
+            if shelf.items.isEmpty {
+                VStack(spacing: 6) {
+                    Image(systemName: "tray.and.arrow.down.fill")
+                        .font(.system(size: 24, weight: .medium))
+                        .symbolRenderingMode(.hierarchical)
+                    Text(isDropTargeted ? "Let go to keep it here" : "Drop files on the notch to keep them here")
+                        .font(.system(size: 12, weight: .medium))
+                    Text("Drag them out anywhere later, or press Command-V to paste")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Theme.tertiary)
+                }
+                .foregroundStyle(Color.white.opacity(0.7))
+            } else {
+                HStack(spacing: 8) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 4) {
+                            if shelf.items.count > 1 {
+                                ShelfStackTile(shelf: shelf)
+                                Rectangle()
+                                    .fill(Color.white.opacity(0.1))
+                                    .frame(width: 1, height: 56)
+                                    .padding(.horizontal, 4)
+                            }
+                            ForEach(shelf.items) { item in
+                                ShelfItemView(item: item, shelf: shelf)
+                                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                            }
+                        }
+                        .frame(maxHeight: .infinity)
+                        .animation(Theme.spring, value: shelf.items.map(\.id))
+                    }
+                    .mask(
+                        HStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 16)
+                        }
+                    )
+                    DropMoreTile()
+                }
+            }
+        }
+        .scaleEffect(isDropTargeted ? 1.01 : 1)
+        .animation(Theme.spring, value: isDropTargeted)
+    }
+}
+
+/// A recently removed file: click Restore to put it back on the shelf.
+private struct RecentTile: View {
+    let item: ShelfItem
+    var restore: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: item.path))
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 52, height: 52)
+                .opacity(0.75)
+            Text(item.name)
+                .font(.system(size: 11))
+                .foregroundStyle(Color.white.opacity(0.8))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(width: 92)
+            Button("Restore", action: restore)
+                .buttonStyle(PillButtonStyle())
+                .opacity(hover ? 1 : 0.7)
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(hover ? 0.08 : 0)))
+        .onHover { hover = $0 }
+        .help(item.path)
+        .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
     }
 }
 

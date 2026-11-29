@@ -141,13 +141,14 @@ struct CollapsedActivityView: View {
             }
             if let code = activity.code {
                 // The exact command, so you can decide without opening the panel.
-                HStack(spacing: 8) {
+                // Up to two lines, so a chained command like "build && deploy" is never hidden.
+                HStack(alignment: .center, spacing: 8) {
                     Text(code)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(Color.white.opacity(0.78))
-                        .lineLimit(1)
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(Color.white.opacity(0.85))
+                        .lineLimit(2)
                         .truncationMode(.middle)
-                    Spacer(minLength: 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     if let hint = activity.keyHint {
                         Text(hint)
                             .font(.system(size: 10.5))
@@ -156,8 +157,8 @@ struct CollapsedActivityView: View {
                     }
                 }
                 .padding(.horizontal, 18)
-                .frame(height: 20)
-                .padding(.bottom, 2)
+                .frame(height: 30)
+                .padding(.bottom, 4)
             }
         }
     }
@@ -367,13 +368,15 @@ struct ExpandedView: View {
         case .music:
             MusicTab(nowPlaying: services.nowPlaying, audio: services.audio)
         case .shelf:
-            ShelfTab(shelf: services.shelf, isDropTargeted: model.isDropTargeted)
+            ShelfTab(shelf: services.shelf, model: model, isDropTargeted: model.isDropTargeted)
         case .calendar:
             CalendarTab(calendar: services.calendar)
         case .notes:
             NotesTab(notes: services.notes, model: model, prompter: services.prompter)
         case .clipboard:
-            ClipboardTab(clipboard: services.clipboard, model: model)
+            ClipboardTab(clipboard: services.clipboard, model: model, paste: { entry, plain in
+                ClipboardPaster.paste(entry, plain: plain, clipboard: services.clipboard, model: model)
+            })
         case .timer:
             TimerTab(timer: services.timer, eyeBreak: services.eyeBreak)
         case .controls:
