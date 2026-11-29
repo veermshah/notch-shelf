@@ -160,7 +160,8 @@ final class MediaRemoteSource {
         if let title = state["title"] as? String, !title.isEmpty {
             let bundle = (state["parentApplicationBundleIdentifier"] as? String).flatMap { $0.isEmpty ? nil : $0 }
                 ?? (state["bundleIdentifier"] as? String) ?? ""
-            let micros = { (key: String) -> Double? in (state[key] as? NSNumber).map { $0.doubleValue / 1_000_000 } }
+            let values = state
+            let micros = { (key: String) -> Double? in (values[key] as? NSNumber).map { $0.doubleValue / 1_000_000 } }
             let stamp = micros("timestampEpochMicros").map { Date(timeIntervalSince1970: $0) } ?? Date()
             next = Snapshot(
                 bundleID: bundle,
