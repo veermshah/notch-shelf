@@ -53,6 +53,6 @@ To work on it in Xcode: `open Package.swift`, then Run. Running from Xcode skips
 
 ## Known gaps
 
-- Compiles cleanly (no warnings) with Swift 6.1 on a GitHub macOS 15 runner, but it has not yet tried on a real MacBook, so the look, hover feel and drag and drop behaviour may need tuning.
+- Compiles cleanly (no warnings) with Swift 6.1 on a GitHub macOS 15 runner, but it has not been tried on a real MacBook yet, so the look, hover feel and drag and drop behaviour may need tuning.
 - Dragging a file out of the shelf leaves it on the shelf; remove it with the x or Clear.
 - Rebuilding changes the ad hoc signature, so macOS may ask for location permission again after a rebuild.
