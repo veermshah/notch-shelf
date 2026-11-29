@@ -1,19 +1,18 @@
 name: Build
 
+# Compile check on a macOS runner. Kept to one job because macOS minutes
+# count 10x against a private repo's free Actions allowance.
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-14, macos-15]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Swift version
         run: swift --version
       - name: Build app bundle
