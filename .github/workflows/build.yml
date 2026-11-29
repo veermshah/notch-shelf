@@ -1,0 +1,24 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: Build app bundle
+        run: ./scripts/build-app.sh
+      - name: Check bundle
+        run: |
+          plutil -lint "build/Notch Shelf.app/Contents/Info.plist"
+          codesign --verify --verbose "build/Notch Shelf.app"
