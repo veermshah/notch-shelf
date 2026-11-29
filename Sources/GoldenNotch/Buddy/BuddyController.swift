@@ -549,12 +549,7 @@ final class BuddyController: NSObject, ObservableObject {
     // MARK: Speech output (on-device)
 
     private func speak(_ text: String) {
-        let utterance = AVSpeechUtterance(string: text)
-        let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "en-US" }
-        if let best = voices.max(by: { $0.quality.rawValue < $1.quality.rawValue }) {
-            utterance.voice = best
-        }
-        synthesizer.speak(utterance)
+        synthesizer.speak(BuddyVoice.utterance(text))
     }
 
     // MARK: Prompt and parsing

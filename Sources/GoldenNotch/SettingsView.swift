@@ -275,6 +275,7 @@ struct SettingsView: View {
             .sheet(isPresented: $showGuides) { AppGuidesSheet() }
             Toggle("Circle to search (Control-Option-S)", isOn: $circleSearch)
             Toggle("Read answers aloud (on-device voice)", isOn: $buddySpeak)
+            if buddySpeak { BuddyVoiceSettings() }
             Text("Hold Control and Option to talk, let go to ask. Or type in the Buddy tab. Each question is billed to your Anthropic API account. Reading buttons and menus sends their names and shortcuts, never what you typed, and skips password fields. The app and version make answers match what's on your screen; a window title can name a document or website, so turn that off if you'd rather not send it. Apps on the clipboard's ignore list never send a title.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
