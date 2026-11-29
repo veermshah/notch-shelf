@@ -112,7 +112,7 @@ extension ShelfStore {
         let target = madeFolder.appendingPathComponent("\(source.deletingPathExtension().lastPathComponent) smaller.pdf")
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var ok = false
-            if let document = PDFDocument(url: source) {
+            if #available(macOS 13.4, *), let document = PDFDocument(url: source) {
                 ok = document.write(to: target, withOptions: [
                     .saveImagesAsJPEGOption: true,
                     .optimizeImagesForScreenOption: true,

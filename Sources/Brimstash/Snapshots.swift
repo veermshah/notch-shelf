@@ -80,16 +80,30 @@ enum SnapshotRenderer {
         // The menu bar the composites sit under, drawn with the system font and symbols.
         render(MenuBarStrip(), size: CGSize(width: 1512, height: 32), name: "menubar", into: out)
 
-        // First screen of the welcome tour.
-        let onboarding = OnboardingView(
-            weather: services.weather,
-            calendar: services.calendar,
-            buddy: services.buddy,
-            bluetooth: services.bluetooth,
-            onFinish: {}
-        )
-        .environment(\.colorScheme, .dark)
-        render(onboarding, size: CGSize(width: 700, height: 560), name: "onboarding-welcome", into: out, transparent: false, settle: 2.0)
+        // Every step of the welcome tour.
+        for step in OnboardingView.Step.allCases {
+            let onboarding = OnboardingView(
+                weather: services.weather,
+                calendar: services.calendar,
+                buddy: services.buddy,
+                bluetooth: services.bluetooth,
+                onFinish: {},
+                startAt: step
+            )
+            .environment(\.colorScheme, .dark)
+            let name = step == .welcome ? "onboarding-welcome" : "onboarding-\(step)"
+            render(onboarding, size: CGSize(width: 700, height: 560), name: name, into: out, transparent: false, settle: step == .welcome ? 2.0 : 1.0)
+        }
+
+        // The newer Settings tabs.
+        let settings: [(String, AnyView)] = [
+            ("settings-layout", AnyView(LayoutSettings())),
+            ("settings-displays", AnyView(DisplaySettings())),
+            ("settings-agents", AnyView(AgentSettings(agents: services.agents))),
+        ]
+        for (name, view) in settings {
+            render(view.environment(\.colorScheme, .dark).background(Color(white: 0.13)), size: CGSize(width: 560, height: 640), name: name, into: out, transparent: false)
+        }
 
         print("Rendered snapshots to \(out.path)")
     }

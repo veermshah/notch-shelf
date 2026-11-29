@@ -13,6 +13,8 @@ struct OnboardingView: View {
     @ObservedObject var buddy: BuddyController
     @ObservedObject var bluetooth: BluetoothService
     var onFinish: () -> Void
+    /// The step to open on (screenshots render each one).
+    var startAt: Step = .welcome
 
     enum Step: Int, CaseIterable {
         case welcome, shelf, weather, extras, controls, buddy, done
@@ -55,6 +57,7 @@ struct OnboardingView: View {
         .frame(width: 700, height: 560)
         .foregroundStyle(Color.white)
         .environment(\.colorScheme, .dark)
+        .onAppear { if startAt != .welcome { step = startAt } }
     }
 
     private var footer: some View {
