@@ -7,7 +7,7 @@ import SwiftUI
 enum Theme {
     static let cardFill = Color.white.opacity(0.065)
     static let cardStroke = Color.white.opacity(0.06)
-    static let cardRadius: CGFloat = 18
+    static let cardRadius: CGFloat = 13
     static let secondary = Color.white.opacity(0.6)
     static let tertiary = Color.white.opacity(0.42)
     static let spring = Animation.spring(response: 0.38, dampingFraction: 0.8)
@@ -63,10 +63,13 @@ struct CardTitle: View {
 struct PillButtonStyle: ButtonStyle {
     var prominent = false
     var tint: Color = .white
+    /// A fixed width, so a row of pills lines up.
+    var width: CGFloat?
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .frame(width: width.map { $0 - 22 })
             .padding(.horizontal, 11)
             .padding(.vertical, 5)
             .background(
@@ -75,6 +78,29 @@ struct PillButtonStyle: ButtonStyle {
             .foregroundStyle(prominent ? Color.black : Color.white)
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(.spring(response: 0.2, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+/// A small switch drawn by Brimstash itself, so it reads as on or off even when the panel isn't the key window
+/// (the native switch turns gray then, which looks disabled).
+struct NotchSwitchStyle: ToggleStyle {
+    var tint: Color = Color(red: 0.30, green: 0.85, blue: 0.45)
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.75)) { configuration.isOn.toggle() }
+        } label: {
+            Capsule()
+                .fill(configuration.isOn ? tint : Color.white.opacity(0.18))
+                .frame(width: 30, height: 18)
+                .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                    Circle()
+                        .fill(Color.white)
+                        .shadow(color: .black.opacity(0.25), radius: 1, y: 1)
+                        .padding(2)
+                }
+        }
+        .buttonStyle(.plain)
     }
 }
 

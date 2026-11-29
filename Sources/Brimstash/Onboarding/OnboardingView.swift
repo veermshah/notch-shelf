@@ -59,7 +59,10 @@ struct OnboardingView: View {
 
     private var footer: some View {
         HStack {
-            if step != .welcome {
+            if step == .welcome {
+                Button("Skip Tour", action: onFinish)
+                    .buttonStyle(OnboardingButtonStyle(prominent: false))
+            } else {
                 Button("Back") { go(-1) }
                     .buttonStyle(OnboardingButtonStyle(prominent: false))
             }
@@ -98,7 +101,7 @@ private struct WelcomeStep: View {
     var body: some View {
         VStack(spacing: 22) {
             NotchDemo(open: open)
-                .frame(height: 150)
+                .frame(height: 160)
                 .onAppear {
                     withAnimation(.spring(response: 0.6, dampingFraction: 0.75).delay(0.4)) { open = true }
                 }
@@ -106,10 +109,12 @@ private struct WelcomeStep: View {
                 .font(.system(size: 30, weight: .bold, design: .rounded))
             Text("Hover over the notch and it opens into a little panel with a file shelf, the weather, your battery, music, a timer and more. Everything stays on your Mac.")
                 .font(.system(size: 14))
+                .lineSpacing(2)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(Color.white.opacity(0.75))
-                .frame(maxWidth: 460)
+                .foregroundStyle(Color.white.opacity(0.68))
+                .frame(maxWidth: 540)
         }
+        .padding(.bottom, 36)
     }
 }
 
@@ -382,33 +387,72 @@ private struct DoneStep: View {
 // MARK: Pieces
 
 /// A little animated notch that opens to show the panel.
+/// A small picture of the notch opening into the Home panel, drawn with shapes so it never shows real data.
 private struct NotchDemo: View {
     var open: Bool
 
     var body: some View {
         ZStack(alignment: .top) {
-            RoundedRectangle(cornerRadius: 14)
-                .fill(Color.white.opacity(0.06))
-                .frame(width: 420, height: 150)
-            NotchShape(topRadius: open ? 10 : 5, bottomRadius: open ? 22 : 8)
+            LinearGradient(
+                colors: [Color(red: 0.42, green: 0.30, blue: 0.62), Color(red: 0.86, green: 0.48, blue: 0.42), Color(red: 0.35, green: 0.50, blue: 0.95)],
+                startPoint: .bottomLeading,
+                endPoint: .topTrailing
+            )
+            .frame(width: 440, height: 160)
+            .overlay(alignment: .top) {
+                Rectangle().fill(Color.black.opacity(0.18)).frame(height: 12)
+            }
+
+            NotchShape(topRadius: open ? 9 : 4, bottomRadius: open ? 20 : 7)
                 .fill(Color.black)
-                .frame(width: open ? 300 : 110, height: open ? 104 : 22)
+                .frame(width: open ? 360 : 96, height: open ? 120 : 14)
+                .shadow(color: .black.opacity(open ? 0.45 : 0), radius: 10, y: 6)
                 .overlay(alignment: .bottom) {
                     if open {
-                        HStack(spacing: 18) {
-                            Image(systemName: "sun.max.fill").symbolRenderingMode(.multicolor)
-                            Text("72°").font(.system(size: 16, weight: .semibold, design: .rounded))
-                            Image(systemName: "battery.75").foregroundStyle(Color.green)
-                            Image(systemName: "doc.fill")
-                            Image(systemName: "photo.fill")
+                        HStack(spacing: 6) {
+                            miniCard {
+                                HStack(spacing: 7) {
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(LinearGradient(colors: [Color(red: 1, green: 0.66, blue: 0.4), Color(red: 0.85, green: 0.3, blue: 0.5), Color(red: 0.2, green: 0.12, blue: 0.4)], startPoint: .top, endPoint: .bottom))
+                                        .frame(width: 34, height: 34)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Capsule().fill(Color.white.opacity(0.85)).frame(width: 46, height: 5)
+                                        Capsule().fill(Color.white.opacity(0.4)).frame(width: 32, height: 4)
+                                        Capsule().fill(Color(red: 1, green: 0.45, blue: 0.55)).frame(width: 40, height: 3)
+                                    }
+                                }
+                            }
+                            miniCard {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("64°").font(.system(size: 17, weight: .semibold, design: .rounded))
+                                    Image(systemName: "cloud.sun.fill").symbolRenderingMode(.multicolor).font(.system(size: 11))
+                                }
+                            }
+                            miniCard {
+                                ZStack {
+                                    Circle().stroke(Color.white.opacity(0.15), lineWidth: 3)
+                                    Circle().trim(from: 0, to: 0.84)
+                                        .stroke(Color(red: 0.30, green: 0.85, blue: 0.45), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                                        .rotationEffect(.degrees(-90))
+                                }
+                                .frame(width: 30, height: 30)
+                            }
                         }
-                        .font(.system(size: 18))
-                        .padding(.bottom, 22)
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 14)
                         .transition(.opacity)
                     }
                 }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .frame(width: 440, height: 160)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
+    }
+
+    private func miniCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .frame(maxWidth: .infinity, minHeight: 58, maxHeight: 58)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.08)))
     }
 }
 

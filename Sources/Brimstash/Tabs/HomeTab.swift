@@ -13,7 +13,11 @@ struct HomeTab: View {
                 .frame(width: 318)
             WeatherCard(weather: services.weather, openSettings: openSettings)
                 .frame(width: 176)
-            TodayCard(calendar: services.calendar, battery: services.battery, showTab: showTab)
+            VStack(spacing: 10) {
+                TodayCard(calendar: services.calendar, showTab: showTab)
+                BatteryCard(battery: services.battery)
+                    .frame(height: 56)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -33,26 +37,26 @@ struct MiniPlayerCard: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 12) {
                         ArtworkView(image: nowPlaying.artwork, fallbackIcon: track.player.icon, size: 72, radius: 14, glow: tint)
-                            .overlay(alignment: .bottomTrailing) {
+                            .onTapGesture { showTab(.music) }
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 8) {
+                                Text(track.title)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .lineLimit(1)
+                                if track.isPlaying {
+                                    EqualizerBars(color: tint, barCount: 4, maxHeight: 10)
+                                }
+                            }
+                            HStack(spacing: 5) {
                                 if nowPlaying.artwork != nil {
                                     Image(nsImage: track.player.icon)
                                         .resizable()
-                                        .frame(width: 20, height: 20)
-                                        .offset(x: 5, y: 5)
+                                        .frame(width: 13, height: 13)
                                 }
-                            }
-                            .onTapGesture { showTab(.music) }
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(track.title)
-                                .font(.system(size: 14, weight: .semibold))
-                                .lineLimit(1)
-                            Text(track.artist)
-                                .font(.system(size: 12))
-                                .foregroundStyle(Theme.secondary)
-                                .lineLimit(1)
-                            Spacer(minLength: 0)
-                            if track.isPlaying {
-                                EqualizerBars(color: tint, barCount: 5, maxHeight: 12)
+                                Text(track.artist)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Theme.secondary)
+                                    .lineLimit(1)
                             }
                         }
                         .frame(height: 72)
@@ -182,7 +186,6 @@ struct CompactLabelStyle: LabelStyle {
 
 struct TodayCard: View {
     @ObservedObject var calendar: CalendarService
-    @ObservedObject var battery: BatteryMonitor
     var showTab: (NotchTab) -> Void
     @AppStorage(Prefs.Key.calendarEnabled) private var calendarEnabled = false
 
@@ -220,20 +223,36 @@ struct TodayCard: View {
                 }
 
                 Spacer(minLength: 0)
+            }
+        }
+    }
+}
 
-                if battery.state.hasBattery {
-                    HStack(spacing: 8) {
-                        BatteryRing(state: battery.state, size: 26)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("\(battery.state.percent)%")
-                                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                            Text(battery.state.summary)
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(Theme.secondary)
-                                .lineLimit(1)
-                        }
+/// Battery on its own small card: a ring in the battery's color, the percent and the time left.
+struct BatteryCard: View {
+    @ObservedObject var battery: BatteryMonitor
+
+    var body: some View {
+        NotchCard(padding: 10) {
+            if battery.state.hasBattery {
+                HStack(spacing: 10) {
+                    BatteryRing(state: battery.state, size: 32)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("\(battery.state.percent)%")
+                            .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
+                        Text(battery.state.summary)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.secondary)
+                            .lineLimit(1)
                     }
+                    Spacer(minLength: 0)
                 }
+                .frame(maxHeight: .infinity)
+            } else {
+                Label("On power adapter", systemImage: "powerplug.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.secondary)
+                    .frame(maxHeight: .infinity)
             }
         }
     }
@@ -245,10 +264,10 @@ struct BatteryRing: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(Color.white.opacity(0.14), lineWidth: size * 0.13)
+            Circle().stroke(Color.white.opacity(0.15), lineWidth: 4)
             Circle()
                 .trim(from: 0, to: CGFloat(state.percent) / 100)
-                .stroke(color, style: StrokeStyle(lineWidth: size * 0.13, lineCap: .round))
+                .stroke(color, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             if state.isCharging || state.isPluggedIn {
                 Image(systemName: "bolt.fill")
@@ -264,7 +283,7 @@ struct BatteryRing: View {
         if state.isCharging || state.isPluggedIn { return ActivityTint.green.color() }
         if state.percent <= 10 { return ActivityTint.red.color() }
         if state.percent <= 20 { return ActivityTint.orange.color() }
-        return .white
+        return ActivityTint.green.color()
     }
 }
 
@@ -273,7 +292,7 @@ struct EventRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            RoundedRectangle(cornerRadius: 2)
+            RoundedRectangle(cornerRadius: 1.5)
                 .fill(event.color.map { Color(nsColor: $0) } ?? ActivityTint.blue.color())
                 .frame(width: 3, height: 28)
             VStack(alignment: .leading, spacing: 1) {
@@ -281,10 +300,11 @@ struct EventRow: View {
                     .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
                 Text(timeText)
-                    .font(.system(size: 10.5))
+                    .font(.system(size: 11))
                     .foregroundStyle(event.isNow ? ActivityTint.green.color() : Theme.secondary)
             }
         }
+        .opacity(event.end < Date() && !event.isAllDay ? 0.45 : 1)
     }
 
     private var timeText: String {
@@ -339,14 +359,15 @@ struct ShelfTab: View {
                     .foregroundStyle(Color.white.opacity(0.7))
                 } else {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 6) {
                             ForEach(shelf.items) { item in
                                 ShelfItemView(item: item, shelf: shelf)
                                     .transition(.scale(scale: 0.6).combined(with: .opacity))
                             }
+                            DropMoreTile()
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
+                        .padding(.horizontal, 10)
+                        .frame(maxHeight: .infinity)
                         .animation(Theme.spring, value: shelf.items.map(\.id))
                     }
                 }
@@ -363,19 +384,25 @@ struct ShelfItemView: View {
     @State private var isHovering = false
 
     var body: some View {
-        VStack(spacing: 5) {
+        VStack(spacing: 3) {
             Image(nsImage: NSWorkspace.shared.icon(forFile: item.path))
                 .resizable()
                 .interpolation(.high)
-                .frame(width: 54, height: 54)
+                .frame(width: 62, height: 62)
                 .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
             Text(item.name)
-                .font(.system(size: 10.5, weight: .medium))
-                .lineLimit(1)
+                .font(.system(size: 11))
+                .foregroundStyle(Color.white.opacity(0.88))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
                 .truncationMode(.middle)
-                .frame(width: 76)
+                .frame(width: 88, height: 28, alignment: .top)
+            Text(item.url.pathExtension.uppercased())
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(Theme.tertiary)
         }
-        .padding(6)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 6)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(Color.white.opacity(isHovering ? 0.1 : 0))
@@ -416,5 +443,23 @@ struct ShelfItemView: View {
             Divider()
             Button("Remove from Shelf") { shelf.remove(item) }
         }
+    }
+}
+
+/// The last spot on the shelf: a dashed outline that says more files can go here.
+private struct DropMoreTile: View {
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "plus")
+                .font(.system(size: 16, weight: .medium))
+            Text("Drop more")
+                .font(.system(size: 10.5))
+        }
+        .foregroundStyle(Color.white.opacity(0.35))
+        .frame(width: 88, height: 104)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.14), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+        )
     }
 }

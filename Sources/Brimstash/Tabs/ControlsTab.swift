@@ -117,7 +117,8 @@ private struct BluetoothCard: View {
     var body: some View {
         NotchCard(padding: 10) {
             VStack(alignment: .leading, spacing: 6) {
-                CardTitle(text: "Bluetooth", symbol: "dot.radiowaves.left.and.right")
+                CardTitle(text: "Bluetooth", symbol: "wave.3.right")
+                    .frame(height: 20)
                 if !enabled {
                     HintText(text: "Connect paired headphones, keyboards and more with one click, and see when they connect.")
                     Button("Turn On") {
@@ -135,19 +136,25 @@ private struct BluetoothCard: View {
                                     HStack(spacing: 8) {
                                         Image(systemName: device.symbol)
                                             .font(.system(size: 11, weight: .semibold))
-                                            .foregroundStyle(device.isConnected ? Color.black : Color.white)
+                                            .foregroundStyle(device.isConnected ? Color.white : Color.white.opacity(0.6))
                                             .frame(width: 24, height: 24)
                                             .background(Circle().fill(device.isConnected ? ActivityTint.blue.color() : Color.white.opacity(0.1)))
                                         Text(device.name)
-                                            .font(.system(size: 12, weight: .medium))
+                                            .font(.system(size: 12))
                                             .lineLimit(1)
                                         Spacer(minLength: 4)
                                         if bluetooth.busyID == device.id {
                                             ProgressView().controlSize(.mini)
+                                        } else if device.isConnected {
+                                            Text("Connected")
+                                                .font(.system(size: 10.5))
+                                                .foregroundStyle(Theme.tertiary)
                                         } else {
-                                            Text(device.isConnected ? "Connected" : "Connect")
-                                                .font(.system(size: 10, weight: .medium))
-                                                .foregroundStyle(device.isConnected ? ActivityTint.blue.color() : Theme.tertiary)
+                                            Text("Connect")
+                                                .font(.system(size: 10.5, weight: .medium))
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 3)
+                                                .background(Capsule().fill(Color.white.opacity(0.14)))
                                         }
                                     }
                                     .padding(.vertical, 2)
@@ -172,6 +179,7 @@ private struct ShortcutsCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     CardTitle(text: "Shortcuts", symbol: "square.stack.3d.up.fill")
+                        .frame(height: 20)
                     Spacer()
                     if let result = shortcuts.lastResult {
                         Text(result)
@@ -188,31 +196,59 @@ private struct ShortcutsCard: View {
                     HintText(text: "Your Shortcuts show up here. Make some in the Shortcuts app.")
                 } else {
                     ScrollView(.vertical, showsIndicators: false) {
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5)], spacing: 5) {
+                        VStack(spacing: 3) {
                             ForEach(shortcuts.names, id: \.self) { name in
-                                Button { shortcuts.run(name) } label: {
-                                    HStack(spacing: 5) {
-                                        if shortcuts.running == name {
-                                            ProgressView().controlSize(.mini)
-                                        } else {
-                                            Image(systemName: "play.fill").font(.system(size: 8, weight: .bold))
-                                        }
-                                        Text(name)
-                                            .font(.system(size: 11, weight: .medium))
-                                            .lineLimit(1)
-                                        Spacer(minLength: 0)
-                                    }
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 6)
-                                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.08)))
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
+                                ShortcutRow(name: name, isRunning: shortcuts.running == name) { shortcuts.run(name) }
                             }
                         }
+                        .padding(.bottom, 14)
                     }
+                    .mask(
+                        VStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 14)
+                        }
+                    )
                 }
             }
         }
+    }
+}
+
+/// One shortcut: its full name, with a run button that shows on hover.
+private struct ShortcutRow: View {
+    let name: String
+    let isRunning: Bool
+    var run: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: run) {
+            HStack(spacing: 8) {
+                Image(systemName: "square.stack.3d.up.fill")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.5))
+                    .frame(width: 18, height: 18)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white.opacity(0.1)))
+                Text(name)
+                    .font(.system(size: 12))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
+                if isRunning {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(Color.white.opacity(isHovering ? 0.9 : 0.3))
+                }
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 26)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(isHovering ? 0.1 : 0.04)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
     }
 }

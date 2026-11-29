@@ -21,15 +21,15 @@ enum NotchTab: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .home: return "house.fill"
+        case .home: return "house"
         case .music: return "music.note"
-        case .shelf: return "tray.full.fill"
+        case .shelf: return "tray.full"
         case .calendar: return "calendar"
         case .notes: return "note.text"
-        case .clipboard: return "doc.on.clipboard.fill"
+        case .clipboard: return "doc.on.clipboard"
         case .timer: return "timer"
-        case .controls: return "switch.2"
-        case .mirror: return "camera.fill"
+        case .controls: return "slider.horizontal.3"
+        case .mirror: return "camera"
         case .buddy: return "sparkles"
         }
     }
@@ -82,6 +82,8 @@ struct NotchActivity: Equatable {
     var level: Double?
     /// A line that drops down below the notch, like a notification banner.
     var detail: String?
+    /// Quieter text after the banner line, like the artist after a song title.
+    var subtitle: String?
 }
 
 /// Shared state between the window controller and the SwiftUI views.
@@ -111,7 +113,7 @@ final class NotchViewModel: ObservableObject {
         }
         let bannerHeight: CGFloat = activity.detail != nil ? 30 : 0
         if hasNotch {
-            let side: CGFloat = activity.detail != nil ? 110 : (activity.wide ? 96 : 44)
+            let side: CGFloat = (activity.wide || activity.detail != nil) ? 96 : 54
             return CGSize(width: notchSize.width + side * 2 + ears, height: notchSize.height + bannerHeight)
         }
         let width: CGFloat = activity.detail != nil ? 320 : (activity.wide ? 240 : 150)
@@ -263,7 +265,7 @@ final class NotchWindowController: NSObject {
             ), for: 3)
         }
         services.calendar.onEventStart = { [weak self] event in
-            self?.showPeek(NotchActivity(symbol: "calendar", text: "Now", tint: .red, wide: true, detail: event.title), for: 6)
+            self?.showPeek(NotchActivity(symbol: "calendar", text: "Starting", tint: .red, wide: true, detail: event.title), for: 6)
         }
         services.eyeBreak.onBreakStart = { [weak self] in
             if Prefs.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now) }
@@ -394,8 +396,8 @@ final class NotchWindowController: NSObject {
 
     private func trackChanged(_ track: NowPlayingService.Track?) {
         guard Prefs.trackChangePeek, Prefs.showMusic, let track, track.isPlaying, !model.isExpanded else { return }
-        let line = track.artist.isEmpty ? track.title : "\(track.title), \(track.artist)"
-        showPeek(NotchActivity(symbol: "music.note", tint: .accent, wide: true, showsBars: true, showsArtwork: true, detail: line), for: 3.5)
+        showPeek(NotchActivity(symbol: "music.note", tint: .accent, wide: true, showsBars: true, showsArtwork: true,
+                               detail: track.title, subtitle: track.artist.isEmpty ? nil : track.artist), for: 3.5)
     }
 
     private func shelfCountChanged(_ count: Int) {

@@ -15,72 +15,78 @@ struct MusicTab: View {
                 ArtworkView(image: nowPlaying.artwork, fallbackIcon: track.player.icon, size: 148, radius: 22, glow: tint)
                     .animation(.spring(response: 0.5, dampingFraction: 0.8), value: nowPlaying.artwork != nil)
 
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(track.title)
-                                .font(.system(size: 17, weight: .bold))
-                                .lineLimit(1)
-                            Text(track.album.isEmpty ? track.artist : "\(track.artist) · \(track.album)")
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(Theme.secondary)
-                                .lineLimit(1)
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(track.title)
+                            .font(.system(size: 17, weight: .bold))
+                            .lineLimit(1)
+                        if track.isPlaying {
+                            EqualizerBars(color: tint, barCount: 4, maxHeight: 12)
                         }
-                        Spacer(minLength: 8)
-                        if nowPlaying.lyrics != nil {
-                            Button {
-                                withAnimation(Theme.spring) { showLyrics.toggle() }
-                            } label: {
-                                Image(systemName: "quote.bubble.fill")
-                                    .foregroundStyle(showLyrics ? tint : Color.white.opacity(0.6))
-                            }
-                            .buttonStyle(CircleIconButtonStyle(size: 26, filled: showLyrics))
-                            .help("Lyrics")
-                        }
-                        OutputMenu(audio: audio)
                     }
+                    Text(track.album.isEmpty ? track.artist : "\(track.artist) · \(track.album)")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Theme.secondary)
+                        .lineLimit(1)
+                        .padding(.top, 3)
 
                     if showLyrics, let lyrics = nowPlaying.lyrics {
                         ScrollView(.vertical, showsIndicators: false) {
                             Text(lyrics)
                                 .font(.system(size: 13, weight: .semibold, design: .rounded))
                                 .foregroundStyle(tint)
+                                .lineSpacing(3)
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 8)
                         }
                         .mask(LinearGradient(colors: [.clear, .black, .black, .clear], startPoint: .top, endPoint: .bottom))
+                        .padding(.top, 6)
                         .transition(.opacity)
-                    } else {
-                        Spacer(minLength: 0)
-                        if let duration = track.duration, duration > 0 {
-                            TimelineView(.periodic(from: .now, by: 1)) { context in
-                                let elapsed = track.elapsed(at: context.date)
-                                VStack(spacing: 2) {
-                                    Scrubber(elapsed: elapsed, duration: duration, tint: tint) { seconds in
-                                        nowPlaying.seek(to: seconds)
-                                    }
-                                    HStack {
-                                        Text(TimeText.clock(elapsed))
-                                        Spacer()
-                                        Text("-" + TimeText.clock(max(duration - elapsed, 0)))
-                                    }
-                                    .font(.system(size: 10, weight: .medium, design: .rounded).monospacedDigit())
-                                    .foregroundStyle(Theme.tertiary)
+                    } else if let duration = track.duration, duration > 0 {
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            let elapsed = track.elapsed(at: context.date)
+                            VStack(spacing: 4) {
+                                Scrubber(elapsed: elapsed, duration: duration, tint: tint) { seconds in
+                                    nowPlaying.seek(to: seconds)
                                 }
+                                HStack {
+                                    Text(TimeText.clock(elapsed))
+                                    Spacer()
+                                    Text("-" + TimeText.clock(max(duration - elapsed, 0)))
+                                }
+                                .font(.system(size: 10.5, weight: .medium, design: .rounded).monospacedDigit())
+                                .foregroundStyle(Theme.tertiary)
                             }
                         }
-                        HStack {
-                            Spacer()
-                            MediaControls(nowPlaying: nowPlaying, isPlaying: track.isPlaying, size: 19)
-                            Spacer()
-                        }
-                        .overlay(alignment: .trailing) {
-                            if track.isPlaying {
-                                EqualizerBars(color: tint, barCount: 5, maxHeight: 16)
+                        .padding(.top, 16)
+                    }
+
+                    HStack(spacing: 6) {
+                        Spacer()
+                        MediaControls(nowPlaying: nowPlaying, isPlaying: track.isPlaying, size: 18)
+                        Spacer()
+                    }
+                    .overlay(alignment: .trailing) {
+                        HStack(spacing: 6) {
+                            if nowPlaying.lyrics != nil {
+                                Button {
+                                    withAnimation(Theme.spring) { showLyrics.toggle() }
+                                } label: {
+                                    Image(systemName: "quote.bubble.fill")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(showLyrics ? tint : Color.white.opacity(0.75))
+                                        .frame(width: 26, height: 26)
+                                        .background(Circle().fill(Color.white.opacity(showLyrics ? 0.16 : 0.1)))
+                                }
+                                .buttonStyle(.plain)
+                                .help("Lyrics")
                             }
+                            OutputMenu(audio: audio)
                         }
                     }
+                    .padding(.top, 10)
                 }
-                .frame(maxHeight: .infinity, alignment: .top)
+                .frame(maxHeight: .infinity, alignment: .center)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(alignment: .leading) {
@@ -169,27 +175,28 @@ struct CalendarTab: View {
             HintText(text: "Calendar access is off. Allow it in System Settings, Privacy & Security, Calendars.")
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
                 MonthGrid(calendar: calendar)
-                    .frame(width: 250)
-                VStack(alignment: .leading, spacing: 7) {
-                    Text(dayTitle)
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
-                    if calendar.dayEvents.isEmpty {
-                        Text("No events")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.secondary)
-                    } else {
-                        ScrollView(.vertical, showsIndicators: false) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                ForEach(calendar.dayEvents) { event in
-                                    EventRow(event: event)
+                    .frame(width: 300)
+                NotchCard(padding: 12) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(dayTitle)
+                            .font(.system(size: 13, weight: .semibold))
+                        if calendar.dayEvents.isEmpty {
+                            Text("No events")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.secondary)
+                        } else {
+                            ScrollView(.vertical, showsIndicators: false) {
+                                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .leading), GridItem(.flexible(), alignment: .leading)], alignment: .leading, spacing: 10) {
+                                    ForEach(calendar.dayEvents) { event in
+                                        EventRow(event: event)
+                                    }
                                 }
                             }
                         }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
             .onAppear { calendar.enable() }
         }
@@ -206,18 +213,25 @@ struct CalendarTab: View {
 private struct MonthGrid: View {
     @ObservedObject var calendar: CalendarService
 
+    /// One day in the grid. Days from the months before and after fill the first and last weeks, dimmed.
+    private struct Cell: Identifiable {
+        let id: String
+        let date: Date
+        let day: Int
+        let inMonth: Bool
+    }
+
     var body: some View {
         let cal = Calendar.current
         let month = calendar.shownMonth
-        let days = cal.range(of: .day, in: .month, for: month) ?? 1..<31
-        let firstWeekday = cal.component(.weekday, from: month)
-        let leading = (firstWeekday - cal.firstWeekday + 7) % 7
+        let weeks = Self.weeks(for: month, calendar: cal)
         let symbols = Self.weekdaySymbols(calendar: cal)
+        let rowHeight: CGFloat = weeks.count > 5 ? 19 : 22
 
-        VStack(spacing: 4) {
+        VStack(spacing: 0) {
             HStack {
                 Text(month.formatted(.dateTime.month(.wide).year()))
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                    .font(.system(size: 13, weight: .semibold))
                 Spacer()
                 Button { calendar.moveMonth(by: -1) } label: { Image(systemName: "chevron.left") }
                     .buttonStyle(CircleIconButtonStyle(size: 20))
@@ -225,49 +239,73 @@ private struct MonthGrid: View {
                     .buttonStyle(CircleIconButtonStyle(size: 20))
             }
             .font(.system(size: 10, weight: .bold))
+            .frame(height: 20)
 
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 2) {
+            HStack(spacing: 0) {
                 ForEach(Array(symbols.enumerated()), id: \.offset) { _, symbol in
                     Text(symbol)
-                        .font(.system(size: 9, weight: .bold))
+                        .font(.system(size: 9.5, weight: .semibold))
                         .foregroundStyle(Theme.tertiary)
+                        .frame(maxWidth: .infinity)
                 }
-                ForEach(0..<leading, id: \.self) { index in
-                    Color.clear.frame(height: 18).id("pad\(index)")
+            }
+            .padding(.top, 6)
+            .padding(.bottom, 4)
+
+            ForEach(weeks.indices, id: \.self) { row in
+                HStack(spacing: 0) {
+                    ForEach(weeks[row]) { cell in
+                        dayCell(cell, size: rowHeight)
+                            .frame(maxWidth: .infinity)
+                    }
                 }
-                ForEach(Array(days), id: \.self) { day in
-                    dayCell(day, month: month)
-                }
+                .frame(height: rowHeight)
             }
         }
     }
 
-    private func dayCell(_ day: Int, month: Date) -> some View {
+    private func dayCell(_ cell: Cell, size: CGFloat) -> some View {
         let cal = Calendar.current
-        let date = cal.date(byAdding: .day, value: day - 1, to: month) ?? month
-        let isToday = cal.isDateInToday(date)
-        let isSelected = cal.isDate(date, inSameDayAs: calendar.selectedDay)
+        let isToday = cal.isDateInToday(cell.date)
+        let isSelected = cal.isDate(cell.date, inSameDayAs: calendar.selectedDay)
+        let busy = cell.inMonth && calendar.busyDays.contains(cell.day)
+        let circle = size - 5
         return Button {
-            withAnimation(Theme.spring) { calendar.select(day: date) }
+            withAnimation(Theme.spring) { calendar.select(day: cell.date) }
         } label: {
-            VStack(spacing: 1) {
-                Text("\(day)")
-                    .font(.system(size: 10.5, weight: isToday ? .heavy : .medium, design: .rounded))
-                    .foregroundStyle(isToday ? Color.black : Color.white.opacity(0.88))
-                    .frame(width: 20, height: 16)
-                    .background(
-                        Circle()
-                            .fill(isToday ? ActivityTint.red.color() : (isSelected ? Color.white.opacity(0.2) : .clear))
-                            .frame(width: 19, height: 19)
-                    )
-                Circle()
-                    .fill(Color.white.opacity(calendar.busyDays.contains(day) ? 0.55 : 0))
-                    .frame(width: 3, height: 3)
-            }
-            .frame(height: 20)
-            .contentShape(Rectangle())
+            Text("\(cell.day)")
+                .font(.system(size: 11, weight: isToday ? .bold : .regular, design: .rounded).monospacedDigit())
+                .foregroundStyle(isToday ? Color.white : Color.white.opacity(cell.inMonth ? 0.88 : 0.28))
+                .frame(width: circle, height: circle)
+                .background(
+                    Circle().fill(isToday ? ActivityTint.red.color() : (isSelected ? Color.white.opacity(0.18) : .clear))
+                )
+                .overlay(alignment: .bottom) {
+                    Circle()
+                        .fill(isToday ? Color.white : Color.white.opacity(0.55))
+                        .frame(width: 3, height: 3)
+                        .offset(y: 4)
+                        .opacity(busy ? 1 : 0)
+                }
+                .frame(height: size)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// The month laid out as whole weeks, starting on the user's first weekday.
+    private static func weeks(for month: Date, calendar cal: Calendar) -> [[Cell]] {
+        let days = cal.range(of: .day, in: .month, for: month)?.count ?? 30
+        let firstWeekday = cal.component(.weekday, from: month)
+        let leading = (firstWeekday - cal.firstWeekday + 7) % 7
+        let total = Int((Double(leading + days) / 7).rounded(.up)) * 7
+        var cells: [Cell] = []
+        for index in 0..<total {
+            let date = cal.date(byAdding: .day, value: index - leading, to: month) ?? month
+            let inMonth = index >= leading && index < leading + days
+            cells.append(Cell(id: "d\(index)", date: date, day: cal.component(.day, from: date), inMonth: inMonth))
+        }
+        return stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<min($0 + 7, cells.count)]) }
     }
 
     private static func weekdaySymbols(calendar: Calendar) -> [String] {

@@ -40,7 +40,9 @@ struct NotesTab: View {
                 }
                 TextEditor(text: $notes.text)
                     .font(.system(size: 13))
+                    .lineSpacing(3)
                     .scrollContentBackground(.hidden)
+                    .scrollIndicators(.never)
                     .focused($focused)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 7)
@@ -94,7 +96,7 @@ struct ClipboardTab: View {
                 HintText(text: "Copy some text and it shows up here.")
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
-                    LazyVStack(alignment: .leading, spacing: 3) {
+                    LazyVStack(alignment: .leading, spacing: 4) {
                         ForEach(filtered) { entry in
                             Button {
                                 clipboard.copy(entry)
@@ -102,7 +104,7 @@ struct ClipboardTab: View {
                             } label: {
                                 HStack(spacing: 8) {
                                     Text(entry.preview)
-                                        .font(.system(size: 12))
+                                        .font(.system(size: 12.5))
                                         .lineLimit(1)
                                         .truncationMode(.tail)
                                     Spacer(minLength: 8)
@@ -112,14 +114,22 @@ struct ClipboardTab: View {
                                         .lineLimit(1)
                                 }
                                 .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
+                                .padding(.vertical, 7)
                                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.06)))
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                         }
                     }
+                    .padding(.bottom, 18)
                 }
+                .mask(
+                    VStack(spacing: 0) {
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 22)
+                    }
+                )
             }
         }
         .onChange(of: searching) { value in model.isTyping = value }
@@ -149,7 +159,7 @@ struct TimerTab: View {
                     VStack(alignment: .leading, spacing: 8) {
                         CardTitle(text: "Timer", symbol: "timer")
                         ZStack {
-                            Circle().stroke(Color.white.opacity(0.1), lineWidth: 6)
+                            Circle().stroke(Color.white.opacity(0.14), lineWidth: 6)
                             Circle()
                                 .trim(from: 0, to: progress)
                                 .stroke(ActivityTint.orange.color(), style: StrokeStyle(lineWidth: 6, lineCap: .round))
@@ -163,12 +173,22 @@ struct TimerTab: View {
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         if timer.isRunning {
-                            Button(timer.isPaused ? "Resume" : "Pause") { timer.togglePause() }
-                                .buttonStyle(PillButtonStyle(prominent: true, tint: ActivityTint.orange.color()))
-                            Button("+1 min") { timer.addMinute() }
-                                .buttonStyle(PillButtonStyle())
-                            Button("Cancel") { timer.cancel() }
-                                .buttonStyle(PillButtonStyle())
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(timer.isPaused ? "Paused" : "Ends at \(TimeText.shortTime(Date().addingTimeInterval(timer.remaining)))")
+                                    .font(.system(size: 15, weight: .semibold))
+                                Text("\(Int((timer.total / 60).rounded())) minute timer")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(Theme.secondary)
+                            }
+                            Spacer(minLength: 0)
+                            HStack(spacing: 6) {
+                                Button(timer.isPaused ? "Resume" : "Pause") { timer.togglePause() }
+                                    .buttonStyle(PillButtonStyle(prominent: true, tint: ActivityTint.orange.color(), width: 72))
+                                Button("+1 min") { timer.addMinute() }
+                                    .buttonStyle(PillButtonStyle(width: 72))
+                                Button("Cancel") { timer.cancel() }
+                                    .buttonStyle(PillButtonStyle(width: 72))
+                            }
                         } else {
                             LazyVGrid(columns: Array(repeating: GridItem(.fixed(58), spacing: 6), count: 4), spacing: 6) {
                                 ForEach(presets, id: \.self) { minutes in
@@ -183,6 +203,7 @@ struct TimerTab: View {
                         }
                     }
                     .padding(.top, 20)
+                    .frame(maxHeight: .infinity, alignment: .topLeading)
                 }
             }
             .frame(width: 410)
@@ -193,13 +214,11 @@ struct TimerTab: View {
                         CardTitle(text: "Eye Breaks", symbol: "eye.fill")
                         Spacer()
                         Toggle("", isOn: $eyeBreaks)
-                            .toggleStyle(.switch)
-                            .controlSize(.mini)
+                            .toggleStyle(NotchSwitchStyle())
                             .labelsHidden()
                     }
                     Text("20-20-20")
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
-                        .foregroundStyle(ActivityTint.cyan.color())
+                        .font(.system(size: 22, weight: .semibold, design: .rounded))
                     Text("Every 20 minutes at your Mac, look at something 20 feet away for 20 seconds.")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.secondary)
@@ -216,7 +235,8 @@ struct TimerTab: View {
                             } else {
                                 if let next = eyeBreak.nextBreak {
                                     Text("Next in \(max(Int(next.timeIntervalSinceNow / 60), 0)) min")
-                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(Theme.secondary)
                                 }
                                 Spacer()
                                 Button("Break Now") { eyeBreak.startBreakNow() }

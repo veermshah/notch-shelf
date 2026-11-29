@@ -36,10 +36,23 @@ def screen_top(height_pt):
 def place(img,panel):
     p=Image.open(panel); img.alpha_composite(p,((img.width-p.width)//2,0)); return img
 
+def merged_music():
+    # The offscreen-window capture clips large blurs (the album glow); SwiftUI's renderer draws them right
+    # but leaves yellow boxes where AppKit controls sit. Use SwiftUI's pixels inside the panel, except near those boxes.
+    from PIL import ImageChops
+    w=Image.open(f"{raw}/open-music-window.png").convert("RGBA"); s=Image.open(f"{raw}/open-music-swiftui.png").convert("RGBA")
+    r,g,b,a=s.split()
+    yellow=ImageChops.multiply(ImageChops.multiply(r.point(lambda v:255 if v>200 else 0),g.point(lambda v:255 if v>140 else 0)),b.point(lambda v:255 if v<90 else 0))
+    yellow=yellow.filter(ImageFilter.MaxFilter(17))
+    inside=w.getchannel("A").point(lambda v:255 if v==255 else 0)
+    mask=ImageChops.subtract(inside,yellow)
+    out=w.copy(); out.paste(s,(0,0),mask); out.save("music-merged.png")
+    return "music-merged.png"
+
 opens=["home","music","shelf","calendar","clipboard","notes","timer","controls","buddy"]
 order={"home":"02","music":"03","shelf":"04","calendar":"05","notes":"06","clipboard":"07","timer":"08","controls":"09","buddy":"10"}
 for t in opens:
-    img=place(screen_top(290),"music-merged.png" if t=="music" else f"{raw}/open-{t}-window.png")
+    img=place(screen_top(290),merged_music() if t=="music" else f"{raw}/open-{t}-window.png")
     img.convert("RGB").save(f"{out}/{order[t]}-open-{t}.png",optimize=True)
 closed=[("music","01a"),("track-change","01b"),("timer","01c"),("event","01d"),("airpods","01e"),("volume","01f"),("charging","01g")]
 for t,n in closed:
@@ -55,5 +68,5 @@ ox,oy=(W-ob.width)//2,(H-ob.height)//2+10*K
 sh=Image.new("RGBA",(W,H),(0,0,0,0)); ImageDraw.Draw(sh).rounded_rectangle([ox,oy+16*K,ox+ob.width,oy+ob.height+16*K],radius=14*K,fill=(0,0,0,150))
 bg.alpha_composite(sh.filter(ImageFilter.GaussianBlur(30*K)))
 bg.paste(ob,(ox,oy),mask)
-ImageDraw.Draw(bg).rounded_rectangle([ox,oy,ox+ob.width-1,oy+ob.height-1],radius=12*K,outline=(255,255,255,40),width=2)
+ImageDraw.Draw(bg).rounded_rectangle([ox,oy,ox+ob.width-1,oy+ob.height-1],radius=12*K,outline=(255,255,255,30),width=1)
 bg.convert("RGB").save(f"{out}/11-onboarding-welcome.png",optimize=True)

@@ -40,9 +40,9 @@ enum SnapshotRenderer {
         // Collapsed live activities. The frame is the collapsed size, so the PNG is just the notch.
         let collapsed: [(String, NotchActivity)] = [
             ("closed-music", NotchActivity(symbol: "music.note", tint: .accent, showsBars: true, showsArtwork: true)),
-            ("closed-track-change", NotchActivity(symbol: "music.note", tint: .accent, wide: true, showsBars: true, showsArtwork: true, detail: "Midnight Static, Harbor Lights")),
+            ("closed-track-change", NotchActivity(symbol: "music.note", tint: .accent, wide: true, showsBars: true, showsArtwork: true, detail: "Midnight Static", subtitle: "Harbor Lights")),
             ("closed-timer", NotchActivity(symbol: "timer", text: "17:42", tint: .orange)),
-            ("closed-event", NotchActivity(symbol: "calendar", text: "Now", tint: .red, wide: true, detail: "Design review")),
+            ("closed-event", NotchActivity(symbol: "calendar", text: "Starting", tint: .red, wide: true, detail: "Design review")),
             ("closed-volume", NotchActivity(symbol: "speaker.wave.2.fill", tint: .white, wide: true, level: 0.62)),
             ("closed-charging", NotchActivity(symbol: "bolt.fill", text: "84%", tint: .green, wide: true, level: 0.84)),
             ("closed-airpods", NotchActivity(symbol: "airpodspro", text: "Connected", tint: .blue, wide: true, detail: "Veer's AirPods Pro")),

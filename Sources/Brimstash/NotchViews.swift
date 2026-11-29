@@ -108,17 +108,22 @@ struct CollapsedActivityView: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 leading(tint: tint)
-                    .frame(width: side)
+                    .padding(.leading, Self.inset)
+                    .frame(width: side, alignment: .leading)
                 if model.hasNotch { Spacer(minLength: 0) }
                 trailing(tint: tint)
-                    .frame(width: side)
+                    .padding(.trailing, Self.inset)
+                    .frame(width: side, alignment: .trailing)
             }
             .frame(height: rowHeight)
 
             if let detail = activity.detail {
-                Text(detail)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color.white.opacity(0.92))
+                (Text(detail)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(Color.white.opacity(0.95))
+                 + Text(activity.subtitle.map { "  ·  \($0)" } ?? "")
+                    .font(.system(size: 12))
+                    .foregroundColor(Color.white.opacity(0.6)))
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .padding(.horizontal, 18)
@@ -128,6 +133,9 @@ struct CollapsedActivityView: View {
             }
         }
     }
+
+    /// Space between the content and the outer edge of each wing, the same on both sides.
+    static let inset: CGFloat = 12
 
     @ViewBuilder
     private func leading(tint: Color) -> some View {
@@ -139,9 +147,10 @@ struct CollapsedActivityView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         } else {
             Image(systemName: activity.symbol)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(tint)
-                .symbolRenderingMode(.hierarchical)
+                .symbolRenderingMode(.monochrome)
+                .frame(width: 22, height: 22)
         }
     }
 
@@ -159,10 +168,16 @@ struct CollapsedActivityView: View {
             }
         } else if activity.showsBars {
             EqualizerBars(color: tint)
+        } else if activity.detail != nil {
+            // With a banner below, the banner is the news; the wing text is just a quiet label.
+            Text(activity.text)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(Color.white.opacity(0.6))
+                .lineLimit(1)
         } else {
             Text(activity.text)
-                .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundStyle(Color.white.opacity(0.92))
+                .font(.system(size: 12.5, weight: .semibold, design: .rounded).monospacedDigit())
+                .foregroundStyle(tint == .white ? Color.white.opacity(0.92) : tint)
                 .lineLimit(1)
                 .contentTransition(.numericText())
         }
@@ -230,7 +245,7 @@ struct ExpandedView: View {
             }
             .padding(.horizontal, 18)
             .padding(.top, 8)
-            .padding(.bottom, 16)
+            .padding(.bottom, 18)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .foregroundStyle(Color.white)
@@ -283,7 +298,8 @@ struct TopBar: View {
                         withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) { model.tab = tab }
                     } label: {
                         Image(systemName: tab.symbol)
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .symbolVariant(model.tab == tab ? .fill : .none)
+                            .font(.system(size: 12, weight: .medium))
                             .frame(width: 27, height: 24)
                             .background {
                                 if model.tab == tab {
@@ -292,7 +308,7 @@ struct TopBar: View {
                                         .matchedGeometryEffect(id: "tab", in: tabSpace)
                                 }
                             }
-                            .foregroundStyle(Color.white.opacity(model.tab == tab ? 1 : 0.5))
+                            .foregroundStyle(Color.white.opacity(model.tab == tab ? 1 : 0.55))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -338,11 +354,10 @@ private struct StatusCluster: View {
                 Label("Seeing screen", systemImage: "camera.viewfinder").foregroundStyle(ActivityTint.red.color())
             }
             if timer.isRunning {
-                Label(timer.displayText, systemImage: "timer").foregroundStyle(ActivityTint.orange.color())
+                Label(timer.displayText, systemImage: "timer")
             }
             if caffeinate.isActive {
                 Image(systemName: "cup.and.saucer.fill")
-                    .foregroundStyle(ActivityTint.yellow.color())
                     .help("Keeping your Mac awake")
             }
             if battery.state.hasBattery {
@@ -350,7 +365,9 @@ private struct StatusCluster: View {
                     .help(battery.state.summary)
             }
             Button(action: { model.isPinned.toggle() }) {
-                Image(systemName: model.isPinned ? "pin.fill" : "pin")
+                Image(systemName: "pin.fill")
+                    .rotationEffect(.degrees(model.isPinned ? 0 : 45))
+                    .opacity(model.isPinned ? 1 : 0.6)
             }
             .buttonStyle(.plain)
             .help(model.isPinned ? "Unpin panel" : "Keep panel open")
@@ -360,7 +377,7 @@ private struct StatusCluster: View {
             .buttonStyle(.plain)
             .help("Settings")
         }
-        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+        .font(.system(size: 11.5, weight: .medium).monospacedDigit())
         .foregroundStyle(Color.white.opacity(0.7))
         .labelStyle(.titleAndIcon)
     }

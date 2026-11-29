@@ -30,7 +30,31 @@ struct BuddyTab: View {
     }
 
     private var chat: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                CardTitle(text: "Buddy", symbol: "sparkles")
+                Spacer()
+                Button {
+                    includeScreen.toggle()
+                } label: {
+                    Label(includeScreen ? "Sees screen" : "Screen off", systemImage: includeScreen ? "eye.fill" : "eye.slash")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(includeScreen ? 0.75 : 0.45))
+                }
+                .buttonStyle(.plain)
+                .help(includeScreen ? "Claude will see your screen" : "Screen is not shared")
+                Button {
+                    buddy.newChat()
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.75))
+                }
+                .buttonStyle(.plain)
+                .help("New chat")
+            }
+            .frame(height: 18)
+
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -52,12 +76,13 @@ struct BuddyTab: View {
                 }
             }
 
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Button {
                     buddy.toggleListening()
                 } label: {
                     Image(systemName: buddy.phase == .listening ? "stop.circle.fill" : "mic.fill")
-                        .foregroundStyle(buddy.phase == .listening ? Color.red : Color.white)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(buddy.phase == .listening ? Color.red : Color.white.opacity(0.7))
                         .frame(width: 22, height: 22)
                 }
                 .buttonStyle(.plain)
@@ -68,36 +93,22 @@ struct BuddyTab: View {
                     .font(.system(size: 13))
                     .focused($fieldFocused)
                     .onSubmit(send)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.1)))
 
-                Button {
-                    includeScreen.toggle()
-                } label: {
-                    Image(systemName: includeScreen ? "eye.fill" : "eye.slash")
-                        .foregroundStyle(includeScreen ? Color.white : Color.white.opacity(0.5))
-                        .frame(width: 22, height: 22)
-                }
-                .buttonStyle(.plain)
-                .help(includeScreen ? "Claude will see your screen" : "Screen is not shared")
-
+                let hasText = !draft.trimmingCharacters(in: .whitespaces).isEmpty
                 Button(action: send) {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 18))
-                }
-                .buttonStyle(.plain)
-                .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
-
-                Button {
-                    buddy.newChat()
-                } label: {
-                    Image(systemName: "square.and.pencil")
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(hasText ? Color.black : Color.white.opacity(0.4))
                         .frame(width: 22, height: 22)
+                        .background(Circle().fill(hasText ? Color.white : Color.white.opacity(0.1)))
                 }
                 .buttonStyle(.plain)
-                .help("New chat")
+                .disabled(!hasText)
             }
+            .padding(.leading, 6)
+            .padding(.trailing, 4)
+            .frame(height: 32)
+            .background(Capsule().fill(Color.white.opacity(0.09)))
         }
         .onChange(of: fieldFocused) { focused in
             model.isTyping = focused
@@ -116,23 +127,42 @@ private struct TurnBubble: View {
     let turn: BuddyController.Turn
 
     var body: some View {
-        HStack(alignment: .top, spacing: 6) {
-            Image(systemName: turn.isUser ? "person.fill" : "sparkles")
-                .font(.system(size: 10))
-                .foregroundStyle(turn.isUser ? Color.white.opacity(0.5) : Color.purple)
-                .frame(width: 14)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 2) {
+        if turn.isUser {
+            // Your questions: right-aligned in a soft bubble.
+            HStack {
+                Spacer(minLength: 160)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(turn.text)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Color.white.opacity(0.92))
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.1)))
+                    if turn.usedScreen {
+                        Label("Shared screen", systemImage: "camera.viewfinder")
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(Theme.tertiary)
+                    }
+                }
+            }
+        } else {
+            // Claude's answers: plain text with a small mark, kept to a readable line length.
+            HStack(alignment: .top, spacing: 7) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(ActivityTint.purple.color())
+                    .frame(width: 14)
+                    .padding(.top, 2)
                 Text(turn.text.isEmpty ? "..." : turn.text)
-                    .font(.system(size: 12, weight: turn.isUser ? .medium : .regular))
-                    .foregroundStyle(Color.white.opacity(turn.isUser ? 0.75 : 0.95))
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Color.white.opacity(0.95))
+                    .lineSpacing(2)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                if turn.usedScreen {
-                    Label("Shared screen", systemImage: "camera.viewfinder")
-                        .font(.system(size: 9))
-                        .foregroundStyle(Color.white.opacity(0.4))
-                }
+                    .frame(maxWidth: 540, alignment: .leading)
+                Spacer(minLength: 0)
             }
         }
     }
