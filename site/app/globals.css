@@ -682,6 +682,7 @@ img {
   }
 }
 .np {
+  text-align: left;
   line-height: 1.3;
 }
 @keyframes np-fade {
