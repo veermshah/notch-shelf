@@ -564,6 +564,18 @@ private struct StatusCluster: View {
             .buttonStyle(.plain)
             .help("Settings")
             .accessibilityLabel("Settings")
+            .contextMenu {
+                Button("Settings…", action: openSettings)
+                Divider()
+                Button("Quit GoldenNotch") { NSApp.terminate(nil) }
+            }
+            Button(action: { NSApp.terminate(nil) }) {
+                Image(systemName: "power")
+                    .foregroundStyle(Color(white: 0.55))
+            }
+            .buttonStyle(.plain)
+            .help("Quit GoldenNotch (Command-Q)")
+            .accessibilityLabel("Quit GoldenNotch")
         }
         .font(.system(size: 11, weight: .regular).monospacedDigit())
         .foregroundStyle(Color(white: 0.55))

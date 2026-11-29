@@ -22,8 +22,13 @@ enum EditShortcuts {
     /// Command-V on the shelf) keep working.
     private static func handle(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        guard flags.contains(.command), !flags.contains(.control), !flags.contains(.option),
-              let window = event.window, window.firstResponder is NSTextView else { return false }
+        guard flags.contains(.command), !flags.contains(.control), !flags.contains(.option) else { return false }
+        // Command-Q quits from any GoldenNotch window: the open notch, Settings or the clipboard window.
+        if Int(event.keyCode) == kVK_ANSI_Q, !flags.contains(.shift), event.window != nil {
+            NSApp.terminate(nil)
+            return true
+        }
+        guard let window = event.window, window.firstResponder is NSTextView else { return false }
         let shift = flags.contains(.shift)
         let action: Selector
         switch Int(event.keyCode) {

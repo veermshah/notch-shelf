@@ -336,6 +336,8 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.red)
             }
+            Button("Quit GoldenNotch") { NSApp.terminate(nil) }
+                .help("Command-Q also quits while the notch or Settings is open. Open GoldenNotch again from Applications.")
             Button("Show Shelf Data in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([dataFolder])
             }

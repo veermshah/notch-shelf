@@ -57,6 +57,7 @@ struct SettingsSearchItem: Identifiable {
         .init(title: "Buddy voice", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "read aloud speech premium zoe ava samantha"),
         .init(title: "Let Claude see the screen", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "screenshot pointer"),
         .init(title: "App guides", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "guides manage"),
+        .init(title: "Quit GoldenNotch", page: .general, section: "general", sectionTitle: "General", keywords: "exit close stop quit"),
         .init(title: "Open at login", page: .general, section: "general", sectionTitle: "General", keywords: "startup launch"),
         .init(title: "Show shelf data in Finder", page: .general, section: "general", sectionTitle: "General", keywords: "folder files"),
         .init(title: "Privacy", page: .general, section: "privacy", sectionTitle: "Privacy", keywords: "data network"),
