@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>GoldenNotch</title>
+    <link>https://goldennotch.veermickey.com/appcast.xml</link>
+    <item>
+      <title>GoldenNotch 0.8.1</title>
+      <pubDate>Sun, 29 Nov 2026 20:41:09 +0000</pubDate>
+      <sparkle:version>0.8.1</sparkle:version>
+      <sparkle:shortVersionString>0.8.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://goldennotch.veermickey.com/GoldenNotch-0.8.1.dmg" type="application/octet-stream" sparkle:edSignature="oW1YKTW3aSG43ZKD4UNRY3Jl0mEnqoka1LvKcBzWVQQYpSKl8QwEsrb7BdgN2Ap1SnUjBTQGGdqmzgUBfUzMAQ==" length="4984197" />
+    </item>
+  </channel>
+</rss>
