@@ -71,7 +71,7 @@ export default function Home() {
           <img src="/icon.png" alt="" width={28} height={28} />
           <span>{APP_NAME}</span>
         </div>
-        <a className="btn small" href={DOWNLOAD_URL}>
+        <a className="btn small" href={DOWNLOAD_URL} download>
           Download
         </a>
       </nav>
@@ -102,7 +102,7 @@ export default function Home() {
           your battery will last, what's playing and what's next.
         </p>
         <div className="cta">
-          <a className="btn" href={DOWNLOAD_URL}>
+          <a className="btn" href={DOWNLOAD_URL} download>
             Download for Mac
           </a>
           <span className="muted">Free. Version {VERSION}. macOS 13 or later, Apple silicon and Intel.</span>
@@ -178,7 +178,9 @@ export default function Home() {
         <span>
           {APP_NAME} by Veer Shah. Not affiliated with Apple or Anthropic.
         </span>
-        <a href={DOWNLOAD_URL}>Download</a>
+        <a href={DOWNLOAD_URL} download>
+          Download
+        </a>
       </footer>
     </main>
   );

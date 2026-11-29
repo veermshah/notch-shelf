@@ -67,12 +67,12 @@ No Accessibility or Input Monitoring permission is needed: the shortcuts use the
 
 ## Install (download)
 
-1. Download `Brimstash-<version>.dmg` from the [Releases page](https://github.com/veermshah/notch-shelf/releases/latest).
+1. Download `Brimstash.dmg` from [brimstash.veermickey.com](https://brimstash.veermickey.com) (or `Brimstash-<version>.dmg` from the [Releases page](https://github.com/veermshah/notch-shelf/releases/latest) if you have repo access).
 2. Open it and drag **Brimstash** onto **Applications**.
 3. Open it from Applications. This build is not notarized by Apple yet, so the first time macOS blocks it. Go to System Settings, Privacy & Security, scroll down and click **Open Anyway**, then confirm. (Or run `xattr -dr com.apple.quarantine "/Applications/Brimstash.app"`.)
 4. A welcome tour walks you through the notch, the weather, the extras and Buddy, asking for each permission only if you want that feature. You can rerun it from the menu bar icon (Welcome Tour).
 
-The release .dmg is a universal build (Apple silicon and Intel). The repo is private, so the download only works for people with access until it's made public.
+The .dmg is a universal build (Apple silicon and Intel). The repo is private; the website serves a copy of the .dmg so anyone can download it.
 
 ## Making a release
 
@@ -80,7 +80,7 @@ In the GitHub Actions tab, run the **Release** workflow and give it a version li
 
 ## Website
 
-`site/` is a one-page Next.js site for the app, ready for Vercel (set the project's root directory to `site`). The name, tagline and download link live in `site/app/brand.ts`. It has not been deployed.
+`site/` is a one-page Next.js site for the app, deployed on Vercel at https://brimstash.veermickey.com (project root directory `site`, deploys on every push to `main`). The name, tagline, URL and version live in `site/app/brand.ts`. The download is `site/public/Brimstash.dmg`: after a new release, replace that file with the new .dmg and bump `VERSION` in `brand.ts`.
 
 ```bash
 cd site && npm install && npm run dev
