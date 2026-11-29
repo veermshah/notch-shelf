@@ -91,7 +91,7 @@ In the GitHub Actions tab, run the **Release** workflow and give it a version li
 
 ## Website
 
-`site/` is a one-page Next.js site for the app (the notch pictures on it are HTML and CSS illustrations, not screenshots), deployed on Vercel at https://brimstash.veermickey.com (project root directory `site`, deploys on every push to `main`). The name, tagline, URL and version live in `site/app/brand.ts`. The download is `site/public/Brimstash.dmg`: after a new release, replace that file with the new .dmg and bump `VERSION` in `brand.ts`.
+`site/` is a one-page Next.js site for the app (the notch pictures on it are HTML and CSS illustrations, not screenshots), deployed on Vercel at https://brimstash.veermickey.com (project root directory `site`, deploys on every push to `main`). The name, tagline, URL and version live in `site/app/brand.ts`. The download is `site/public/Brimstash-<version>.dmg`: after a new release, put the new .dmg in `site/public/` as `Brimstash-<version>.dmg`, delete the old one and bump `VERSION` in `brand.ts`; `/Brimstash.dmg` redirects to the newest.
 
 ```bash
 cd site && npm install && npm run dev
