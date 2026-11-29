@@ -84,7 +84,7 @@ struct SettingsView: View {
 
             if let agents {
                 AgentSettings(agents: agents)
-                    .tabItem { Label("Coding Agents", systemImage: "terminal") }
+                    .tabItem { Label("Claude Code", systemImage: "chevron.left.forwardslash.chevron.right") }
             }
         }
         .frame(width: 560, height: 720)
@@ -275,7 +275,7 @@ struct SettingsView: View {
 
     private var privacySection: some View {
         Section("Privacy") {
-            Text("Everything stays on this Mac except these. Weather asks Open-Meteo for the forecast with your location rounded to about 1 km (and the city name you type, when you set one). Buddy, only if you turn it on, sends your question, a screenshot of the screen under your pointer (or just the area you circled) and the recent chat to Anthropic when you ask something. Spotify album art, only if you turn it on, is downloaded from Spotify. Coding agents, only if you install its hooks, talks to Claude Code through a socket on this Mac. Your voice is transcribed on this Mac. No accounts, analytics or tracking.")
+            Text("Everything stays on this Mac except these. Weather asks Open-Meteo for the forecast with your location rounded to about 1 km (and the city name you type, when you set one). Buddy, only if you turn it on, sends your question, a screenshot of the screen under your pointer (or just the area you circled) and the recent chat to Anthropic when you ask something. Spotify album art, only if you turn it on, is downloaded from Spotify. Claude Code, only if you connect it, talks to Brimstash on this Mac. Your voice is transcribed on this Mac. No accounts, analytics or tracking.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

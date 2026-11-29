@@ -11,7 +11,7 @@ struct AgentsTab: View {
         if !enabled {
             NotchCard(padding: 12) {
                 VStack(alignment: .leading, spacing: 8) {
-                    CardTitle(text: "Coding agents", symbol: "chevron.left.forwardslash.chevron.right")
+                    CardTitle(text: "Claude Code", symbol: "chevron.left.forwardslash.chevron.right")
                     HintText(text: "See what Claude Code is doing, and approve or deny its requests from the notch. It works through a few hooks in Claude Code's settings, which you can review before they're added.")
                     Button("Set Up in Settings", action: openSettings)
                         .buttonStyle(PillButtonStyle(prominent: true))
@@ -171,14 +171,18 @@ private struct RequestCard: View {
 
             // Time left to answer before Claude Code asks in its terminal instead.
             GeometryReader { proxy in
-                Capsule()
-                    .fill(ActivityTint.needsYou.color().opacity(0.8))
-                    .frame(width: proxy.size.width * remaining, height: 2)
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.1))
+                    Capsule()
+                        .fill(ActivityTint.needsYou.color().opacity(0.8))
+                        .frame(width: proxy.size.width * remaining)
+                }
             }
             .frame(height: 2)
             .onAppear {
+                // Starts at the real time left, so reopening the panel doesn't refill it.
                 let left = deadline.timeIntervalSinceNow
-                remaining = left > 0 ? 1 : 0
+                remaining = left > 0 ? CGFloat(left / Prefs.agentsTimeout) : 0
                 if left > 0 { withAnimation(.linear(duration: left)) { remaining = 0 } }
             }
 
@@ -191,24 +195,29 @@ private struct RequestCard: View {
                     .padding(.leading, 4)
                 if agents.answerKeysWork { keyHint("⌃⌥⌘N") }
                 Spacer(minLength: 8)
-                (Text("\(agents.terminalName(for: request)) asks in ") + Text(timerInterval: Date()...max(Date(), deadline), countsDown: true))
+                (Text(moveText) + Text(timerInterval: Date()...max(Date(), deadline), countsDown: true))
                     .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(Theme.secondary)
                     .lineLimit(1)
                 Text("·").font(.system(size: 11)).foregroundStyle(Theme.tertiary)
                 Button { agents.askInTerminal(request) } label: {
-                    Label("Ask there now", systemImage: "arrow.up.forward.app")
+                    Label("Move now", systemImage: "arrow.up.forward.app")
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(askHover ? Color.white : Theme.secondary)
                 .onHover { askHover = $0 }
-                .help("Hands this back to Claude Code. It asks in the \(agents.terminalName(for: request)) window running \(agents.folder(for: request)).")
+                .help("Claude Code asks in the \(agents.terminalName(for: request)) window running \(agents.folder(for: request)) instead.")
             }
         }
         .padding(12)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Color.white.opacity(0.07)))
+    }
+
+    private var moveText: String {
+        let name = agents.terminalName(for: request)
+        return name == "Your terminal" ? "Moves to your terminal in " : "Moves to \(name) in "
     }
 
     private func keyHint(_ keys: String) -> some View {

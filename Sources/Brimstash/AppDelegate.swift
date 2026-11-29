@@ -200,8 +200,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         guard id == Self.allowKeyID || id == Self.denyKeyID, let request = agents.requests.first else { return }
         // Allow from the keyboard only when you could see the whole command: in the open panel,
-        // or in the closed notch when it fits. Otherwise the shortcut opens the panel to show it.
-        let fits = (request.detail.isEmpty ? request.tool : request.detail).count <= AgentCenter.closedCommandLimit
+        // or in the closed notch when it's one short command. Otherwise the shortcut opens the panel.
+        let fits = AgentCenter.review(request.detail.isEmpty ? request.tool : request.detail).shown
         let panelShowing = notchController?.model.isExpanded == true && notchController?.model.tab == .agents
         if id == Self.allowKeyID, !fits, !panelShowing {
             notchController?.show(tab: .agents, holdFor: Prefs.agentsTimeout)
@@ -217,7 +217,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch urgency {
         case .urgent:
             if let request = agents.requests.first {
-                return NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .needsYou, wide: true, detail: agents.label(for: request), subtitle: AgentCenter.verb(for: request.tool), kind: .agents, deadline: request.receivedAt.addingTimeInterval(Prefs.agentsTimeout), code: request.detail.isEmpty ? request.tool : request.detail, keyHint: agents.answerKeysWork ? ((request.detail.isEmpty ? request.tool : request.detail).count <= AgentCenter.closedCommandLimit ? "⌃⌥⌘Y Allow · ⌃⌥⌘N Deny" : "⌃⌥⌘Y Show all · ⌃⌥⌘N Deny") : nil)
+                let review = AgentCenter.review(request.detail.isEmpty ? request.tool : request.detail)
+                let hint = review.shown ? "⌃⌥⌘Y Allow   ⌃⌥⌘N Deny" : "⌃⌥⌘Y Show all   ⌃⌥⌘N Deny"
+                return NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .needsYou, wide: true, detail: agents.label(for: request), subtitle: AgentCenter.verb(for: request.tool), kind: .agents, deadline: request.receivedAt.addingTimeInterval(Prefs.agentsTimeout), code: review.first, codeMore: review.more, keyHint: agents.answerKeysWork ? hint : nil)
             }
             let waiting = agents.sessions.filter { $0.state == .waiting }
             guard !waiting.isEmpty else { return nil }

@@ -191,8 +191,37 @@ final class AgentCenter: ObservableObject {
 
     // MARK: Helpers
 
-    /// Commands up to this long show whole in the closed notch (it wraps to two lines).
-    static let closedCommandLimit = 110
+    /// What the closed notch can show of a command. A chain (&&, ||, ;, |), several lines, or anything
+    /// too long to fit is not "shown": the notch gives its first part and how much more there is,
+    /// and the keyboard Allow opens the panel to show it all instead of approving.
+    struct Review {
+        let shown: Bool
+        let first: String
+        let more: String?
+    }
+
+    static func review(_ detail: String, maxChars: Int = 64) -> Review {
+        let text = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: true)
+        if lines.count > 1 {
+            let extra = lines.count - 1
+            return Review(shown: false, first: String(lines[0]), more: "+ \(extra) more line\(extra == 1 ? "" : "s")")
+        }
+        let separators = ["&&", "||", ";", "|"]
+        var parts = [text]
+        for separator in separators {
+            parts = parts.flatMap { $0.components(separatedBy: separator) }
+        }
+        parts = parts.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        if parts.count > 1 {
+            let extra = parts.count - 1
+            return Review(shown: false, first: parts[0], more: "+ \(extra) more command\(extra == 1 ? "" : "s")")
+        }
+        if text.count > maxChars {
+            return Review(shown: false, first: text, more: "+ more")
+        }
+        return Review(shown: true, first: text, more: nil)
+    }
 
     /// The session's name, with "(2)" on the later one when two share a project folder name.
     func label(forSession id: String) -> String {
@@ -267,10 +296,10 @@ final class AgentCenter: ObservableObject {
 
     // MARK: Sample data for rendered screenshots
 
-    func preview(sessions sample: [Session], request: (tool: String, detail: String)?) {
+    func preview(sessions sample: [Session], request: (tool: String, detail: String)?, receivedAgo: TimeInterval = 0) {
         sessions = sample
         if let request, let first = sample.first {
-            requests = [Request(sessionID: first.id, project: first.project, tool: request.tool, detail: request.detail, receivedAt: Date(), respond: { _ in })]
+            requests = [Request(sessionID: first.id, project: first.project, tool: request.tool, detail: request.detail, receivedAt: Date().addingTimeInterval(-receivedAgo), respond: { _ in })]
         }
     }
 }

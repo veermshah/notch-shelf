@@ -123,7 +123,15 @@ extension Prefs {
         var order = stored.filter { $0 != .home }
         for tab in NotchTab.allCases where tab != .home && !order.contains(tab) { order.append(tab) }
         let hidden = Set(list(Extra.hiddenTabs))
-        return [.home] + order.filter { !hidden.contains($0.rawValue) && ($0 != .agents || agentsEnabled) }
+        return [.home] + order.filter {
+            !hidden.contains($0.rawValue) && ($0 != .agents || agentsEnabled) && ($0 != .buddy || Prefs.buddyEnabled)
+        }
+    }
+
+    /// How many tabs could show (hidden ones left out), for a tab pitch that doesn't change when a feature turns on.
+    static var possibleTabCount: Int {
+        let hidden = Set(list(Extra.hiddenTabs))
+        return NotchTab.allCases.filter { $0 == .home || !hidden.contains($0.rawValue) }.count
     }
 
     static func activityAllowed(_ kind: ActivityKind) -> Bool {
@@ -179,7 +187,7 @@ enum ActivityKind: String, CaseIterable, Identifiable {
         case .awake: return "Keep Awake"
         case .eyeBreak: return "Eye breaks"
         case .buddy: return "Buddy"
-        case .agents: return "Coding agents"
+        case .agents: return "Claude Code"
         case .privacy: return "Mic and camera dot"
         case .windows: return "Window snapping"
         case .other: return "Other"

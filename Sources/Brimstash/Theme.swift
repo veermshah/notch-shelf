@@ -9,7 +9,7 @@ enum Theme {
     static let cardStroke = Color.white.opacity(0.06)
     static let cardRadius: CGFloat = 13
     static let secondary = Color.white.opacity(0.6)
-    static let tertiary = Color.white.opacity(0.42)
+    static let tertiary = Color.white.opacity(0.55)
     static var spring: Animation { Motion.spring(response: 0.38, dampingFraction: 0.8) }
 }
 

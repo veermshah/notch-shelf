@@ -114,53 +114,75 @@ struct CollapsedActivityView: View {
         let rowHeight = model.hasNotch ? model.notchSize.height : 24
 
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                leading(tint: tint)
-                    .padding(.leading, Self.inset)
-                    .frame(width: side, alignment: .leading)
-                if model.hasNotch { Spacer(minLength: 0) }
-                trailing(tint: tint)
-                    .padding(.trailing, Self.inset)
-                    .frame(width: side, alignment: .trailing)
-            }
-            .frame(height: rowHeight)
+            if !model.hasNotch, activity.detail != nil {
+                // No camera to wrap around: one row with the icon, the banner text and the wing text.
+                HStack(spacing: 8) {
+                    leading(tint: tint)
+                    bannerText
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    trailing(tint: tint)
+                }
+                .padding(.horizontal, 20)
+                .frame(height: 30)
+            } else {
+                HStack(spacing: 0) {
+                    leading(tint: tint)
+                        .padding(.leading, Self.inset)
+                        .frame(width: side, alignment: .leading)
+                    if model.hasNotch { Spacer(minLength: 0) }
+                    trailing(tint: tint)
+                        .padding(.trailing, Self.inset)
+                        .frame(width: side, alignment: .trailing)
+                }
+                .frame(height: rowHeight)
 
-            if let detail = activity.detail {
-                (Text(detail)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(Color.white.opacity(0.95))
-                 + Text(activity.subtitle.map { "  ·  \($0)" } ?? "")
-                    .font(.system(size: 12))
-                    .foregroundColor(Color.white.opacity(0.6)))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .padding(.horizontal, 18)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 26)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                if activity.detail != nil {
+                    bannerText
+                        .padding(.horizontal, 18)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 26)
+                        .transition(Motion.reduced ? .opacity : .opacity.combined(with: .move(edge: .top)))
+                }
             }
             if let code = activity.code {
-                // The exact command, so you can decide without opening the panel.
-                // Up to two lines, so a chained command like "build && deploy" is never hidden.
-                HStack(alignment: .center, spacing: 8) {
+                // The command itself. A chain or a long one shows its first part and how much more,
+                // so nothing hidden can be approved from the keyboard.
+                HStack(spacing: 6) {
                     Text(code)
-                        .font(.system(size: 10.5, design: .monospaced))
+                        .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(Color.white.opacity(0.85))
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if let hint = activity.keyHint {
-                        Text(hint)
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(Theme.tertiary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if let more = activity.codeMore {
+                        Text(more)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.95))
                             .fixedSize()
                     }
+                    Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 18)
-                .frame(height: 30)
-                .padding(.bottom, 4)
+                .padding(.horizontal, model.hasNotch ? 18 : 20)
+                .frame(height: 20)
+                if let hint = activity.keyHint {
+                    Text(hint)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Theme.tertiary)
+                        .frame(height: 16)
+                }
+                Spacer(minLength: 0).frame(height: 6)
             }
         }
+    }
+
+    private var bannerText: some View {
+        (Text(activity.detail ?? "")
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundColor(Color.white.opacity(0.95))
+         + Text(activity.subtitle.map { "  ·  \($0)" } ?? "")
+            .font(.system(size: 12))
+            .foregroundColor(Color.white.opacity(0.6)))
+            .lineLimit(1)
+            .truncationMode(.tail)
     }
 
     /// Space between the content and the outer edge of each wing, the same on both sides.
@@ -240,11 +262,13 @@ struct TabNameTag: View {
 
     var body: some View {
         Text(title)
-            .font(.system(size: 10.5, weight: .semibold))
+            .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(Color.white)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Capsule().fill(Color(white: 0.18)))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(Color(white: 0.2)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.5), radius: 6, y: 2)
             .fixedSize()
             .allowsHitTesting(false)
     }
@@ -316,6 +340,22 @@ struct EqualizerBars: View {
     var maxHeight: CGFloat = 12
 
     var body: some View {
+        if Motion.reduced {
+            // Still bars with Reduce motion: no movement, and no redrawing six times a second.
+            HStack(alignment: .center, spacing: 2) {
+                ForEach(0..<barCount, id: \.self) { index in
+                    Capsule()
+                        .fill(color)
+                        .frame(width: 2.5, height: maxHeight * [0.45, 0.8, 0.6, 1.0][index % 4])
+                }
+            }
+            .frame(height: maxHeight + 2)
+        } else {
+            animated
+        }
+    }
+
+    private var animated: some View {
         TimelineView(.periodic(from: .now, by: 0.16)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             HStack(alignment: .center, spacing: 2) {
@@ -348,7 +388,7 @@ struct ExpandedView: View {
                 content
                     .id(model.tab)
                     .transition(.asymmetric(
-                        insertion: .opacity.combined(with: .offset(y: 6)),
+                        insertion: Motion.reduced ? .opacity : .opacity.combined(with: .offset(y: 6)),
                         removal: .opacity
                     ))
             }
@@ -406,7 +446,8 @@ struct TopBar: View {
         let free: CGFloat = model.expandedSize.width - model.earRadius * 2 - model.notchSize.width
         let side: CGFloat = max(free / 2, 0)
         // Tabs share the space left of the camera; they shrink a little when there are many of them.
-        let count = CGFloat(max(model.tabs.count, 1))
+        // Count every tab that could show, so turning Buddy or Claude Code on doesn't shift the others.
+        let count = CGFloat(max(Prefs.possibleTabCount, model.tabs.count, 1))
         let share: CGFloat = (side - 26) / count
         let tabWidth: CGFloat = min(26, max(19, share))
         HStack(spacing: 0) {
@@ -429,13 +470,14 @@ struct TopBar: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(tab.title)
                     .onHover { inside in
                         if inside { model.hoveredTab = tab } else if model.hoveredTab == tab { model.hoveredTab = nil }
                     }
                     .overlay(alignment: .top) {
                         if model.hoveredTab == tab {
                             TabNameTag(title: tab.title)
-                                .offset(y: 30)
+                                .offset(y: 28)
                                 .transition(.opacity)
                         }
                     }
@@ -486,22 +528,12 @@ private struct StatusCluster: View {
                 Label("Seeing screen", systemImage: "camera.viewfinder").foregroundStyle(ActivityTint.privacy.color())
             }
             if timer.isRunning, model.tab != .timer {
-                HStack(spacing: 4) {
-                    ZStack {
-                        Circle().stroke(Color.white.opacity(0.18), lineWidth: 2)
-                        Circle()
-                            .trim(from: 0, to: timer.total > 0 ? CGFloat(timer.remaining / timer.total) : 0)
-                            .stroke(Color.white.opacity(0.75), style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                    }
-                    .frame(width: 12, height: 12)
-                    Text(timer.displayText)
-                }
-                .help("Timer, \(timer.displayText) left")
+                Label("\(timer.displayText) left", systemImage: "timer")
+                    .help("Timer, \(timer.displayText) left")
             }
             if caffeinate.isActive {
                 Button { withAnimation(Motion.spring(response: 0.35, dampingFraction: 0.85)) { model.tab = .controls } } label: {
-                    Label("Awake", systemImage: "cup.and.saucer")
+                    Label("Awake", systemImage: "mug")
                 }
                 .buttonStyle(.plain)
                 .help("Keeping your Mac awake. Click for Keep Awake.")
@@ -518,12 +550,14 @@ private struct StatusCluster: View {
             }
             .buttonStyle(.plain)
             .help(model.isPinned ? "Unpin panel" : "Keep panel open")
+            .accessibilityLabel(model.isPinned ? "Unpin panel" : "Keep panel open")
             Button(action: openSettings) {
                 Image(systemName: "gearshape.fill")
                     .foregroundStyle(Color(white: 0.55))
             }
             .buttonStyle(.plain)
             .help("Settings")
+            .accessibilityLabel("Settings")
         }
         .font(.system(size: 11, weight: .regular).monospacedDigit())
         .foregroundStyle(Color(white: 0.55))

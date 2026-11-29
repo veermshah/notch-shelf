@@ -50,7 +50,8 @@ enum SnapshotRenderer {
             ("closed-airpods", NotchActivity(symbol: "airpodspro", text: "85%", tint: .info, wide: true, level: 0.85, detail: "Veer's AirPods Pro", subtitle: "L 85 · R 90 · Case 70%", kind: .devices)),
             ("closed-meeting", NotchActivity(symbol: "video.fill", text: "in 4 min", tint: .blue, wide: true, kind: .meeting)),
             ("closed-meeting-soon", NotchActivity(symbol: "video.fill", text: "in 2 min", tint: .blue, wide: true, detail: "Design review", subtitle: "Zoom", kind: .meeting)),
-            ("closed-agent-ask", NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .needsYou, wide: true, detail: "notch-shelf", subtitle: "wants to run a command", kind: .agents, deadline: Date().addingTimeInterval(45), code: "swift build -c release && ./scripts/make-dmg.sh", keyHint: "⌃⌥⌘Y Allow · ⌃⌥⌘N Deny")),
+            ("closed-agent-ask", NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .needsYou, wide: true, detail: "notch-shelf", subtitle: "wants to run a command", kind: .agents, deadline: Date().addingTimeInterval(36), code: "swift build -c release", codeMore: "+ 1 more command", keyHint: "⌃⌥⌘Y Show all   ⌃⌥⌘N Deny")),
+            ("closed-agent-ask-short", NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .needsYou, wide: true, detail: "notch-shelf", subtitle: "wants to run a command", kind: .agents, deadline: Date().addingTimeInterval(36), code: "git status", keyHint: "⌃⌥⌘Y Allow   ⌃⌥⌘N Deny")),
             ("closed-agent-done", NotchActivity(symbol: "checkmark.circle.fill", text: "Done", tint: .green, wide: true, detail: "notch-shelf", subtitle: "Claude finished", kind: .agents)),
             ("closed-mic", NotchActivity(symbol: "mic.fill", tint: .privacy, kind: .privacy)),
         ]
@@ -310,7 +311,7 @@ enum SnapshotRenderer {
             .init(id: "s1", project: "notch-shelf", folder: "~/code/notch-shelf", state: .waiting, updatedAt: now, terminal: "com.mitchellh.ghostty"),
             .init(id: "s2", project: "portfolio", folder: "~/code/portfolio", state: .working, updatedAt: now.addingTimeInterval(-40), terminal: "com.apple.Terminal"),
             .init(id: "s3", project: "dotfiles", folder: "~/dotfiles", state: .idle, updatedAt: now.addingTimeInterval(-900), terminal: "com.apple.Terminal"),
-        ], request: (tool: "Bash", detail: "swift build -c release && ./scripts/make-dmg.sh"))
+        ], request: (tool: "Bash", detail: "swift build -c release && ./scripts/make-dmg.sh"), receivedAgo: 24)
 
         let meeting = MeetingService()
         meeting.preview(.init(id: "1", title: "Design review", start: now.addingTimeInterval(4 * 60), url: URL(string: "https://zoom.us/j/0000000000")!, service: "Zoom"))

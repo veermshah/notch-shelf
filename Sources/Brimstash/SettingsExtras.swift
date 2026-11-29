@@ -63,7 +63,7 @@ struct LayoutSettings: View {
             } header: {
                 Text("Tabs")
             } footer: {
-                Caption("Drag to reorder. Home always comes first. Coding agents shows up once it's on.")
+                Caption("Drag to reorder. Home always comes first. Buddy and Claude Code show up once you turn them on.")
             }
 
             Section("Home") {
@@ -206,7 +206,7 @@ struct AgentSettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Show Claude Code sessions in the notch", isOn: $enabled)
+                Toggle("Show Claude Code in the notch", isOn: $enabled)
                 if enabled && !installed {
                     Label("Not connected yet, so nothing reaches the notch. Use Review and Connect below.", systemImage: "exclamationmark.circle")
                         .font(.caption)
@@ -231,9 +231,9 @@ struct AgentSettings: View {
                     }
                 }
                 Picker("If you don't answer", selection: $timeout) {
-                    Text("Ask in Terminal after 30 seconds").tag(30.0)
-                    Text("Ask in Terminal after 1 minute").tag(60.0)
-                    Text("Ask in Terminal after 2 minutes").tag(110.0)
+                    Text("Move to the terminal after 30 seconds").tag(30.0)
+                    Text("Move to the terminal after 1 minute").tag(60.0)
+                    Text("Move to the terminal after 2 minutes").tag(110.0)
                 }
                 if let message {
                     Text(message).font(.caption).foregroundStyle(.secondary)
@@ -386,6 +386,7 @@ struct Caption: View {
         Text(text)
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
     }

@@ -47,7 +47,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .clipboard: return "Clipboard history"
         case .timer: return "Timer and eye breaks"
         case .controls: return "Controls"
-        case .agents: return "Coding agents"
+        case .agents: return "Claude Code"
         case .mirror: return "Camera check"
         case .buddy: return "Buddy (Claude)"
         }
@@ -104,7 +104,9 @@ struct NotchActivity: Equatable {
     var deadline: Date? = nil
     /// The exact command or path a Claude Code request is about, shown under the banner.
     var code: String? = nil
-    /// The keys that answer it, shown beside the command ("⌃⌥⌘Y Allow · ⌃⌥⌘N Deny").
+    /// What's left of the command when it isn't all shown ("+ 1 more command").
+    var codeMore: String? = nil
+    /// The keys that answer it, on their own row ("⌃⌥⌘Y Allow   ⌃⌥⌘N Deny").
     var keyHint: String? = nil
 }
 
@@ -154,13 +156,16 @@ final class NotchViewModel: ObservableObject {
         guard let activity else {
             return CGSize(width: notchSize.width + ears, height: notchSize.height)
         }
-        let bannerHeight: CGFloat = (activity.detail != nil ? 30 : 0) + (activity.code != nil ? 34 : 0)
+        let codeRows: CGFloat = activity.code != nil ? 20 + (activity.keyHint != nil ? 16 : 0) + 6 : 0
+        let bannerHeight: CGFloat = (activity.detail != nil ? 30 : 0) + codeRows
         if hasNotch {
             let side: CGFloat = activity.code != nil ? 110 : 82
             return CGSize(width: notchSize.width + side * 2 + ears, height: notchSize.height + bannerHeight)
         }
         let width: CGFloat = activity.code != nil ? 420 : (activity.detail != nil ? 320 : (activity.wide ? 240 : 150))
-        return CGSize(width: width + ears, height: 24 + bannerHeight)
+        // Without a notch, a banner gets one row of its own instead of wings around a camera.
+        if activity.detail != nil { return CGSize(width: width + ears, height: 30 + codeRows) }
+        return CGSize(width: width + ears, height: 24)
     }
 
     var collapsedSideWidth: CGFloat {
