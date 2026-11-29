@@ -113,7 +113,7 @@ final class NotchViewModel: ObservableObject {
         }
         let bannerHeight: CGFloat = activity.detail != nil ? 30 : 0
         if hasNotch {
-            let side: CGFloat = 74
+            let side: CGFloat = 82
             return CGSize(width: notchSize.width + side * 2 + ears, height: notchSize.height + bannerHeight)
         }
         let width: CGFloat = activity.detail != nil ? 320 : (activity.wide ? 240 : 150)

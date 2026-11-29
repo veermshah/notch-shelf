@@ -163,7 +163,8 @@ struct CollapsedActivityView: View {
                 Text(activity.text.isEmpty ? "\(Int((level * 100).rounded()))" : activity.text)
                         .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
                         .foregroundStyle(Color.white.opacity(0.9))
-                        .frame(minWidth: 22, alignment: .trailing)
+                        .lineLimit(1)
+                        .fixedSize()
             }
         } else if activity.showsBars {
             EqualizerBars(color: tint)
@@ -173,6 +174,7 @@ struct CollapsedActivityView: View {
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(Color.white.opacity(0.6))
                 .lineLimit(1)
+                .fixedSize()
         } else {
             Text(activity.text)
                 .font(.system(size: 12.5, weight: .semibold, design: .rounded).monospacedDigit())
