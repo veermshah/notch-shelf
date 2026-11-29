@@ -8,6 +8,7 @@ import SwiftUI
 struct NotesTab: View {
     @ObservedObject var notes: NotesStore
     @ObservedObject var model: NotchViewModel
+    let prompter: TeleprompterController
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -16,6 +17,16 @@ struct NotesTab: View {
                 HStack {
                     CardTitle(text: "Notes", symbol: "square.and.pencil")
                     Spacer()
+                    Button {
+                        prompter.start(with: notes.text)
+                    } label: {
+                        Image(systemName: "text.aligncenter")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color(white: 0.55))
+                    }
+                    .buttonStyle(CircleIconButtonStyle(size: 22))
+                    .help("Read this note as a teleprompter under the camera (Control-Option-P)")
+                    .disabled(notes.text.isEmpty)
                     Button {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(notes.text, forType: .string)

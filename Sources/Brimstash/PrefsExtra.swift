@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 
 // Settings added in 0.6: layout, display rules, motion, live activity picks and the newer features.
 // Lists are stored as comma-separated strings so SwiftUI's @AppStorage can bind to them directly.

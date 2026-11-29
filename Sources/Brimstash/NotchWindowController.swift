@@ -164,6 +164,7 @@ struct NotchServices {
     let agents: AgentCenter
     let meeting: MeetingService
     let devices: DeviceBatteryService
+    let prompter: TeleprompterController
 }
 
 // MARK: Window controller

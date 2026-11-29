@@ -70,6 +70,11 @@ enum SnapshotRenderer {
             render(root(), size: panelSize, name: "open-\(tab.rawValue)", into: out)
         }
 
+        // The teleprompter strip, paused partway into a script.
+        let prompter = services.prompter
+        prompter.preview(script: "Hi everyone, thanks for joining. Today I want to show you three things we shipped this week.\n\nFirst, the notch now counts down to your next call, so you can join with one click.\n\nSecond, Claude Code can ask for permission right here, without switching windows.", offset: 30)
+        render(PrompterView(prompter: prompter), size: CGSize(width: prompter.width, height: TeleprompterController.height), name: "prompter", into: out)
+
         // The menu bar the composites sit under, drawn with the system font and symbols.
         render(MenuBarStrip(), size: CGSize(width: 1512, height: 32), name: "menubar", into: out)
 
@@ -260,7 +265,7 @@ enum SnapshotRenderer {
             shelf: shelf, battery: battery, weather: weather, nowPlaying: nowPlaying, calendar: cal,
             clipboard: clipboard, timer: timer, buddy: buddy, caffeinate: caffeinate, eyeBreak: eyeBreak,
             notes: notes, audio: audio, bluetooth: bluetooth, shortcuts: shortcuts,
-            agents: agents, meeting: meeting, devices: devices
+            agents: agents, meeting: meeting, devices: devices, prompter: TeleprompterController()
         )
     }
 

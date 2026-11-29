@@ -57,7 +57,7 @@ final class MeetingService: ObservableObject {
 
     // MARK: Links
 
-    private static let patterns: [(String, String)] = [
+    nonisolated private static let patterns: [(String, String)] = [
         (#"https://[\w.-]*zoom\.us/(j|my|w)/[^\s<>"]+"#, "Zoom"),
         (#"https://meet\.google\.com/[a-z]{3}-[a-z]{4}-[a-z]{3}[^\s<>"]*"#, "Google Meet"),
         (#"https://teams\.microsoft\.com/l/meetup-join/[^\s<>"]+"#, "Teams"),
@@ -66,7 +66,7 @@ final class MeetingService: ObservableObject {
     ]
 
     /// The first video call link in an event's URL, location or notes.
-    static func link(in texts: [String?]) -> URL? {
+    nonisolated static func link(in texts: [String?]) -> URL? {
         for text in texts.compactMap({ $0 }) where !text.isEmpty {
             for (pattern, _) in patterns {
                 if let range = text.range(of: pattern, options: [.regularExpression, .caseInsensitive]),
@@ -78,7 +78,7 @@ final class MeetingService: ObservableObject {
         return nil
     }
 
-    static func serviceName(_ url: URL) -> String {
+    nonisolated static func serviceName(_ url: URL) -> String {
         let text = url.absoluteString
         for (pattern, name) in patterns where text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil {
             return name

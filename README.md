@@ -6,7 +6,7 @@ A macOS app that drops down from the MacBook notch. Hover over the notch, drag a
 - **Music:** big album art with a glow in its color, scrubbing, lyrics when Apple Music has them, and a sound output picker. Music and Spotify.
 - **Shelf:** drop files on the notch to hold them, drag them back out anywhere, AirDrop them, or let them expire after a day or a week.
 - **Calendar:** a month grid you can click through, the picked day's events, and a heads-up in the notch when an event starts.
-- **Notes:** quick notes saved as plain text on your Mac.
+- **Notes:** quick notes saved as plain text on your Mac, and a teleprompter that scrolls a note (or the clipboard) in a strip right under the camera. It's hidden from screen sharing and recordings in apps that respect macOS's sharing setting; a few capture tools may still record it.
 - **Clipboard:** the last 200 things you copied, searchable, one click to copy again (off by default, memory only, skips passwords).
 - **Timer:** one-click timers and 20-20-20 eye break reminders.
 - **Controls:** keep the Mac awake, volume and output device, Bluetooth quick connect for paired devices, and your Shortcuts.
@@ -124,6 +124,7 @@ To work on it in Xcode: `open Package.swift`, then Run. Running from Xcode skips
 | Control-Option-N | Open or close the panel (stays open until you press it again) |
 | Control and Option (hold) | Talk to Buddy; let go to ask. Pressing another key during the hold counts as a shortcut instead |
 | Control-Option-S | Circle to search (with Buddy on) |
+| Control-Option-P | Start the teleprompter, then play or pause it. While it's showing, Space pauses, ↑ and ↓ move by a few lines, ← and → change the speed, Esc closes |
 | Control-Option-← / → | Snap the front window to the left or right half (snapping on) |
 | Control-Option-↑ / ↓ | Full screen, or centered |
 | Control-Option-D / F / G | Left, middle or right third |

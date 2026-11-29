@@ -267,7 +267,7 @@ struct ExpandedView: View {
         case .calendar:
             CalendarTab(calendar: services.calendar)
         case .notes:
-            NotesTab(notes: services.notes, model: model)
+            NotesTab(notes: services.notes, model: model, prompter: services.prompter)
         case .clipboard:
             ClipboardTab(clipboard: services.clipboard, model: model)
         case .timer:
@@ -296,9 +296,12 @@ struct TopBar: View {
     @Namespace private var tabSpace
 
     var body: some View {
-        let side = max((model.expandedSize.width - model.earRadius * 2 - model.notchSize.width) / 2, 0)
+        let free: CGFloat = model.expandedSize.width - model.earRadius * 2 - model.notchSize.width
+        let side: CGFloat = max(free / 2, 0)
         // Tabs share the space left of the camera; they shrink a little when there are many of them.
-        let tabWidth = min(26, max(19, (side - 26) / CGFloat(max(model.tabs.count, 1))))
+        let count = CGFloat(max(model.tabs.count, 1))
+        let share: CGFloat = (side - 26) / count
+        let tabWidth: CGFloat = min(26, max(19, share))
         HStack(spacing: 0) {
             HStack(spacing: 0) {
                 ForEach(model.tabs) { tab in

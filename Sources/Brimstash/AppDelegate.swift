@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let meeting = MeetingService()
     private let privacy = PrivacyMonitor()
     private let devices = DeviceBatteryService()
+    private let prompter = TeleprompterController()
     private var mirrors: [NotchWindowController] = []
     private var calendarWatch: AnyCancellable?
     private lazy var notes = NotesStore(folder: shelf.dataFolder)
@@ -52,8 +53,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             shortcuts: shortcuts,
             agents: agents,
             meeting: meeting,
-            devices: devices
+            devices: devices,
+            prompter: prompter
         )
+        prompter.fallbackText = { [weak self] in self?.notes.text ?? "" }
         let controller = NotchWindowController(services: services)
         controller.onOpenSettings = { [weak self] in self?.openSettings() }
         controller.agentActivity = { [weak self] urgency in self?.agentActivity(urgency) }
@@ -225,6 +228,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         addItem(to: menu, title: "Ask Buddy…", action: #selector(openBuddy), key: "")
         addItem(to: menu, title: "Circle to Search", action: #selector(startCircleSearch), key: "")
         addItem(to: menu, title: "Start 25-Minute Timer", action: #selector(startFocusTimer), key: "")
+        addItem(to: menu, title: "Teleprompter from Notes", action: #selector(prompterFromNotes), key: "")
+        addItem(to: menu, title: "Teleprompter from Clipboard", action: #selector(prompterFromClipboard), key: "")
         addItem(to: menu, title: "Keep Mac Awake", action: #selector(toggleCaffeinate), key: "")
         addItem(to: menu, title: "Refresh Weather", action: #selector(refreshWeather), key: "")
         menu.addItem(.separator())
@@ -282,6 +287,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func startFocusTimer() {
         timer.start(minutes: 25)
+    }
+
+    @objc private func prompterFromNotes() {
+        prompter.start(with: notes.text)
+    }
+
+    @objc private func prompterFromClipboard() {
+        prompter.start(with: NSPasteboard.general.string(forType: .string) ?? "")
     }
 
     @objc private func refreshWeather() {
