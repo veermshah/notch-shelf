@@ -4,7 +4,8 @@ import UniformTypeIdentifiers
 
 /// Your recent screenshots, read from the folder macOS saves them to (Screenshot app, Options, Save to;
 /// the Desktop unless you changed it). Finds them whether or not they were also copied to the clipboard.
-/// Only looks at that folder, only on this Mac, and only once the Screenshots tab has been opened.
+/// Only looks at that folder, and only on this Mac. Starts at launch while the Screenshots tab is shown,
+/// so a new screenshot can pop up in the notch.
 final class ScreenshotStore: ObservableObject {
     static let shared = ScreenshotStore()
 
@@ -18,6 +19,12 @@ final class ScreenshotStore: ObservableObject {
     @Published private(set) var shots: [Shot] = []
     @Published private(set) var folder: URL = ScreenshotStore.saveFolder()
     @Published private(set) var cantRead = false
+    /// The Screenshot app is set to put screenshots on the clipboard instead of saving files.
+    @Published private(set) var savesToClipboard = false
+
+    /// Called on the main thread for a screenshot taken while GoldenNotch is running.
+    var onNewShot: ((Shot) -> Void)?
+    private var newestSeen: Date?
 
     private let queue = DispatchQueue(label: "goldennotch.screenshots", qos: .utility)
     private var watcher: DispatchSourceFileSystemObject?
@@ -28,8 +35,9 @@ final class ScreenshotStore: ObservableObject {
     static let limit = 30
     private static let imageTypes: Set<String> = ["png", "jpg", "jpeg", "heic", "tiff", "tif", "gif", "pdf"]
 
-    /// Starts watching. Called when the Screenshots tab first shows, so the Desktop isn't touched before.
+    /// Starts watching, or looks again (the save folder may have changed in the Screenshot app).
     func start() {
+        savesToClipboard = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "target") == "clipboard"
         let current = Self.saveFolder()
         if started, current == folder { scan(); return }
         started = true
@@ -59,6 +67,18 @@ final class ScreenshotStore: ObservableObject {
 
     func openFolder() {
         NSWorkspace.shared.open(folder)
+    }
+
+    func openPrivacySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Looks again after the person allowed access in System Settings.
+    func retry() {
+        watch(folder)
+        scan()
     }
 
     func thumbnail(for shot: Shot, completion: @escaping (NSImage?) -> Void) {
@@ -135,8 +155,18 @@ final class ScreenshotStore: ObservableObject {
             }
             let recent = Array(found.sorted { $0.date > $1.date }.prefix(Self.limit))
             DispatchQueue.main.async {
-                self?.cantRead = false
-                if self?.shots != recent { self?.shots = recent }
+                guard let self else { return }
+                self.cantRead = false
+                if self.shots != recent { self.shots = recent }
+                // Pop up the newest one if it was just taken (not on the first look at the folder).
+                if let newest = recent.first {
+                    if let seen = self.newestSeen, newest.date > seen, Date().timeIntervalSince(newest.date) < 60 {
+                        self.onNewShot?(newest)
+                    }
+                    self.newestSeen = max(self.newestSeen ?? .distantPast, newest.date)
+                } else if self.newestSeen == nil {
+                    self.newestSeen = Date()
+                }
             }
         }
     }

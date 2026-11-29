@@ -177,7 +177,7 @@ extension Prefs {
 /// What a closed-notch live activity is about, so each kind can be turned off in Settings.
 enum ActivityKind: String, CaseIterable, Identifiable {
     case music, timer, charging, lowBattery, bluetooth, devices, events, meeting, volume
-    case shelf, awake, eyeBreak, buddy, agents, privacy, windows, other
+    case shelf, screenshots, awake, eyeBreak, buddy, agents, privacy, windows, other
 
     var id: String { rawValue }
 
@@ -193,6 +193,7 @@ enum ActivityKind: String, CaseIterable, Identifiable {
         case .meeting: return "Meeting countdown"
         case .volume: return "Volume"
         case .shelf: return "Shelf"
+        case .screenshots: return "New screenshots"
         case .awake: return "Keep Awake"
         case .eyeBreak: return "Eye breaks"
         case .buddy: return "Buddy"

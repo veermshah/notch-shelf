@@ -30,7 +30,20 @@ struct ScreenshotsTab: View {
     @ViewBuilder
     private var strip: some View {
         if store.cantRead {
-            HintText(text: "GoldenNotch can't read \(store.folder.lastPathComponent). Allow it in System Settings, Privacy & Security, Files and Folders.")
+            VStack(spacing: 8) {
+                HintText(text: "GoldenNotch needs permission to see your \(store.folder.lastPathComponent) folder, where your screenshots are saved. Turn it on under Privacy & Security, Files and Folders, GoldenNotch.")
+                    .multilineTextAlignment(.center)
+                HStack(spacing: 8) {
+                    Button("Open Privacy Settings") { store.openPrivacySettings() }
+                        .buttonStyle(PillButtonStyle())
+                    Button("Try Again") { store.retry() }
+                        .buttonStyle(QuietTextButtonStyle())
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if store.shots.isEmpty && store.savesToClipboard {
+            HintText(text: "Your screenshots go to the clipboard instead of a file, so they're in Clipboard history. To keep them here too, press Shift-Command-5, click Options, and choose a folder under Save to.")
+                .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if store.shots.isEmpty {
             VStack(spacing: 6) {
@@ -38,7 +51,7 @@ struct ScreenshotsTab: View {
                     .font(.system(size: 24, weight: .medium))
                 Text("Your screenshots show up here")
                     .font(.system(size: 12, weight: .medium))
-                Text("Press Shift-Command-4, or Shift-Command-5 for more options")
+                Text("Press Shift-Command-4. They're read from \(store.folder.lastPathComponent), where macOS saves them.")
                     .font(.system(size: 10.5))
                     .foregroundStyle(Theme.tertiary)
             }

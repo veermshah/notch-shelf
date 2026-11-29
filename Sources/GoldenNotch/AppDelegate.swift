@@ -114,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         weather.start()
         nowPlaying.start()
         clipboard.start()
+        startScreenshots()
         calendar.refresh()
         calendar.startAlerts()
         eyeBreak.start()
@@ -134,6 +135,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !Prefs.onboardingDone {
             showOnboarding()
         }
+    }
+
+    /// Watches the screenshot folder while the Screenshots tab is shown, and pops up each new one.
+    private func startScreenshots() {
+        guard Prefs.visibleTabs.contains(.screenshots), !SnapshotMode.isActive else { return }
+        let store = ScreenshotStore.shared
+        store.onNewShot = { [weak self] shot in
+            guard let controller = self?.notchController else { return }
+            if !controller.model.isExpanded { controller.model.tab = .screenshots }
+            controller.showPeek(NotchActivity(
+                symbol: "camera.viewfinder", text: "Saved", tint: .info, wide: true,
+                detail: "Screenshot saved", subtitle: "Hover to see it", kind: .screenshots
+            ), for: 3)
+        }
+        store.start()
     }
 
     @objc private func defaultsChanged() {

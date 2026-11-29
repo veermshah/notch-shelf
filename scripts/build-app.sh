@@ -10,7 +10,7 @@ cd "$ROOT"
 APP_NAME="GoldenNotch"
 EXECUTABLE="GoldenNotch"
 BUNDLE_ID="com.veermshah.brimstash"
-VERSION="${VERSION:-0.9.1}"
+VERSION="${VERSION:-0.9.2}"
 
 ARCH_FLAGS=()
 if [[ "${UNIVERSAL:-0}" == "1" ]]; then
@@ -144,6 +144,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>Buddy turns your spoken question into text on this Mac before sending it to Claude.</string>
     <key>NSCameraUsageDescription</key>
     <string>The Mirror tab shows your camera so you can check how you look. Nothing is recorded.</string>
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>GoldenNotch shows your recent screenshots, which macOS saves to the Desktop unless you picked another folder. It only looks at screenshots, and nothing leaves your Mac.</string>
     <key>NSCalendarsUsageDescription</key>
     <string>GoldenNotch shows the rest of today's events in the notch.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
