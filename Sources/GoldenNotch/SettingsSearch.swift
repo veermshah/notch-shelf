@@ -63,6 +63,7 @@ struct SettingsSearchItem: Identifiable {
         .init(title: "Privacy", page: .general, section: "privacy", sectionTitle: "Privacy", keywords: "data network"),
         .init(title: "Tabs: show, hide and reorder", page: .layout, sectionTitle: "Tabs", keywords: "tab order screenshots to-do clipboard"),
         .init(title: "Home cards", page: .layout, sectionTitle: "Home", keywords: "home widgets"),
+        .init(title: "Claude Code usage card", page: .layout, sectionTitle: "Home", keywords: "claude usage tokens daily weekly limit"),
         .init(title: "Panel width", page: .layout, sectionTitle: "Look and feel", keywords: "size wide compact"),
         .init(title: "Motion", page: .layout, sectionTitle: "Look and feel", keywords: "animation reduce"),
         .init(title: "Show in the closed notch", page: .layout, sectionTitle: "Closed notch", keywords: "activities live screenshots music timer"),

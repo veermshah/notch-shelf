@@ -9,9 +9,14 @@ struct HomeTab: View {
     /// Cards turned off in Settings, Layout.
     @AppStorage(Prefs.Extra.hiddenHomeCards) private var hiddenCards = ""
 
+    @ObservedObject private var usage = ClaudeUsage.shared
+
     private func shows(_ card: HomeCard) -> Bool {
         !hiddenCards.split(separator: ",").contains(Substring(card.rawValue))
     }
+
+    /// Shown once Claude Code's logs are found on this Mac.
+    private var showsClaude: Bool { shows(.claude) && usage.found }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -23,14 +28,22 @@ struct HomeTab: View {
                 WeatherCard(weather: services.weather, openSettings: openSettings)
                     .frame(width: 168)
             }
-            if shows(.today) || shows(.battery) {
+            if shows(.today) || shows(.battery) || showsClaude {
                 VStack(spacing: 10) {
                     if shows(.today) {
                         TodayCard(calendar: services.calendar, meeting: services.meeting, showTab: showTab)
                     }
-                    if shows(.battery) {
-                        BatteryCard(battery: services.battery)
-                            .frame(height: shows(.today) ? 56 : nil)
+                    if shows(.battery) || showsClaude {
+                        HStack(spacing: 10) {
+                            if showsClaude {
+                                ClaudeUsageCard(usage: usage)
+                            }
+                            if shows(.battery) {
+                                BatteryCard(battery: services.battery, compact: showsClaude)
+                                    .frame(maxWidth: showsClaude ? 92 : .infinity)
+                            }
+                        }
+                        .frame(height: shows(.today) ? 56 : nil)
                     }
                 }
                 .frame(minWidth: 180)
@@ -277,6 +290,8 @@ struct TodayCard: View {
 /// Battery on its own small card: a ring in the battery's color, the percent and the time left.
 struct BatteryCard: View {
     @ObservedObject var battery: BatteryMonitor
+    /// Just the ring, when it shares its row with another card.
+    var compact = false
 
     private var healthLine: String {
         var parts: [String] = []
@@ -290,6 +305,7 @@ struct BatteryCard: View {
             if battery.state.hasBattery {
                 HStack(spacing: 10) {
                     BatteryRing(state: battery.state, size: 34, showsPercent: true)
+                    if !compact {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(battery.state.summary)
                             .font(.system(size: 13, weight: .semibold))
@@ -299,9 +315,11 @@ struct BatteryCard: View {
                             .foregroundStyle(Theme.secondary)
                             .lineLimit(1)
                     }
+                    }
                     Spacer(minLength: 0)
                 }
                 .frame(maxHeight: .infinity)
+                .help(battery.state.summary)
             } else {
                 Label("On power adapter", systemImage: "powerplug.fill")
                     .font(.system(size: 12))
@@ -656,7 +674,7 @@ private struct DropMoreTile: View {
 
 /// The cards on the Home tab that can be turned off.
 enum HomeCard: String, CaseIterable, Identifiable {
-    case music, weather, today, battery
+    case music, weather, today, battery, claude
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -664,6 +682,67 @@ enum HomeCard: String, CaseIterable, Identifiable {
         case .weather: return "Weather"
         case .today: return "Next event"
         case .battery: return "Battery"
+        case .claude: return "Claude Code usage"
+        }
+    }
+}
+
+// MARK: Claude Code usage
+
+/// Today's and this week's Claude Code use, with a bar for each of the last 7 days.
+struct ClaudeUsageCard: View {
+    @ObservedObject var usage: ClaudeUsage
+    @State private var showReplies = false
+
+    var body: some View {
+        let today = usage.today ?? ClaudeUsage.Day(date: Date())
+        let week = usage.week
+        NotchCard(padding: 10) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(showReplies ? "\(today.replies) replies today" : "\(ClaudeUsage.short(today.tokens)) today")
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                    Text(showReplies ? "\(week.replies) this week" : "\(ClaudeUsage.short(week.tokens)) this week")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                WeekBars(days: usage.days, showReplies: showReplies)
+                    .frame(width: 44, height: 28)
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { showReplies.toggle() }
+        .help(helpText(today: today, week: week))
+        .onAppear { usage.refresh() }
+    }
+
+    private func helpText(today: ClaudeUsage.Day, week: ClaudeUsage.Day) -> String {
+        """
+        Claude Code on this Mac (click to switch tokens and replies)
+        Today: \(today.replies) replies, \(ClaudeUsage.short(today.input)) in, \(ClaudeUsage.short(today.output)) out, \(ClaudeUsage.short(today.cacheWrite)) cache writes, \(ClaudeUsage.short(today.cacheRead)) cache reads
+        Last 7 days: \(week.replies) replies, \(ClaudeUsage.short(week.tokens)) tokens plus \(ClaudeUsage.short(week.cacheRead)) cache reads
+        Read from ~/.claude on this Mac. Plan limit percentages aren't in these logs.
+        """
+    }
+}
+
+private struct WeekBars: View {
+    let days: [ClaudeUsage.Day]
+    let showReplies: Bool
+
+    var body: some View {
+        let values = days.map { showReplies ? $0.replies : $0.tokens }
+        let top = max(values.max() ?? 1, 1)
+        HStack(alignment: .bottom, spacing: 2) {
+            ForEach(Array(values.enumerated()), id: \.offset) { index, value in
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(index == values.count - 1 ? Color(red: 0.85, green: 0.47, blue: 0.34) : Color.white.opacity(0.35))
+                    .frame(height: max(2, 28 * CGFloat(value) / CGFloat(top)))
+            }
         }
     }
 }

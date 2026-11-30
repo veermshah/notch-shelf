@@ -112,6 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         setUpStatusItem()
         battery.start()
+        if !SnapshotMode.isActive { ClaudeUsage.shared.start() }
         weather.start()
         nowPlaying.start()
         clipboard.start()

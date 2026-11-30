@@ -299,6 +299,16 @@ enum SnapshotRenderer {
         eyeBreak.preview(nextBreak: now.addingTimeInterval(12 * 60))
 
         let notes = NotesStore(folder: folder)
+        let startOfToday = Calendar.current.startOfDay(for: Date())
+        ClaudeUsage.shared.preview([210, 340, 120, 0, 480, 390, 260].enumerated().map { offset, k in
+            var day = ClaudeUsage.Day(date: Calendar.current.date(byAdding: .day, value: offset - 6, to: startOfToday) ?? startOfToday)
+            day.replies = k / 3
+            day.input = k * 900
+            day.output = k * 1_400
+            day.cacheWrite = k * 2_100
+            day.cacheRead = k * 30_000
+            return day
+        })
         TodoStore.shared.preview([
             .init(title: "Send the demo video to the team"),
             .init(title: "Book a dentist appointment"),
