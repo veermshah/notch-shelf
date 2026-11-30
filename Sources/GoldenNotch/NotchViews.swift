@@ -200,8 +200,8 @@ struct CollapsedActivityView: View {
             DeadlineRing(deadline: deadline, tint: tint, symbol: activity.symbol)
         } else if activity.symbol == ClaudeMark.symbolName {
             ClaudeMark()
-                .fill(ClaudeMark.color)
-                .frame(width: 16, height: 16)
+                .fill(ClaudeMark.color.opacity(0.8))
+                .frame(width: 13, height: 13)
                 .frame(width: 20, height: 20)
         } else {
             Image(systemName: activity.symbol)
@@ -231,6 +231,20 @@ struct CollapsedActivityView: View {
     private func trailingContent(tint: Color) -> some View {
         if activity.kind == .privacy {
             EmptyView()
+        } else if activity.kind == .claude {
+            // Always on screen, so it stays quiet: two numbers the same size in soft gray,
+            // amber or red only when a limit is getting close.
+            let warning = activity.tint == .yellow || activity.tint == .needsYou
+            HStack(spacing: 7) {
+                ForEach(Array(activity.text.components(separatedBy: " · ").enumerated()), id: \.offset) { _, part in
+                    Text(part)
+                        .font(.system(size: 11, weight: .medium, design: .rounded).monospacedDigit())
+                        .foregroundStyle(warning ? tint : Color.white.opacity(0.5))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .contentTransition(.numericText())
+                }
+            }
         } else if let level = activity.level {
             HStack(spacing: 6) {
                 LevelMeter(level: level, tint: tint)
