@@ -199,10 +199,8 @@ struct CollapsedActivityView: View {
         } else if let deadline = activity.deadline {
             DeadlineRing(deadline: deadline, tint: tint, symbol: activity.symbol)
         } else if activity.symbol == ClaudeMark.symbolName {
-            ClaudeMark()
-                .fill(ClaudeMark.color.opacity(0.8))
-                .frame(width: 13, height: 13)
-                .frame(width: 20, height: 20)
+            // Claude usage shows just its numbers, no icon.
+            Color.clear.frame(width: 20, height: 20)
         } else {
             Image(systemName: activity.symbol)
                 .font(.system(size: activity.kind == .privacy ? 12 : 14, weight: .semibold))

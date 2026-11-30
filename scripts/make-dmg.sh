@@ -6,7 +6,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="GoldenNotch"
-VERSION="${VERSION:-0.9.13}"
+VERSION="${VERSION:-0.9.14}"
 APP="$ROOT/build/$APP_NAME.app"
 DMG="$ROOT/build/GoldenNotch-$VERSION.dmg"
 
