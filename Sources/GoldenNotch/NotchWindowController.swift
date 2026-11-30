@@ -114,6 +114,8 @@ struct NotchActivity: Equatable {
     var codeMore: String? = nil
     /// The keys that answer it, on their own row ("⌃⌥⌘Y Allow   ⌃⌥⌘N Deny").
     var keyHint: String? = nil
+    /// Draw the right-hand text as Claude usage: small, gray numbers.
+    var quietNumbers = false
 }
 
 /// Shared state between the window controller and the SwiftUI views.
@@ -669,17 +671,14 @@ final class NotchWindowController: NSObject {
     /// limits can't be read. Amber past 75% of either limit, red past 90%.
     private func claudeActivity() -> NotchActivity? {
         let usage = ClaudeUsage.shared
-        if let limits = usage.limits, limits.session != nil || limits.week != nil {
-            let parts = [limits.session, limits.week].compactMap { $0 }.map { "\(Int(($0 * 100).rounded()))%" }
-            let top = max(limits.session ?? 0, limits.week ?? 0)
-            return NotchActivity(symbol: ClaudeMark.symbolName, text: parts.joined(separator: " · "),
-                                 tint: top >= 0.9 ? .needsYou : top >= 0.75 ? .yellow : .white,
-                                 wide: parts.count > 1, kind: .claude)
-        }
-        if usage.found, let today = usage.today, today.tokens > 0 {
-            return NotchActivity(symbol: ClaudeMark.symbolName, text: ClaudeUsage.short(today.tokens), tint: .white, kind: .claude)
-        }
-        return nil
+        guard let text = usage.notchText else { return nil }
+        return NotchActivity(symbol: ClaudeMark.symbolName, text: text, tint: Self.claudeTint(usage.topLimit),
+                             wide: text.contains("·"), kind: .claude)
+    }
+
+    /// Gray normally; amber past 75% of either limit, red past 90%.
+    static func claudeTint(_ top: Double) -> ActivityTint {
+        top >= 0.9 ? .needsYou : top >= 0.75 ? .yellow : .white
     }
 
     private func trackChanged(_ track: NowPlayingService.Track?) {

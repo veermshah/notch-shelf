@@ -229,7 +229,7 @@ struct CollapsedActivityView: View {
     private func trailingContent(tint: Color) -> some View {
         if activity.kind == .privacy {
             EmptyView()
-        } else if activity.kind == .claude {
+        } else if activity.kind == .claude || activity.quietNumbers {
             // Always on screen, so it stays quiet: two numbers the same size in soft gray,
             // amber or red only when a limit is getting close.
             let warning = activity.tint == .yellow || activity.tint == .needsYou

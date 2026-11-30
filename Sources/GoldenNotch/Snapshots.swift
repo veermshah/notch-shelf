@@ -151,7 +151,7 @@ enum SnapshotRenderer {
 
         // The newer Settings tabs.
         let settings: [(String, AnyView)] = [
-            ("settings-general", AnyView(SettingsView(weather: services.weather, calendar: services.calendar, buddy: services.buddy, bluetooth: services.bluetooth, dataFolder: FileManager.default.temporaryDirectory, onShelfRetentionChange: {}, agents: services.agents, updates: nil))),
+            ("settings-general", AnyView(SettingsView(weather: services.weather, calendar: services.calendar, buddy: services.buddy, bluetooth: services.bluetooth, dataFolder: FileManager.default.temporaryDirectory, onShelfRetentionChange: {}, agents: services.agents, updates: UpdateService()))),
             ("settings-layout", AnyView(LayoutSettings())),
             ("settings-displays", AnyView(DisplaySettings())),
             ("settings-agents", AnyView(AgentSettings(agents: services.agents))),

@@ -90,6 +90,18 @@ final class ClaudeUsage: ObservableObject {
 
     // MARK: Plan limits
 
+    /// What the closed notch shows: "42% · 18%" (session · week), or today's Claude Code tokens.
+    var notchText: String? {
+        if let limits, limits.session != nil || limits.week != nil {
+            return [limits.session, limits.week].compactMap { $0 }.map { "\(Int(($0 * 100).rounded()))%" }.joined(separator: " · ")
+        }
+        if found, let today, today.tokens > 0 { return Self.short(today.tokens) }
+        return nil
+    }
+
+    /// The fuller of the two limits, 0 to 1, or 0 when unknown.
+    var topLimit: Double { max(limits?.session ?? 0, limits?.week ?? 0) }
+
     /// Reads the session and weekly limits at most once per `minInterval` seconds.
     func refreshLimits(minInterval: TimeInterval) {
         guard !SnapshotMode.isActive else { return }

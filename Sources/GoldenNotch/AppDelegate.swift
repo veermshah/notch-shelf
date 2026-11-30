@@ -104,6 +104,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             target?.show(tab: .agents, holdFor: Prefs.agentsTimeout)
         }
         agents.onDone = { [weak controller] session in
+            // A reply just finished, so the limits have moved: read them again soon.
+            ClaudeUsage.shared.refreshLimits(minInterval: 45)
             controller?.showPeek(NotchActivity(symbol: "checkmark.circle.fill", text: "Done", tint: .green, wide: true, detail: session.project, subtitle: "Claude finished", kind: .agents), for: 4)
         }
         agents.update()
@@ -355,6 +357,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .ongoing:
             let working = agents.sessions.filter { $0.state == .working }.count
             guard working > 0 else { return nil }
+            // Your Claude usage stays on the right while Claude Code works, if it's turned on.
+            let usage = ClaudeUsage.shared
+            if Prefs.activityAllowed(.claude), let text = usage.notchText {
+                return NotchActivity(symbol: "terminal.fill", text: working > 1 ? "\(working) · " + text : text,
+                                     tint: NotchWindowController.claudeTint(usage.topLimit), wide: text.contains("·"),
+                                     kind: .agents, quietNumbers: true)
+            }
             return NotchActivity(symbol: "terminal.fill", text: "\(working)", tint: .info, kind: .agents)
         }
     }
@@ -418,6 +427,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let menu = NSMenu()
         menu.autoenablesItems = false
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let versionItem = NSMenuItem(title: version.isEmpty ? "GoldenNotch" : "GoldenNotch \(version)", action: nil, keyEquivalent: "")
+        versionItem.isEnabled = false
+        menu.addItem(versionItem)
+        menu.addItem(.separator())
 
         let pin = addItem(to: menu, title: "Keep Panel Open", action: #selector(togglePinned), key: "")
         pinItem = pin
