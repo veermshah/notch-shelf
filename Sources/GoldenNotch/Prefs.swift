@@ -151,7 +151,7 @@ enum Prefs {
     static var eyeBreaks: Bool { bool(Key.eyeBreaks, default: false) }
     static var volumeHUD: Bool { bool(Key.volumeHUD, default: false) }
     static var bluetoothEnabled: Bool { bool(Key.bluetoothEnabled, default: false) }
-    static var bluetoothAlerts: Bool { bool(Key.bluetoothAlerts, default: true) }
+    static var bluetoothAlerts: Bool { bool(Key.bluetoothAlerts, default: false) }
     static var snapEnabled: Bool { bool(Key.snapEnabled, default: false) }
     static var snapGap: Double { defaults.object(forKey: Key.snapGap) as? Double ?? 0 }
     static var circleSearch: Bool { bool(Key.circleSearch, default: true) }

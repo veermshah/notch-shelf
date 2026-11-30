@@ -46,6 +46,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pinItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 0.9.10: Bluetooth connect heads-ups are off unless you turn them back on.
+        let defaults = UserDefaults.standard
+        if !defaults.bool(forKey: "migrated.bluetoothAlertsOff") {
+            defaults.set(false, forKey: Prefs.Key.bluetoothAlerts)
+            defaults.set(true, forKey: "migrated.bluetoothAlertsOff")
+        }
         EditShortcuts.install()
         let services = NotchServices(
             shelf: shelf,

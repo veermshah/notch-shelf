@@ -9,14 +9,10 @@ struct HomeTab: View {
     /// Cards turned off in Settings, Layout.
     @AppStorage(Prefs.Extra.hiddenHomeCards) private var hiddenCards = ""
 
-    @ObservedObject private var usage = ClaudeUsage.shared
-
     private func shows(_ card: HomeCard) -> Bool {
         !hiddenCards.split(separator: ",").contains(Substring(card.rawValue))
     }
 
-    /// Shown once Claude Code's logs are found on this Mac.
-    private var showsClaude: Bool { shows(.claude) && (usage.found || usage.limits != nil) }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -28,22 +24,14 @@ struct HomeTab: View {
                 WeatherCard(weather: services.weather, openSettings: openSettings)
                     .frame(width: 168)
             }
-            if shows(.today) || shows(.battery) || showsClaude {
+            if shows(.today) || shows(.battery) {
                 VStack(spacing: 10) {
                     if shows(.today) {
                         TodayCard(calendar: services.calendar, meeting: services.meeting, showTab: showTab)
                     }
-                    if shows(.battery) || showsClaude {
-                        HStack(spacing: 10) {
-                            if showsClaude {
-                                ClaudeUsageCard(usage: usage)
-                            }
-                            if shows(.battery) {
-                                BatteryCard(battery: services.battery, compact: showsClaude)
-                                    .frame(maxWidth: showsClaude ? 92 : .infinity)
-                            }
-                        }
-                        .frame(height: shows(.today) ? 56 : nil)
+                    if shows(.battery) {
+                        BatteryCard(battery: services.battery)
+                            .frame(height: shows(.today) ? 56 : nil)
                     }
                 }
                 .frame(minWidth: 180)
@@ -674,7 +662,7 @@ private struct DropMoreTile: View {
 
 /// The cards on the Home tab that can be turned off.
 enum HomeCard: String, CaseIterable, Identifiable {
-    case music, weather, today, battery, claude
+    case music, weather, today, battery
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -682,7 +670,6 @@ enum HomeCard: String, CaseIterable, Identifiable {
         case .weather: return "Weather"
         case .today: return "Next event"
         case .battery: return "Battery"
-        case .claude: return "Claude usage"
         }
     }
 }

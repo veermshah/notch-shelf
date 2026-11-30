@@ -34,7 +34,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.Key.eyeBreaks) private var eyeBreaks = false
     @AppStorage(Prefs.Key.caffeinateDisplay) private var caffeinateDisplay = true
     @AppStorage(Prefs.Key.bluetoothEnabled) private var bluetoothEnabled = false
-    @AppStorage(Prefs.Key.bluetoothAlerts) private var bluetoothAlerts = true
+    @AppStorage(Prefs.Key.bluetoothAlerts) private var bluetoothAlerts = false
     @AppStorage(Prefs.Key.snapEnabled) private var snapEnabled = false
     @AppStorage(Prefs.Key.snapGap) private var snapGap = 0.0
     @AppStorage(Prefs.Key.circleSearch) private var circleSearch = true

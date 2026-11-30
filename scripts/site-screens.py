@@ -22,7 +22,7 @@ img.save(f"{dst}/prompter.jpg", quality=86, optimize=True)
 # The clipboard history window, straight from the raw renders.
 import os
 raw = os.path.join(os.path.dirname(os.path.abspath(src)), "shots")
-for name in ["clipboard-panel", "clipboard-panel-actions"]:
+for name in ["clipboard-panel", "clipboard-panel-actions", "closed-claude"]:
     path = f"{raw}/{name}-window.png"
     if os.path.exists(path):
         Image.open(path).convert("RGB").save(f"{dst}/{name}.jpg", quality=88, optimize=True)

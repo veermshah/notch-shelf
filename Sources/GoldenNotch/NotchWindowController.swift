@@ -292,6 +292,7 @@ final class NotchWindowController: NSObject {
             services.shelf.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             services.caffeinate.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             services.eyeBreak.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            ClaudeUsage.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
         ]
         Publishers.MergeMany(changes)
             .receive(on: RunLoop.main)
@@ -637,6 +638,8 @@ final class NotchWindowController: NSObject {
                 kind: .privacy
             ))
         }
+        // Last: Claude usage stays beside the notch whenever nothing else is showing.
+        if let claude = claudeActivity() { candidates.append(claude) }
         let activity = candidates.compactMap { $0 }.first { Prefs.activityAllowed($0.kind) }
 
         guard activity != model.activity else { return }
@@ -660,6 +663,23 @@ final class NotchWindowController: NSObject {
             NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(finishCollapse), object: nil)
             perform(#selector(finishCollapse), with: nil, afterDelay: 0.45)
         }
+    }
+
+    /// Your plan's session and weekly limits ("42% · 18%"), or today's Claude Code tokens when the
+    /// limits can't be read. Amber past 75% of either limit, red past 90%.
+    private func claudeActivity() -> NotchActivity? {
+        let usage = ClaudeUsage.shared
+        if let limits = usage.limits, limits.session != nil || limits.week != nil {
+            let parts = [limits.session, limits.week].compactMap { $0 }.map { "\(Int(($0 * 100).rounded()))%" }
+            let top = max(limits.session ?? 0, limits.week ?? 0)
+            return NotchActivity(symbol: "sparkle", text: parts.joined(separator: " · "),
+                                 tint: top >= 0.9 ? .needsYou : top >= 0.75 ? .yellow : .orange,
+                                 wide: parts.count > 1, kind: .claude)
+        }
+        if usage.found, let today = usage.today, today.tokens > 0 {
+            return NotchActivity(symbol: "sparkle", text: ClaudeUsage.short(today.tokens), tint: .orange, kind: .claude)
+        }
+        return nil
     }
 
     private func trackChanged(_ track: NowPlayingService.Track?) {

@@ -10,7 +10,7 @@ cd "$ROOT"
 APP_NAME="GoldenNotch"
 EXECUTABLE="GoldenNotch"
 BUNDLE_ID="com.veermshah.brimstash"
-VERSION="${VERSION:-0.9.9}"
+VERSION="${VERSION:-0.9.10}"
 
 ARCH_FLAGS=()
 if [[ "${UNIVERSAL:-0}" == "1" ]]; then

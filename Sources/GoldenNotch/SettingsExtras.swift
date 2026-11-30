@@ -67,16 +67,10 @@ struct LayoutSettings: View {
                 Caption("Drag to reorder. Home always comes first. Buddy and Claude Code show up once you turn them on.")
             }
 
-            Section {
+            Section("Home") {
                 ForEach(HomeCard.allCases) { card in
                     Toggle(card.title, isOn: listMember($hiddenHomeCards, card.rawValue, present: false))
                 }
-                Toggle("Show plan limits on the Claude card", isOn: $claudeLimits)
-                    .padding(.leading, 18)
-            } header: {
-                Text("Home")
-            } footer: {
-                Caption("Claude usage shows your plan's session and weekly limits, which the Claude app, Cowork, Claude in Chrome and Claude Code share, plus Claude Code's tokens from its logs on this Mac. The limits are read every few minutes from api.anthropic.com with the sign-in Claude Code saved on this Mac, the same way Claude Code's /usage reads them. That isn't documented by Anthropic, so it may stop working after an update. The sign-in is never stored or sent anywhere else.")
             }
 
             Section("Look and feel") {
@@ -92,10 +86,11 @@ struct LayoutSettings: View {
                 ForEach(ActivityKind.choosable) { kind in
                     Toggle(kind.title, isOn: listMember($blockedActivities, kind.rawValue, present: false))
                 }
+                Toggle("Claude usage: show plan limits", isOn: $claudeLimits)
             } header: {
                 Text("Show in the closed notch")
             } footer: {
-                Caption("Turn off anything you'd rather not see while the notch is closed.")
+                Caption("Turn off anything you'd rather not see while the notch is closed. Claude usage shows your plan's session and weekly limits (shared by the Claude app, Cowork, Claude in Chrome and Claude Code) beside the notch, or today's Claude Code tokens if the limits can't be read. The limits are read every few minutes from api.anthropic.com with the sign-in Claude Code saved on this Mac, the same way Claude Code's /usage reads them. That isn't documented by Anthropic, so it may stop working after an update. The sign-in is never stored or sent anywhere else.")
             }
         }
         .formStyle(.grouped)
@@ -349,7 +344,7 @@ struct UpdateSection: View {
             if updates.isAvailable {
                 Toggle("Check for updates automatically", isOn: $autoUpdate)
                 HStack {
-                    Text("Once a day, sending only the app version. Updates install when you quit.")
+                    Text("Every 3 hours and when GoldenNotch opens, sending only the app version. Updates install when you quit, or use Restart to Update.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
