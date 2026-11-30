@@ -324,7 +324,7 @@ enum SnapshotRenderer {
             day.cacheWrite = k * 2_100
             day.cacheRead = k * 30_000
             return day
-        })
+        }, limits: .init(session: 0.42, sessionResets: now.addingTimeInterval(7200), week: 0.18, weekResets: now.addingTimeInterval(4 * 86400), fetchedAt: now))
         TodoStore.shared.preview([
             .init(title: "Send the demo video to the team"),
             .init(title: "Book a dentist appointment"),

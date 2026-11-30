@@ -16,7 +16,7 @@ struct HomeTab: View {
     }
 
     /// Shown once Claude Code's logs are found on this Mac.
-    private var showsClaude: Bool { shows(.claude) && usage.found }
+    private var showsClaude: Bool { shows(.claude) && (usage.found || usage.limits != nil) }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -682,51 +682,137 @@ enum HomeCard: String, CaseIterable, Identifiable {
         case .weather: return "Weather"
         case .today: return "Next event"
         case .battery: return "Battery"
-        case .claude: return "Claude Code usage"
+        case .claude: return "Claude usage"
         }
     }
 }
 
 // MARK: Claude Code usage
 
-/// Today's and this week's Claude Code use, with a bar for each of the last 7 days.
+/// Your plan's session and weekly limits (shared by the Claude app, Cowork, Chrome and Code) when they
+/// can be read, then today's and this week's Claude Code use with a bar for each of the last 7 days.
+/// Click to switch between limits, tokens and replies.
 struct ClaudeUsageCard: View {
     @ObservedObject var usage: ClaudeUsage
-    @State private var showReplies = false
+    @State private var mode = 0
+
+    private enum Mode { case limits, tokens, replies }
+
+    private var modes: [Mode] {
+        (usage.limits != nil ? [.limits] : []) + (usage.found ? [.tokens, .replies] : [])
+    }
 
     var body: some View {
         let today = usage.today ?? ClaudeUsage.Day(date: Date())
         let week = usage.week
+        let list = modes
+        let current = list.isEmpty ? Mode.tokens : list[mode % list.count]
         NotchCard(padding: 10) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(showReplies ? "\(today.replies) replies today" : "\(ClaudeUsage.short(today.tokens)) today")
-                        .font(.system(size: 13, weight: .semibold))
-                        .lineLimit(1)
-                    Text(showReplies ? "\(week.replies) this week" : "\(ClaudeUsage.short(week.tokens)) this week")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.secondary)
-                        .lineLimit(1)
+                    switch current {
+                    case .limits:
+                        Text(Self.percent(usage.limits?.session).map { "\($0) session" } ?? "Session")
+                            .font(.system(size: 13, weight: .semibold))
+                            .lineLimit(1)
+                        Text(Self.percent(usage.limits?.week).map { "\($0) this week" } ?? "Week")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.secondary)
+                            .lineLimit(1)
+                    case .tokens:
+                        Text("\(ClaudeUsage.short(today.tokens)) today")
+                            .font(.system(size: 13, weight: .semibold))
+                            .lineLimit(1)
+                        Text("\(ClaudeUsage.short(week.tokens)) this week")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.secondary)
+                            .lineLimit(1)
+                    case .replies:
+                        Text("\(today.replies) replies today")
+                            .font(.system(size: 13, weight: .semibold))
+                            .lineLimit(1)
+                        Text("\(week.replies) this week")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.secondary)
+                            .lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 4)
-                WeekBars(days: usage.days, showReplies: showReplies)
-                    .frame(width: 44, height: 28)
+                if current == .limits, let limits = usage.limits {
+                    LimitBars(session: limits.session, week: limits.week)
+                        .frame(width: 44, height: 28)
+                } else {
+                    WeekBars(days: usage.days, showReplies: current == .replies)
+                        .frame(width: 44, height: 28)
+                }
             }
             .frame(maxHeight: .infinity)
         }
         .contentShape(Rectangle())
-        .onTapGesture { showReplies.toggle() }
+        .onTapGesture { mode += 1 }
         .help(helpText(today: today, week: week))
-        .onAppear { usage.refresh() }
+        .onAppear {
+            usage.refresh()
+            usage.refreshLimits(minInterval: 60)
+        }
     }
 
+    static func percent(_ fraction: Double?) -> String? {
+        fraction.map { "\(Int(($0 * 100).rounded()))%" }
+    }
+
+    private static let resetFormat: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        formatter.doesRelativeDateFormatting = true
+        return formatter
+    }()
+
     private func helpText(today: ClaudeUsage.Day, week: ClaudeUsage.Day) -> String {
-        """
-        Claude Code on this Mac (click to switch tokens and replies)
-        Today: \(today.replies) replies, \(ClaudeUsage.short(today.input)) in, \(ClaudeUsage.short(today.output)) out, \(ClaudeUsage.short(today.cacheWrite)) cache writes, \(ClaudeUsage.short(today.cacheRead)) cache reads
-        Last 7 days: \(week.replies) replies, \(ClaudeUsage.short(week.tokens)) tokens plus \(ClaudeUsage.short(week.cacheRead)) cache reads
-        Read from ~/.claude on this Mac. Plan limit percentages aren't in these logs.
-        """
+        var lines: [String] = ["Click to switch between plan limits, tokens and replies."]
+        if let limits = usage.limits {
+            lines.append("Plan limits, shared by the Claude app, Cowork, Claude in Chrome and Claude Code:")
+            if let session = Self.percent(limits.session) {
+                lines.append("Session: \(session) used" + (limits.sessionResets.map { ", resets \(Self.resetFormat.string(from: $0))" } ?? ""))
+            }
+            if let weekUsed = Self.percent(limits.week) {
+                lines.append("Week: \(weekUsed) used" + (limits.weekResets.map { ", resets \(Self.resetFormat.string(from: $0))" } ?? ""))
+            }
+        } else if let problem = usage.limitsProblem, !problem.isEmpty {
+            lines.append(problem)
+        }
+        if usage.found {
+            lines.append("Claude Code on this Mac today: \(today.replies) replies, \(ClaudeUsage.short(today.input)) in, \(ClaudeUsage.short(today.output)) out, \(ClaudeUsage.short(today.cacheWrite)) cache writes, \(ClaudeUsage.short(today.cacheRead)) cache reads")
+            lines.append("Last 7 days: \(week.replies) replies, \(ClaudeUsage.short(week.tokens)) tokens plus \(ClaudeUsage.short(week.cacheRead)) cache reads")
+        }
+        return lines.joined(separator: "\n")
+    }
+}
+
+/// Two bars: the session limit on top, the weekly limit below. Orange, amber past 75%, red past 90%.
+private struct LimitBars: View {
+    let session: Double?
+    let week: Double?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            bar(session)
+            bar(week)
+        }
+    }
+
+    private func bar(_ value: Double?) -> some View {
+        let used = min(max(value ?? 0, 0), 1)
+        let color: Color = used >= 0.9 ? .red : used >= 0.75 ? Color(red: 0.98, green: 0.72, blue: 0.25) : Color(red: 0.85, green: 0.47, blue: 0.34)
+        return GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.15))
+                Capsule().fill(color).frame(width: max(4, proxy.size.width * used))
+            }
+        }
+        .frame(height: 6)
+        .opacity(value == nil ? 0.3 : 1)
     }
 }
 

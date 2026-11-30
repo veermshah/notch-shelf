@@ -24,6 +24,7 @@ struct LayoutSettings: View {
     @AppStorage(Prefs.Extra.tabOrder) private var tabOrder = ""
     @AppStorage(Prefs.Extra.hiddenTabs) private var hiddenTabs = ""
     @AppStorage(Prefs.Extra.hiddenHomeCards) private var hiddenHomeCards = ""
+    @AppStorage(Prefs.Extra.claudeLimits) private var claudeLimits = true
     @AppStorage(Prefs.Extra.panelWidth) private var panelWidth = Prefs.PanelWidth.standard.rawValue
     @AppStorage(Prefs.Extra.reduceMotion) private var motion = Prefs.MotionChoice.system.rawValue
     @AppStorage(Prefs.Extra.blockedActivities) private var blockedActivities = ""
@@ -66,10 +67,16 @@ struct LayoutSettings: View {
                 Caption("Drag to reorder. Home always comes first. Buddy and Claude Code show up once you turn them on.")
             }
 
-            Section("Home") {
+            Section {
                 ForEach(HomeCard.allCases) { card in
                     Toggle(card.title, isOn: listMember($hiddenHomeCards, card.rawValue, present: false))
                 }
+                Toggle("Show plan limits on the Claude card", isOn: $claudeLimits)
+                    .padding(.leading, 18)
+            } header: {
+                Text("Home")
+            } footer: {
+                Caption("Claude usage shows your plan's session and weekly limits, which the Claude app, Cowork, Claude in Chrome and Claude Code share, plus Claude Code's tokens from its logs on this Mac. The limits are read every few minutes from api.anthropic.com with the sign-in Claude Code saved on this Mac, the same way Claude Code's /usage reads them. That isn't documented by Anthropic, so it may stop working after an update. The sign-in is never stored or sent anywhere else.")
             }
 
             Section("Look and feel") {

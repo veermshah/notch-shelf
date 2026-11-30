@@ -40,6 +40,7 @@ extension Prefs {
         static let todosUseReminders = "todosUseReminders"
         static let clipboardInNotch = "clipboardInNotch"
         static let clipboardKeepDays = "clipboardKeepDays"
+        static let claudeLimits = "claudeLimits"
         static let todosRemindersList = "todosRemindersList"
         static let shelfShake = "shelfShake"
     }
@@ -193,6 +194,8 @@ extension Prefs {
     static var clipboardPersist: Bool { bool(Extra.clipboardPersist, default: true) }
     static var clipboardLimit: Int { (defaults.object(forKey: Extra.clipboardLimit) as? Int) ?? 200 }
     /// Unpinned items older than this many days are forgotten; 0 keeps them until the item limit.
+    /// Show the plan's session and weekly limits on the Claude card (uses Claude Code's sign-in).
+    static var claudeLimits: Bool { bool(Extra.claudeLimits, default: true) }
     static var clipboardKeepDays: Int { (defaults.object(forKey: Extra.clipboardKeepDays) as? Int) ?? 0 }
     /// Apps whose copies are never kept: the password managers, plus any you add.
     static var clipboardIgnoredApps: Set<String> {
