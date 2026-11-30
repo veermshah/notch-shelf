@@ -4,12 +4,12 @@
     <title>GoldenNotch</title>
     <link>https://goldennotch.veermickey.com/appcast.xml</link>
     <item>
-      <title>GoldenNotch 0.9.6</title>
-      <pubDate>Mon, 30 Nov 2026 18:55:53 +0000</pubDate>
-      <sparkle:version>0.9.6</sparkle:version>
-      <sparkle:shortVersionString>0.9.6</sparkle:shortVersionString>
+      <title>GoldenNotch 0.9.7</title>
+      <pubDate>Mon, 30 Nov 2026 19:03:12 +0000</pubDate>
+      <sparkle:version>0.9.7</sparkle:version>
+      <sparkle:shortVersionString>0.9.7</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://goldennotch.veermickey.com/GoldenNotch-0.9.6.dmg" type="application/octet-stream" sparkle:edSignature="yMe+oeOd7FQavEjZfR3WHeM5UUh1r5kd8Tn12jwQYp14kl2S2ZPjY28Yi2ZD4SWj7M0EDse7RH10u5a8X2XgDw==" length="5840784" />
+      <enclosure url="https://goldennotch.veermickey.com/GoldenNotch-0.9.7.dmg" type="application/octet-stream" sparkle:edSignature="qYwP1KbK9J1JPpPfalUHG6qHEqchjQQJK1VQGqz4EqPdYXr0lcEQON/djmgAHZbOC+14Ggv3G7i/WKDxZ8CDBA==" length="5916386" />
     </item>
   </channel>
 </rss>
