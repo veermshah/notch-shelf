@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import IOKit.pwr_mgt
@@ -75,14 +76,26 @@ final class EyeBreakService: ObservableObject {
     var onBreakEnd: (() -> Void)?
 
     private var ticker: Timer?
+    /// Time spent at the Mac since the last break, measured by the clock. (Counting timer ticks
+    /// undercounted: macOS slows the timers of a background app like this one, so the 20 minutes
+    /// could take far longer, or never arrive.)
     private var workedSeconds: TimeInterval = 0
+    private var lastTick: Date?
+    private var breakEndsAt: Date?
     private let interval: TimeInterval = 20 * 60
+    private let breakLength: TimeInterval = 20
 
     func start() {
+        guard ticker == nil else { return }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         timer.tolerance = 0.3
         RunLoop.main.add(timer, forMode: .common)
         ticker = timer
+        // Waking from sleep counts as a rest.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.workedSeconds = 0
+            self?.lastTick = Date()
+        }
     }
 
     func skipBreak() {
@@ -94,29 +107,37 @@ final class EyeBreakService: ObservableObject {
         guard Prefs.eyeBreaks else { return }
         workedSeconds = 0
         isOnBreak = true
-        breakSecondsLeft = 20
+        breakEndsAt = Date().addingTimeInterval(breakLength)
+        breakSecondsLeft = Int(breakLength)
+        nextBreak = nil
+        NSSound(named: "Glass")?.play()
         onBreakStart?()
     }
 
     private func tick() {
+        let now = Date()
+        let elapsed = lastTick.map { now.timeIntervalSince($0) } ?? 0
+        lastTick = now
         guard Prefs.eyeBreaks else {
             if isOnBreak { endBreak() }
             workedSeconds = 0
-            nextBreak = nil
+            if nextBreak != nil { nextBreak = nil }
             return
         }
         if isOnBreak {
-            breakSecondsLeft -= 1
-            if breakSecondsLeft <= 0 { endBreak() }
+            let left = max(Int((breakEndsAt ?? now).timeIntervalSince(now).rounded(.up)), 0)
+            if left != breakSecondsLeft { breakSecondsLeft = left }
+            if left <= 0 { endBreak() }
             return
         }
-        let idle = Self.idleSeconds()
-        if idle > 5 * 60 {
+        // Five minutes without touching the keyboard or mouse, or a long gap (sleep), is a rest.
+        if Self.idleSeconds() > 5 * 60 || elapsed > 5 * 60 {
             workedSeconds = 0
         } else {
-            workedSeconds += 1
+            workedSeconds += max(elapsed, 0)
         }
-        nextBreak = Date().addingTimeInterval(max(interval - workedSeconds, 0))
+        let next = now.addingTimeInterval(max(interval - workedSeconds, 0))
+        if nextBreak.map({ abs($0.timeIntervalSince(next)) > 5 }) ?? true { nextBreak = next }
         if workedSeconds >= interval {
             startBreakNow()
         }
@@ -125,6 +146,7 @@ final class EyeBreakService: ObservableObject {
     private func endBreak() {
         isOnBreak = false
         breakSecondsLeft = 0
+        breakEndsAt = nil
         workedSeconds = 0
         onBreakEnd?()
     }

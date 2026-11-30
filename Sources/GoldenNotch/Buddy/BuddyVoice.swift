@@ -128,10 +128,24 @@ enum BuddyVoice {
 /// The Voice row in Settings: picker, Play Sample, and a hint when only basic voices are installed.
 struct BuddyVoiceSettings: View {
     @AppStorage(Prefs.Key.buddyVoice) private var voiceID = ""
+    @AppStorage(Prefs.Key.buddyVoiceEngine) private var engine = "mac"
     @State private var voices: [AVSpeechSynthesisVoice] = []
     @State private var hasGoodVoice = true
 
     var body: some View {
+        Picker("Voice engine", selection: $engine) {
+            Text("Mac voice (free, stays on this Mac)").tag("mac")
+            Text("ElevenLabs (natural, like Clicky)").tag("elevenlabs")
+        }
+        if engine == "elevenlabs" {
+            ElevenLabsSettings()
+        } else {
+            macVoice
+        }
+    }
+
+    @ViewBuilder
+    private var macVoice: some View {
         HStack {
             Picker("Voice", selection: $voiceID) {
                 Text("Automatic (best installed)").tag("")
@@ -166,5 +180,95 @@ struct BuddyVoiceSettings: View {
         voices = BuddyVoice.choices()
         hasGoodVoice = voices.contains { $0.quality != .default }
         if !voiceID.isEmpty, !voices.contains(where: { $0.identifier == voiceID }) { voiceID = "" }
+    }
+}
+
+
+/// Your ElevenLabs key and voice, for Buddy's natural sounding voice.
+struct ElevenLabsSettings: View {
+    @AppStorage(Prefs.Key.elevenLabsVoice) private var voiceID = ""
+    @State private var hasKey = Keychain.exists(account: ElevenLabsVoice.keyAccount)
+    @State private var draft = ""
+    @State private var voices: [ElevenLabsVoice.Voice] = []
+    @State private var message: String?
+    @State private var playing = false
+
+    var body: some View {
+        if hasKey {
+            HStack {
+                Label("ElevenLabs key saved in your Keychain", systemImage: "key.fill")
+                Spacer()
+                Button("Remove Key") {
+                    Keychain.delete(account: ElevenLabsVoice.keyAccount)
+                    hasKey = false
+                    voices = []
+                    message = nil
+                }
+            }
+            HStack {
+                Picker("ElevenLabs voice", selection: $voiceID) {
+                    Text("Sarah (default)").tag("")
+                    ForEach(voices) { voice in
+                        Text(voice.detail.isEmpty ? voice.name : "\(voice.name), \(voice.detail)").tag(voice.id)
+                    }
+                }
+                Button {
+                    playSample()
+                } label: {
+                    Image(systemName: playing ? "hourglass" : "play.fill")
+                }
+                .disabled(playing)
+                .help("Play a sample (uses about 60 characters of your ElevenLabs allowance)")
+            }
+            .task { await loadVoices() }
+        } else {
+            HStack {
+                SecureField("ElevenLabs API key", text: $draft, prompt: Text("Paste your key"))
+                    .onSubmit(saveKey)
+                Button("Save Key", action: saveKey)
+                    .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        if let message {
+            Text(message).font(.caption).foregroundStyle(.secondary)
+        }
+        Text("Uses your own ElevenLabs account: make a key at elevenlabs.io under Developers, API Keys. Only what Buddy says out loud is sent to ElevenLabs. Their free plan covers roughly 10 to 20 minutes of speech a month; after that they charge, or Buddy switches back to the Mac voice. Without a key, the Mac voice is used.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func saveKey() {
+        let key = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return }
+        if Keychain.save(key, account: ElevenLabsVoice.keyAccount) {
+            draft = ""
+            hasKey = true
+            message = "Saved. Checking the key…"
+            Task { await loadVoices() }
+        } else {
+            message = "Couldn't save the key to your Keychain."
+        }
+    }
+
+    @MainActor
+    private func loadVoices() async {
+        do {
+            voices = try await ElevenLabsVoice.shared.voices()
+            message = voices.isEmpty ? "Key works. Using Sarah, ElevenLabs' default voice." : nil
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func playSample() {
+        playing = true
+        Task { @MainActor in
+            ElevenLabsVoice.shared.stop()
+            ElevenLabsVoice.shared.onFailure = { _, reason in message = reason }
+            ElevenLabsVoice.shared.speak("Hi, I'm Buddy. Hold Control and Option and ask me anything about your screen.")
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            playing = false
+        }
     }
 }

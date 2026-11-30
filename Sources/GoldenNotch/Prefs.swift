@@ -33,6 +33,8 @@ enum Prefs {
         static let buddyModel = "buddyModel"
         static let buddySpeak = "buddySpeak"
         static let buddyVoice = "buddyVoice"
+        static let buddyVoiceEngine = "buddyVoiceEngine"
+        static let elevenLabsVoice = "elevenLabsVoice"
         static let buddyIncludeScreen = "buddyIncludeScreen"
         static let buddyAppContext = "buddyAppContext"
         static let buddyWindowTitle = "buddyWindowTitle"
@@ -165,6 +167,10 @@ enum Prefs {
     static var buddySpeak: Bool { bool(Key.buddySpeak, default: true) }
     /// Identifier of the voice picked in Settings; empty means the best installed one.
     static var buddyVoice: String { defaults.string(forKey: Key.buddyVoice) ?? "" }
+    /// "mac" (on this Mac, free) or "elevenlabs" (your ElevenLabs key).
+    static var buddyVoiceEngine: String { defaults.string(forKey: Key.buddyVoiceEngine) ?? "mac" }
+    /// The ElevenLabs voice id; empty means the default one.
+    static var elevenLabsVoice: String { defaults.string(forKey: Key.elevenLabsVoice) ?? "" }
     static var buddyIncludeScreen: Bool { bool(Key.buddyIncludeScreen, default: true) }
     /// Tell Claude which app and version you're using. On by default; it's what the screenshot already shows.
     static var buddyAppContext: Bool { bool(Key.buddyAppContext, default: true) }

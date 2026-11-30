@@ -54,7 +54,7 @@ struct SettingsSearchItem: Identifiable {
         .init(title: "Turn on Buddy", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "claude ai assistant"),
         .init(title: "Claude API key", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "key anthropic"),
         .init(title: "Buddy model", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "opus sonnet haiku"),
-        .init(title: "Buddy voice", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "read aloud speech premium zoe ava samantha"),
+        .init(title: "Buddy voice", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "read aloud speech premium zoe ava samantha elevenlabs clicky natural"),
         .init(title: "Let Claude see the screen", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "screenshot pointer"),
         .init(title: "App guides", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "guides manage"),
         .init(title: "Quit GoldenNotch", page: .general, section: "general", sectionTitle: "General", keywords: "exit close stop quit"),
