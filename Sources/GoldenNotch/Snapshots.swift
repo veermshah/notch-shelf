@@ -157,7 +157,7 @@ enum SnapshotRenderer {
             ("settings-agents", AnyView(AgentSettings(agents: services.agents))),
         ]
         for (name, view) in settings {
-            render(view.environment(\.colorScheme, .dark).background(Color(white: 0.13)), size: CGSize(width: 560, height: 640), name: name, into: out, transparent: false)
+            render(view.environment(\.colorScheme, .dark).background(Color(white: 0.13)), size: CGSize(width: 560, height: 760), name: name, into: out, transparent: false)
         }
 
         print("Rendered snapshots to \(out.path)")
