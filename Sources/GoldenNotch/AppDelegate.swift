@@ -12,7 +12,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let nowPlaying = NowPlayingService()
     private let calendar = CalendarService()
     private let clipboard = ClipboardHistory()
-    private lazy var clipboardPanel = ClipboardPanelController(clipboard: clipboard)
+    private lazy var clipboardPanel: ClipboardPanelController = {
+        let panel = ClipboardPanelController(clipboard: self.clipboard)
+        panel.onOpenSettings = { [weak self] in self?.openSettings() }
+        return panel
+    }()
     private let timer = TimerService()
     private let caffeinate = CaffeinateService()
     private let eyeBreak = EyeBreakService()
@@ -74,6 +78,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         agents.onChange = { [weak self] in self?.agentsChanged() }
         NotificationCenter.default.addObserver(self, selector: #selector(hotKeyPressed(_:)), name: HotKeyCenter.pressed, object: nil)
+        NotificationCenter.default.addObserver(forName: HotKeySpec.recording, object: nil, queue: .main) { [weak self] note in
+            let on = (note.object as? Bool) ?? false
+            MainActor.assumeIsolated {
+                self?.recordingHotKey = on
+                self?.updateClipboardHotKey()
+            }
+        }
         agents.onRequest = { [weak self] in
             guard let self else { return }
             self.agentsChanged()
@@ -227,8 +238,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var clipboardKey: HotKeySpec?
 
     /// The clipboard history shortcut, set in Settings; only while clipboard history is on.
+    /// True while a new clipboard shortcut is being recorded, so the old one doesn't fire.
+    private var recordingHotKey = false
+
     private func updateClipboardHotKey() {
-        let wanted = Prefs.clipboardEnabled ? Prefs.clipboardHotKey : nil
+        let wanted = Prefs.clipboardEnabled && !recordingHotKey ? Prefs.clipboardHotKey : nil
         guard wanted != clipboardKey else { return }
         HotKeyCenter.shared.unregister(id: Self.clipboardKeyID)
         clipboardKey = wanted

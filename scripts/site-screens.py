@@ -19,4 +19,11 @@ img = Image.open(f"{src}/01b-closed-track-change.png").convert("RGB")
 img.save(f"{dst}/live.jpg", quality=86, optimize=True)
 img = Image.open(f"{src}/13-prompter.png").convert("RGB")
 img.save(f"{dst}/prompter.jpg", quality=86, optimize=True)
+# The clipboard history window, straight from the raw renders.
+import os
+raw = os.path.join(os.path.dirname(os.path.abspath(src)), "shots")
+for name in ["clipboard-panel", "clipboard-panel-actions"]:
+    path = f"{raw}/{name}-window.png"
+    if os.path.exists(path):
+        Image.open(path).convert("RGB").save(f"{dst}/{name}.jpg", quality=88, optimize=True)
 print("Wrote site screens to", dst)

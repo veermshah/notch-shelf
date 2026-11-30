@@ -416,6 +416,7 @@ struct ClipboardSection: View {
     @AppStorage(Prefs.Extra.clipboardHotKey) private var hotKey = HotKeySpec.clipboardDefault.stored
     @AppStorage(Prefs.Extra.clipboardPersist) private var persist = true
     @AppStorage(Prefs.Extra.clipboardInNotch) private var inNotch = false
+    @AppStorage(Prefs.Extra.clipboardKeepDays) private var keepDays = 0
     @AppStorage(Prefs.Extra.clipboardIgnoredApps) private var ignoredStored: String = ClipboardHistory.defaultIgnoredApps.joined(separator: ",")
     @State private var recording = false
     @State private var monitor: Any?
@@ -430,10 +431,18 @@ struct ClipboardSection: View {
                 .disabled(!enabled)
                 .padding(.leading, 18)
             HStack {
-                Text("Open clipboard history")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Shortcut to open clipboard history")
+                    Text(recording ? "Press the keys you want, or Esc to cancel" : "Click the shortcut to change it")
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                }
                 Spacer()
-                Button(recording ? "Press a shortcut…" : (HotKeySpec(stored: hotKey) ?? .clipboardDefault).title) {
+                Button {
                     recording ? stopRecording() : startRecording()
+                } label: {
+                    Text(recording ? "Press a shortcut…" : (HotKeySpec(stored: hotKey) ?? .clipboardDefault).title)
+                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                        .frame(minWidth: 90)
                 }
                 .help("Click, then press the keys you want. It needs Control, Option or Command.")
                 if hotKey != HotKeySpec.clipboardDefault.stored {
@@ -443,6 +452,13 @@ struct ClipboardSection: View {
             Picker("The shortcut opens", selection: $inNotch) {
                 Text("A window in the middle of the screen").tag(false)
                 Text("The notch").tag(true)
+            }
+            Picker("Keep items for", selection: $keepDays) {
+                Text("Until the limit below").tag(0)
+                Text("1 day").tag(1)
+                Text("7 days").tag(7)
+                Text("1 month").tag(30)
+                Text("3 months").tag(90)
             }
             Picker("Remember", selection: $limit) {
                 Text("50 items").tag(50)
@@ -468,13 +484,14 @@ struct ClipboardSection: View {
         } header: {
             Text("Clipboard")
         } footer: {
-            Caption("In the list, Return pastes into the app you were using, Shift-Return pastes as plain text, Command-1 to 9 pastes that item and Command-P pins. Pressing Command-V for you needs Accessibility permission; without it, the item is copied and you paste. History is saved on this Mac only, readable by your account only. With Keep history after quitting off, only pinned items are saved.")
+            Caption("In the window, Return pastes into the app you were using, Shift-Return pastes as plain text, Command-Return only copies, Command-1 to 9 pastes that item, Shift-Command-P pins, Command-P filters by type and Command-K shows every action. Text in copied images is read on this Mac so you can search it. Pressing Command-V for you needs Accessibility permission; without it, the item is copied and you paste. History is saved on this Mac only, readable by your account only. With Keep history after quitting off, only pinned items are saved.")
         }
         .onDisappear(perform: stopRecording)
     }
 
     private func startRecording() {
         recording = true
+        NotificationCenter.default.post(name: HotKeySpec.recording, object: true)
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             if event.keyCode == 53 { // Escape cancels
                 stopRecording()
@@ -491,6 +508,7 @@ struct ClipboardSection: View {
     }
 
     private func stopRecording() {
+        if recording { NotificationCenter.default.post(name: HotKeySpec.recording, object: false) }
         recording = false
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil

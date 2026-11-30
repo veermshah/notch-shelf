@@ -39,6 +39,7 @@ extension Prefs {
         static let hiddenCalendars = "hiddenCalendars"
         static let todosUseReminders = "todosUseReminders"
         static let clipboardInNotch = "clipboardInNotch"
+        static let clipboardKeepDays = "clipboardKeepDays"
         static let todosRemindersList = "todosRemindersList"
         static let shelfShake = "shelfShake"
     }
@@ -191,6 +192,8 @@ extension Prefs {
     /// Keep clipboard history after quitting, restarting or updating. On by default.
     static var clipboardPersist: Bool { bool(Extra.clipboardPersist, default: true) }
     static var clipboardLimit: Int { (defaults.object(forKey: Extra.clipboardLimit) as? Int) ?? 200 }
+    /// Unpinned items older than this many days are forgotten; 0 keeps them until the item limit.
+    static var clipboardKeepDays: Int { (defaults.object(forKey: Extra.clipboardKeepDays) as? Int) ?? 0 }
     /// Apps whose copies are never kept: the password managers, plus any you add.
     static var clipboardIgnoredApps: Set<String> {
         let stored = defaults.string(forKey: Extra.clipboardIgnoredApps)

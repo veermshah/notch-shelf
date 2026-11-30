@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import Vision
 
 /// Remembers recently copied text, links, images and files. Off by default.
 /// Skips anything password managers mark as concealed, apps on the ignore list, and API keys or tokens.
@@ -9,13 +10,25 @@ import Carbon.HIToolbox
 /// "Keep history after quitting" off, only pinned items are saved, as before.
 final class ClipboardHistory: ObservableObject {
     enum Kind: String, Codable, CaseIterable {
-        case text, link, image, file
+        // Same order as Raycast's type filter.
+        case text, image, file, link, color
         var title: String {
             switch self {
             case .text: return "Text"
             case .link: return "Links"
             case .image: return "Images"
             case .file: return "Files"
+            case .color: return "Colors"
+            }
+        }
+        /// One item of this kind, for the details list.
+        var singular: String {
+            switch self {
+            case .text: return "Text"
+            case .link: return "Link"
+            case .image: return "Image"
+            case .file: return "File"
+            case .color: return "Color"
             }
         }
         var symbol: String {
@@ -24,6 +37,7 @@ final class ClipboardHistory: ObservableObject {
             case .link: return "link"
             case .image: return "photo"
             case .file: return "doc"
+            case .color: return "paintpalette"
             }
         }
     }
@@ -33,11 +47,19 @@ final class ClipboardHistory: ObservableObject {
         var kind: Kind = .text
         /// The text, the link, or the file paths one per line.
         let text: String
-        let date: Date
+        /// When it was last copied.
+        var date: Date
         let sourceApp: String?
+        /// The app's bundle ID, for its icon.
+        var sourceBundle: String? = nil
         /// PNG data for copied images (kept in memory, at most a few MB each).
         var imageData: Data? = nil
         var pinned = false
+        /// How many times the same thing was copied, and when it was first.
+        var copies = 1
+        var firstDate: Date? = nil
+        /// Text found in a copied image, read on this Mac, so images can be searched and their text copied.
+        var imageText: String? = nil
 
         init(text: String, date: Date, sourceApp: String?, kind: Kind? = nil, imageData: Data? = nil, pinned: Bool = false) {
             self.text = text
@@ -45,7 +67,24 @@ final class ClipboardHistory: ObservableObject {
             self.sourceApp = sourceApp
             self.imageData = imageData
             self.pinned = pinned
-            self.kind = kind ?? (ClipKind(text) == .link ? .link : .text)
+            if let kind {
+                self.kind = kind
+            } else if ClipKind(text) == .link {
+                self.kind = .link
+            } else if ClipboardColor(text) != nil {
+                self.kind = .color
+            } else {
+                self.kind = .text
+            }
+        }
+
+        /// What search matches: the text, file names, and the words in an image.
+        var searchText: String {
+            switch kind {
+            case .image: return [preview, imageText ?? ""].joined(separator: " ")
+            case .file: return preview + " " + text
+            default: return preview
+            }
         }
 
         var preview: String {
@@ -64,7 +103,9 @@ final class ClipboardHistory: ObservableObject {
             kind == .file ? text.split(separator: "\n").map { URL(fileURLWithPath: String($0)) } : []
         }
 
-        static func == (a: Entry, b: Entry) -> Bool { a.id == b.id && a.pinned == b.pinned && a.date == b.date }
+        static func == (a: Entry, b: Entry) -> Bool {
+            a.id == b.id && a.pinned == b.pinned && a.date == b.date && a.copies == b.copies && a.imageText == b.imageText
+        }
     }
 
     @Published private(set) var entries: [Entry] = []
@@ -114,7 +155,9 @@ final class ClipboardHistory: ObservableObject {
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            guard let self, Prefs.clipboardPersist != self.lastPersist else { return }
+            guard let self else { return }
+            self.pruneOld()
+            guard Prefs.clipboardPersist != self.lastPersist else { return }
             self.lastPersist = Prefs.clipboardPersist
             self.saveNow()
         }
@@ -127,6 +170,11 @@ final class ClipboardHistory: ObservableObject {
         poll.tolerance = 0.25
         RunLoop.main.add(poll, forMode: .common)
         timer = poll
+        pruneOld()
+        let hourly = Timer(timeInterval: 3600, repeats: true) { [weak self] _ in self?.pruneOld() }
+        hourly.tolerance = 300
+        RunLoop.main.add(hourly, forMode: .common)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.recognizeMissingText() }
     }
 
     /// Puts an entry back on the clipboard. Plain text drops any formatting.
@@ -148,8 +196,9 @@ final class ClipboardHistory: ObservableObject {
         // Move it to the top (pinned ones stay where they are).
         if !entry.pinned, let index = entries.firstIndex(where: { $0.id == entry.id }) {
             var moved = entries.remove(at: index)
-            moved = Entry(text: moved.text, date: Date(), sourceApp: moved.sourceApp, kind: moved.kind, imageData: moved.imageData)
-            entries.insert(moved, at: 0)
+            moved.date = Date()
+            let firstUnpinned = entries.firstIndex { !$0.pinned } ?? entries.count
+            entries.insert(moved, at: firstUnpinned)
             scheduleSave()
         }
     }
@@ -169,6 +218,60 @@ final class ClipboardHistory: ObservableObject {
     func clear() {
         entries.removeAll { !$0.pinned }
         scheduleSave()
+    }
+
+    /// Forgets everything copied from one app, except pinned items.
+    func clear(fromApp app: String) {
+        entries.removeAll { !$0.pinned && $0.sourceApp == app }
+        scheduleSave()
+    }
+
+    /// Drops unpinned items older than the "Keep items for" setting.
+    func pruneOld() {
+        let days = Prefs.clipboardKeepDays
+        guard days > 0 else { return }
+        let cutoff = Date().addingTimeInterval(-Double(days) * 86400)
+        let before = entries.count
+        entries.removeAll { !$0.pinned && $0.date < cutoff && $0.date > .distantPast }
+        if entries.count != before { scheduleSave() }
+    }
+
+    /// The text in a copied image, read with macOS's own text recognition on this Mac.
+    func recognizeText(_ entry: Entry, completion: ((String?) -> Void)? = nil) {
+        if let known = entry.imageText { completion?(known.isEmpty ? nil : known); return }
+        guard entry.kind == .image, let data = entry.imageData else { completion?(nil); return }
+        let id = entry.id
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let found = Self.readText(data) ?? ""
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let index = self.entries.firstIndex(where: { $0.id == id }) {
+                    self.entries[index].imageText = found
+                    self.scheduleSave()
+                }
+                completion?(found.isEmpty ? nil : found)
+            }
+        }
+    }
+
+    private static func readText(_ data: Data) -> String? {
+        guard let image = NSImage(data: data),
+              let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = true
+        try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([request])
+        let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+        let text = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+
+    /// Reads the text in saved images that haven't been read yet, one at a time.
+    private func recognizeMissingText() {
+        guard let next = entries.first(where: { $0.kind == .image && $0.imageText == nil && $0.imageData != nil }) else { return }
+        recognizeText(next) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self?.recognizeMissingText() }
+        }
     }
 
     /// Pinned first, then newest first.
@@ -208,6 +311,10 @@ final class ClipboardHistory: ObservableObject {
         var sourceApp: String?
         var pinned: Bool
         var hasImage: Bool
+        var sourceBundle: String?
+        var copies: Int?
+        var firstDate: Date?
+        var imageText: String?
     }
 
     /// Saves a second after the last change, so a burst of copies writes once.
@@ -239,7 +346,9 @@ final class ClipboardHistory: ObservableObject {
                     hasImage = true
                 }
                 return Saved(id: entry.id, kind: entry.kind, text: entry.text, date: entry.date,
-                             sourceApp: entry.sourceApp, pinned: entry.pinned, hasImage: hasImage)
+                             sourceApp: entry.sourceApp, pinned: entry.pinned, hasImage: hasImage,
+                             sourceBundle: entry.sourceBundle, copies: entry.copies, firstDate: entry.firstDate,
+                             imageText: entry.imageText)
             }
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .secondsSince1970
@@ -269,6 +378,10 @@ final class ClipboardHistory: ObservableObject {
         entries = saved.compactMap { item in
             var entry = Entry(text: item.text, date: item.date, sourceApp: item.sourceApp, kind: item.kind, pinned: item.pinned)
             entry.id = item.id
+            entry.sourceBundle = item.sourceBundle
+            entry.copies = item.copies ?? 1
+            entry.firstDate = item.firstDate
+            entry.imageText = item.imageText
             if item.hasImage {
                 guard let image = try? Data(contentsOf: imageURL(item.id)) else { return nil }
                 entry.imageData = image
@@ -327,7 +440,7 @@ final class ClipboardHistory: ObservableObject {
         if let id = front?.bundleIdentifier, Prefs.clipboardIgnoredApps.contains(id) { return }
         let app = front?.localizedName
 
-        let entry: Entry
+        var entry: Entry
         if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
             entry = Entry(text: urls.map(\.path).joined(separator: "\n"), date: Date(), sourceApp: app, kind: .file)
         } else if pasteboard.canReadItem(withDataConformingToTypes: [NSPasteboard.PasteboardType.png.rawValue, NSPasteboard.PasteboardType.tiff.rawValue]),
@@ -343,10 +456,28 @@ final class ClipboardHistory: ObservableObject {
             return
         }
 
-        if entry.kind != .image {
-            entries.removeAll { !$0.pinned && $0.kind == entry.kind && $0.text == entry.text }
-            if entries.contains(where: { $0.pinned && $0.text == entry.text }) { return }
+        entry.sourceBundle = front?.bundleIdentifier
+        // Copying the same thing again moves it to the top and counts it, like Raycast.
+        func same(_ old: Entry) -> Bool {
+            guard old.kind == entry.kind else { return false }
+            if entry.kind == .image { return old.imageData?.count == entry.imageData?.count && old.imageData == entry.imageData }
+            return old.text == entry.text
         }
+        if let index = entries.firstIndex(where: { $0.pinned && same($0) }) {
+            entries[index].copies += 1
+            entries[index].firstDate = entries[index].firstDate ?? entries[index].date
+            entries[index].date = entry.date
+            scheduleSave()
+            return
+        }
+        if let old = entries.first(where: { !$0.pinned && same($0) }) {
+            entry.id = old.id
+            entry.copies = old.copies + 1
+            entry.firstDate = old.firstDate ?? old.date
+            entry.imageText = old.imageText
+            entries.removeAll { $0.id == old.id }
+        }
+        let isNewImage = entry.kind == .image && entry.imageText == nil
         let firstUnpinned = entries.firstIndex { !$0.pinned } ?? entries.count
         entries.insert(entry, at: firstUnpinned)
         let unpinned = entries.filter { !$0.pinned }
@@ -354,6 +485,7 @@ final class ClipboardHistory: ObservableObject {
             entries.removeAll { $0.id == last.id }
         }
         scheduleSave()
+        if isNewImage { recognizeText(entry) }
     }
 
     private static func png(_ image: NSImage) -> Data? {
@@ -448,4 +580,62 @@ struct HotKeySpec: Equatable {
         ]
         return names[Int(code)] ?? "Key \(code)"
     }
+}
+
+/// A color copied as text: #RGB, #RRGGBB, #RRGGBBAA, or rgb()/rgba() with 0 to 255 values.
+struct ClipboardColor {
+    let red: Double, green: Double, blue: Double, alpha: Double
+
+    init?(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if text.hasPrefix("#") {
+            var hex = String(text.dropFirst())
+            guard [3, 6, 8].contains(hex.count), hex.allSatisfy(\.isHexDigit) else { return nil }
+            if hex.count == 3 { hex = hex.map { "\($0)\($0)" }.joined() }
+            guard let value = UInt64(hex, radix: 16) else { return nil }
+            if hex.count == 8 {
+                red = Double((value >> 24) & 0xFF) / 255; green = Double((value >> 16) & 0xFF) / 255
+                blue = Double((value >> 8) & 0xFF) / 255; alpha = Double(value & 0xFF) / 255
+            } else {
+                red = Double((value >> 16) & 0xFF) / 255; green = Double((value >> 8) & 0xFF) / 255
+                blue = Double(value & 0xFF) / 255; alpha = 1
+            }
+            return
+        }
+        guard text.hasPrefix("rgb"), let open = text.firstIndex(of: "("), text.hasSuffix(")") else { return nil }
+        let inner = text[text.index(after: open)..<text.index(before: text.endIndex)]
+        let parts = inner.split(whereSeparator: { $0 == "," || $0 == " " || $0 == "/" }).compactMap { Double($0) }
+        guard parts.count == 3 || parts.count == 4, parts.prefix(3).allSatisfy({ (0...255).contains($0) }) else { return nil }
+        red = parts[0] / 255; green = parts[1] / 255; blue = parts[2] / 255
+        alpha = parts.count == 4 ? min(max(parts[3] > 1 ? parts[3] / 100 : parts[3], 0), 1) : 1
+    }
+
+    var nsColor: NSColor { NSColor(srgbRed: red, green: green, blue: blue, alpha: alpha) }
+
+    var hex: String {
+        String(format: "#%02X%02X%02X", Int(round(red * 255)), Int(round(green * 255)), Int(round(blue * 255)))
+    }
+
+    var rgb: String { "rgb(\(Int(round(red * 255))), \(Int(round(green * 255))), \(Int(round(blue * 255))))" }
+
+    var hsl: String {
+        let maxV = max(red, green, blue), minV = min(red, green, blue)
+        let l = (maxV + minV) / 2
+        var h = 0.0, sat = 0.0
+        if maxV != minV {
+            let d = maxV - minV
+            sat = l > 0.5 ? d / (2 - maxV - minV) : d / (maxV + minV)
+            if maxV == red { h = (green - blue) / d + (green < blue ? 6 : 0) }
+            else if maxV == green { h = (blue - red) / d + 2 }
+            else { h = (red - green) / d + 4 }
+            h /= 6
+        }
+        return "hsl(\(Int(round(h * 360))), \(Int(round(sat * 100)))%, \(Int(round(l * 100)))%)"
+    }
+}
+
+extension HotKeySpec {
+    /// Posted while a shortcut is being recorded (object: true) and when it's done (false), so the
+    /// current shortcut doesn't fire while you press the new one.
+    static let recording = Notification.Name("GoldenNotchHotKeyRecording")
 }

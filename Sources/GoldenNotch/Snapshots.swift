@@ -114,6 +114,11 @@ enum SnapshotRenderer {
         prompter.preview(script: "Hi everyone, thanks for joining. Today I want to show you three things we shipped this week.\n\nFirst, the notch now counts down to your next call, so you can join with one click.\n\nSecond, Claude Code can ask for permission right here, without switching windows.", offset: 30)
         render(PrompterView(prompter: prompter), size: CGSize(width: prompter.width, height: TeleprompterController.height), name: "prompter", into: out)
 
+        // The clipboard history window, like Raycast's, with a text item selected and with its Actions menu open.
+        let clipPanel = ClipboardPanelController(clipboard: services.clipboard)
+        render(clipPanel.snapshotView(target: "Claude", selected: 1), size: CGSize(width: 800, height: 500), name: "clipboard-panel", into: out, transparent: false)
+        render(clipPanel.snapshotView(target: "Claude", selected: 1, actions: true), size: CGSize(width: 800, height: 500), name: "clipboard-panel-actions", into: out, transparent: false)
+
         // The menu bar the composites sit under, drawn with the system font and symbols.
         render(MenuBarStrip(), size: CGSize(width: 1512, height: 32), name: "menubar", into: out)
 
@@ -270,7 +275,7 @@ enum SnapshotRenderer {
         ], busyDays: [3, 4, 9, 12, 16, 17, 22, 25, calendar.component(.day, from: now)])
 
         let clipboard = ClipboardHistory()
-        clipboard.preview([
+        var clips: [ClipboardHistory.Entry] = [
             .init(text: "Thanks, I'll send the signed contract by Friday.", date: now.addingTimeInterval(-86400), sourceApp: "Mail", pinned: true),
             .init(text: "Image, 1440 by 900", date: now.addingTimeInterval(-20), sourceApp: "Screenshot", kind: .image, imageData: art.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }),
             .init(text: "git push -u origin release/0.5", date: now.addingTimeInterval(-40), sourceApp: "Terminal"),
@@ -280,7 +285,18 @@ enum SnapshotRenderer {
             .init(text: "#FF7389", date: now.addingTimeInterval(-1800), sourceApp: "Figma"),
             .init(text: "let panel = NotchPanel(contentRect: frame)", date: now.addingTimeInterval(-3600), sourceApp: "Xcode"),
             .init(text: "1600 Amphitheatre Pkwy", date: now.addingTimeInterval(-7200), sourceApp: "Maps"),
-        ])
+            .init(text: "nvidia-smi", date: now.addingTimeInterval(-86400 - 3600), sourceApp: "Terminal"),
+            .init(text: "https://github.com/veermshah", date: now.addingTimeInterval(-86400 - 7200), sourceApp: "Safari"),
+        ]
+        clips.insert(.init(text: "$ cd ~/projects/notch-shelf && swift build -c release\nBuilding for production...\n[412/412] Linking GoldenNotch\nBuild complete! (38.21s)\n$ ./scripts/build-app.sh\nSigned build/GoldenNotch.app", date: now.addingTimeInterval(-8), sourceApp: "Terminal"), at: 1)
+        let bundles = ["Mail": "com.apple.mail", "Terminal": "com.apple.Terminal", "Finder": "com.apple.finder", "Safari": "com.apple.Safari",
+                       "Messages": "com.apple.MobileSMS", "Maps": "com.apple.Maps", "Xcode": "com.apple.dt.Xcode", "Screenshot": "com.apple.screenshot.launcher"]
+        for index in clips.indices {
+            clips[index].sourceBundle = clips[index].sourceApp.flatMap { bundles[$0] }
+        }
+        clips[1].copies = 3
+        clips[1].firstDate = now.addingTimeInterval(-5400)
+        clipboard.preview(clips)
 
         let timer = TimerService()
         timer.preview(total: 25 * 60, remaining: 17 * 60 + 42)

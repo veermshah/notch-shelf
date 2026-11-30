@@ -192,7 +192,7 @@ struct ClipboardTab: View {
         let needle = query.trimmingCharacters(in: .whitespaces)
         guard !needle.isEmpty else { return list }
         return list
-            .compactMap { entry in ClipboardHistory.score(entry.preview, needle).map { (entry, $0) } }
+            .compactMap { entry in ClipboardHistory.score(entry.searchText, needle).map { (entry, $0) } }
             .sorted { $0.1 > $1.1 }
             .map(\.0)
     }

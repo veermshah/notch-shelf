@@ -57,6 +57,7 @@ final class ClaudeUsage: ObservableObject {
     }
 
     func refresh() {
+        guard !SnapshotMode.isActive else { return }
         queue.async { [weak self] in
             guard let self else { return }
             let result = self.scan()

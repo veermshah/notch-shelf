@@ -2,15 +2,17 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
-/// Clipboard history in a floating window in the middle of the screen, like Raycast's: a big search field,
-/// the list on the left and a preview on the right. Opens with the clipboard shortcut. It never makes
-/// GoldenNotch the active app, so Return pastes straight into the app you were using.
+/// Clipboard history in a floating window in the middle of the screen, laid out like Raycast's: a big
+/// filter field with a type picker, the history grouped by day on the left, a preview with an
+/// Information list on the right, and a bar with "Paste to <app>" and an Actions menu (Command-K).
+/// It never makes GoldenNotch the active app, so Return pastes straight into the app you were using.
 @MainActor
 final class ClipboardPanelController: NSObject, NSWindowDelegate {
     private let clipboard: ClipboardHistory
     private var panel: ClipboardFloatingPanel?
     private let state = ClipboardPanelState()
     private var monitor: Any?
+    var onOpenSettings: (() -> Void)?
 
     init(clipboard: ClipboardHistory) {
         self.clipboard = clipboard
@@ -26,10 +28,12 @@ final class ClipboardPanelController: NSObject, NSWindowDelegate {
         let panel = self.panel ?? makePanel()
         self.panel = panel
         state.reset()
+        let front = NSWorkspace.shared.frontmostApplication
+        state.targetApp = front?.bundleIdentifier == Bundle.main.bundleIdentifier ? nil : front?.localizedName
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
         if let visible = screen?.visibleFrame {
             let size = panel.frame.size
-            panel.setFrameOrigin(NSPoint(x: visible.midX - size.width / 2, y: visible.minY + visible.height * 0.58 - size.height / 2))
+            panel.setFrameOrigin(NSPoint(x: visible.midX - size.width / 2, y: visible.minY + visible.height * 0.56 - size.height / 2))
         }
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
@@ -42,6 +46,7 @@ final class ClipboardPanelController: NSObject, NSWindowDelegate {
     }
 
     func close() {
+        stopRecording()
         stopKeys()
         panel?.orderOut(nil)
     }
@@ -51,17 +56,27 @@ final class ClipboardPanelController: NSObject, NSWindowDelegate {
     }
 
     private func makePanel() -> ClipboardFloatingPanel {
-        let panel = ClipboardFloatingPanel(contentRect: NSRect(x: 0, y: 0, width: 780, height: 470))
+        let panel = ClipboardFloatingPanel(contentRect: NSRect(x: 0, y: 0, width: 800, height: 500))
         panel.delegate = self
-        let view = ClipboardPanelView(clipboard: clipboard, state: state, paste: { [weak self] entry, plain in
-            self?.paste(entry, plain: plain)
-        }, close: { [weak self] in self?.close() })
+        let view = ClipboardPanelView(
+            clipboard: clipboard,
+            state: state,
+            actions: { [weak self] entry in self?.actions(for: entry) ?? [] },
+            selectKind: { [weak self] kind in
+                self?.state.kind = kind
+                self?.state.overlay = .none
+            },
+            startRecording: { [weak self] in self?.startRecording() },
+            stopRecording: { [weak self] in self?.stopRecording() },
+            close: { [weak self] in self?.close() }
+        )
         let effect = NSVisualEffectView()
         effect.material = .hudWindow
         effect.blendingMode = .behindWindow
         effect.state = .active
         effect.wantsLayer = true
-        effect.layer?.cornerRadius = 16
+        effect.layer?.cornerRadius = 18
+        effect.layer?.cornerCurve = .continuous
         effect.layer?.masksToBounds = true
         let host = NSHostingView(rootView: view)
         host.translatesAutoresizingMaskIntoConstraints = false
@@ -76,9 +91,169 @@ final class ClipboardPanelController: NSObject, NSWindowDelegate {
         return panel
     }
 
+    // MARK: Actions
+
+    /// Everything you can do with the selected item, in the order the Actions menu lists them.
+    func actions(for entry: ClipboardHistory.Entry?) -> [ClipAction] {
+        var list: [ClipAction] = []
+        if let entry {
+            let app = state.targetApp
+            list.append(ClipAction(id: "paste", title: app.map { "Paste to \($0)" } ?? "Paste", symbol: "doc.on.clipboard",
+                                   keyCode: kVK_Return, keyLabel: "↩") { [weak self] in self?.paste(entry, plain: false) })
+            list.append(ClipAction(id: "copy", title: "Copy to Clipboard", symbol: "doc.on.doc",
+                                   keyCode: kVK_Return, mods: .command, keyLabel: "⌘↩") { [weak self] in
+                self?.clipboard.copy(entry)
+                self?.close()
+            })
+            if entry.kind != .image {
+                list.append(ClipAction(id: "plain", title: "Paste as Plain Text", symbol: "textformat",
+                                       keyCode: kVK_Return, mods: .shift, keyLabel: "⇧↩") { [weak self] in self?.paste(entry, plain: true) })
+            }
+            list.append(ClipAction(id: "pin", title: entry.pinned ? "Unpin Entry" : "Pin Entry", symbol: entry.pinned ? "pin.slash" : "pin",
+                                   keyCode: kVK_ANSI_P, mods: [.command, .shift], keyLabel: "⇧⌘P") { [weak self] in
+                guard let self else { return }
+                self.clipboard.togglePin(entry)
+                self.toast(entry.pinned ? "Unpinned" : "Pinned")
+            })
+            switch entry.kind {
+            case .link:
+                list.append(ClipAction(id: "open", title: "Open in Browser", symbol: "safari", keyCode: kVK_ANSI_O, mods: .command, keyLabel: "⌘O") { [weak self] in
+                    if let url = URL(string: entry.text.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                        self?.close()
+                        NSWorkspace.shared.open(url)
+                    }
+                })
+            case .file:
+                list.append(ClipAction(id: "open", title: entry.fileURLs.count == 1 ? "Open" : "Open Files", symbol: "arrow.up.forward.app", keyCode: kVK_ANSI_O, mods: .command, keyLabel: "⌘O") { [weak self] in
+                    self?.close()
+                    entry.fileURLs.forEach { NSWorkspace.shared.open($0) }
+                })
+                list.append(ClipAction(id: "finder", title: "Show in Finder", symbol: "folder", keyCode: kVK_ANSI_F, mods: [.command, .shift], keyLabel: "⇧⌘F") { [weak self] in
+                    self?.close()
+                    NSWorkspace.shared.activateFileViewerSelecting(entry.fileURLs)
+                })
+            case .image:
+                list.append(ClipAction(id: "open", title: "Open in Preview", symbol: "photo", keyCode: kVK_ANSI_O, mods: .command, keyLabel: "⌘O") { [weak self] in
+                    guard let data = entry.imageData else { return }
+                    let url = FileManager.default.temporaryDirectory.appendingPathComponent("Clipboard Image \(entry.id.uuidString.prefix(6)).png")
+                    try? data.write(to: url, options: .atomic)
+                    self?.close()
+                    NSWorkspace.shared.open(url)
+                })
+                list.append(ClipAction(id: "ocr", title: "Copy Text from Image", symbol: "text.viewfinder", keyCode: kVK_ANSI_C, mods: [.command, .shift], keyLabel: "⇧⌘C") { [weak self] in
+                    guard let self else { return }
+                    self.clipboard.recognizeText(entry) { [weak self] text in
+                        guard let self else { return }
+                        guard let text else {
+                            self.toast("No text found in this image")
+                            return
+                        }
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(text, forType: .string)
+                        self.toast("Copied the text from the image")
+                    }
+                })
+            case .color:
+                if let color = ClipboardColor(entry.text) {
+                    list.append(ClipAction(id: "rgb", title: "Copy as RGB", symbol: "paintpalette", keyCode: kVK_ANSI_C, mods: [.command, .shift], keyLabel: "⇧⌘C") { [weak self] in
+                        self?.copyString(color.rgb)
+                    })
+                    list.append(ClipAction(id: "hex", title: "Copy as HEX", symbol: "number", keyCode: kVK_ANSI_C, mods: [.command, .option], keyLabel: "⌥⌘C") { [weak self] in
+                        self?.copyString(color.hex)
+                    })
+                    list.append(ClipAction(id: "hsl", title: "Copy as HSL", symbol: "circle.lefthalf.filled", keyLabel: "") { [weak self] in
+                        self?.copyString(color.hsl)
+                    })
+                }
+            case .text:
+                break
+            }
+            list.append(ClipAction(id: "delete", title: "Delete Entry", symbol: "trash", keyCode: kVK_ANSI_X, mods: .control, keyLabel: "⌃X", destructive: true) { [weak self] in
+                self?.clipboard.remove(entry)
+            })
+            if let source = entry.sourceApp {
+                list.append(ClipAction(id: "deleteApp", title: "Delete All from \(source)", symbol: "trash", keyLabel: "", destructive: true) { [weak self] in
+                    self?.confirm("deleteApp", "Press again to delete everything copied from \(source)") { [weak self] in
+                        self?.clipboard.clear(fromApp: source)
+                    }
+                })
+            }
+        }
+        if !clipboard.entries.isEmpty {
+            list.append(ClipAction(id: "deleteAll", title: "Delete All Entries", symbol: "trash.slash", keyCode: kVK_ANSI_X, mods: [.control, .shift], keyLabel: "⌃⇧X", destructive: true) { [weak self] in
+                self?.confirm("deleteAll", "Press again to delete everything but pinned items") { [weak self] in
+                    self?.clipboard.clear()
+                }
+            })
+        }
+        list.append(ClipAction(id: "shortcut", title: "Change Shortcut", symbol: "keyboard", keyLabel: Prefs.clipboardHotKey.title) { [weak self] in
+            self?.startRecording()
+        })
+        list.append(ClipAction(id: "settings", title: "Clipboard Settings", symbol: "gearshape", keyCode: kVK_ANSI_Comma, mods: .command, keyLabel: "⌘,") { [weak self] in
+            self?.close()
+            self?.onOpenSettings?()
+        })
+        return list
+    }
+
     private func paste(_ entry: ClipboardHistory.Entry, plain: Bool) {
         close()
         ClipboardPaster.paste(entry, plain: plain, clipboard: clipboard, close: {})
+    }
+
+    private func copyString(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        close()
+    }
+
+    private func toast(_ text: String) {
+        state.toast = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
+            if self?.state.toast == text { self?.state.toast = nil }
+        }
+    }
+
+    /// Bulk deletes ask for a second press, like Raycast's confirmation.
+    private func confirm(_ id: String, _ message: String, _ run: @escaping () -> Void) {
+        if state.confirmID == id, Date() < state.confirmUntil {
+            state.confirmID = nil
+            state.overlay = .none
+            run()
+            toast("Deleted")
+        } else {
+            state.confirmID = id
+            state.confirmUntil = Date().addingTimeInterval(4)
+            toast(message)
+        }
+    }
+
+    // MARK: Changing the shortcut
+
+    private func startRecording() {
+        state.overlay = .recorder
+        NotificationCenter.default.post(name: HotKeySpec.recording, object: true)
+    }
+
+    private func stopRecording() {
+        guard state.overlay == .recorder else { return }
+        state.overlay = .none
+        NotificationCenter.default.post(name: HotKeySpec.recording, object: false)
+    }
+
+    private func record(_ event: NSEvent) {
+        guard let spec = HotKeySpec(event: event) else {
+            NSSound.beep()
+            return
+        }
+        if spec == HotKeySpec(keyCode: UInt32(kVK_ANSI_N), modifiers: UInt32(controlKey | optionKey)) {
+            toast("⌃⌥N already opens the notch")
+            NSSound.beep()
+            return
+        }
+        UserDefaults.standard.set(spec.stored, forKey: Prefs.Extra.clipboardHotKey)
+        stopRecording()
+        toast("\(spec.title) now opens Clipboard History")
     }
 
     // MARK: Keys
@@ -97,9 +272,50 @@ final class ClipboardPanelController: NSObject, NSWindowDelegate {
     }
 
     private func handle(_ event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let command = flags.contains(.command)
-        switch Int(event.keyCode) {
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        var code = Int(event.keyCode)
+        if code == kVK_ANSI_KeypadEnter { code = kVK_Return }
+        let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+
+        switch state.overlay {
+        case .recorder:
+            if code == kVK_Escape { stopRecording() } else { record(event) }
+            return true
+
+        case .actions:
+            let list = state.filteredActions(actions(for: state.selectedEntry(in: clipboard)))
+            if code == kVK_Escape { state.overlay = .none; return true }
+            if code == kVK_DownArrow { state.menuIndex = min(state.menuIndex + 1, max(list.count - 1, 0)); return true }
+            if code == kVK_UpArrow { state.menuIndex = max(state.menuIndex - 1, 0); return true }
+            if code == kVK_Return, flags.isEmpty {
+                if list.indices.contains(state.menuIndex) { run(list[state.menuIndex]) }
+                return true
+            }
+            if flags == .command, chars == "k" { state.overlay = .none; return true }
+            if let action = list.first(where: { $0.matches(code: code, flags: flags) }) {
+                run(action)
+                return true
+            }
+            return false
+
+        case .types:
+            let kinds = ClipboardPanelState.kindChoices
+            if code == kVK_Escape { state.overlay = .none; return true }
+            if code == kVK_DownArrow { state.menuIndex = min(state.menuIndex + 1, kinds.count - 1); return true }
+            if code == kVK_UpArrow { state.menuIndex = max(state.menuIndex - 1, 0); return true }
+            if code == kVK_Return {
+                state.kind = kinds[state.menuIndex]
+                state.overlay = .none
+                return true
+            }
+            if flags == .command, chars == "p" { state.overlay = .none; return true }
+            return false
+
+        case .none:
+            break
+        }
+
+        switch code {
         case kVK_Escape:
             if !state.query.isEmpty { state.query = "" } else { close() }
             return true
@@ -107,26 +323,50 @@ final class ClipboardPanelController: NSObject, NSWindowDelegate {
             state.move(1); return true
         case kVK_UpArrow:
             state.move(-1); return true
-        case kVK_Return, kVK_ANSI_KeypadEnter:
-            if let entry = state.selectedEntry(in: clipboard) { paste(entry, plain: flags.contains(.shift)) }
-            return true
         case kVK_Tab:
             state.cycleKind(flags.contains(.shift) ? -1 : 1); return true
         default:
             break
         }
-        if command, let chars = event.charactersIgnoringModifiers?.lowercased() {
+        if flags == .command {
+            if chars == "k" { state.openActions(); return true }
+            if chars == "p" { state.openTypes(); return true }
+            if chars == "w" { close(); return true }
             if let n = Int(chars), (1...9).contains(n) {
                 let list = state.filtered(clipboard)
-                if list.indices.contains(n - 1) { paste(list[n - 1], plain: flags.contains(.shift)) }
+                if list.indices.contains(n - 1) { paste(list[n - 1], plain: false) }
                 return true
             }
-            if chars == "p", let entry = state.selectedEntry(in: clipboard) {
-                clipboard.togglePin(entry); return true
-            }
-            if chars == "w" { close(); return true }
+        }
+        if let action = actions(for: state.selectedEntry(in: clipboard)).first(where: { $0.matches(code: code, flags: flags) }) {
+            run(action)
+            return true
         }
         return false
+    }
+
+    private func run(_ action: ClipAction) {
+        if !ClipAction.keepsMenuOpen.contains(action.id) { state.overlay = .none }
+        action.run()
+    }
+}
+
+/// One thing in the Actions menu, with the shortcut that runs it straight from the list.
+struct ClipAction: Identifiable {
+    let id: String
+    let title: String
+    let symbol: String
+    var keyCode: Int? = nil
+    var mods: NSEvent.ModifierFlags = []
+    var keyLabel: String
+    var destructive = false
+    let run: () -> Void
+
+    /// Actions that ask for a second press or open something of their own.
+    static let keepsMenuOpen: Set<String> = ["deleteAll", "deleteApp", "shortcut"]
+
+    func matches(code: Int, flags: NSEvent.ModifierFlags) -> Bool {
+        keyCode == code && flags == mods
     }
 }
 
@@ -153,19 +393,34 @@ final class ClipboardFloatingPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// What the panel is showing: the search, the type filter and the selected row.
+/// What the panel is showing: the filter, the type, the selected row and any open menu.
 @MainActor
 final class ClipboardPanelState: ObservableObject {
+    enum Overlay { case none, actions, types, recorder }
+
+    static let kindChoices: [ClipboardHistory.Kind?] = [nil] + ClipboardHistory.Kind.allCases.map { Optional($0) }
+
     @Published var query = "" { didSet { if query != oldValue { selected = 0 } } }
     @Published var kind: ClipboardHistory.Kind? { didSet { selected = 0 } }
     @Published var selected = 0
     @Published var focusRequest = 0
+    @Published var overlay: Overlay = .none
+    @Published var menuIndex = 0
+    @Published var actionQuery = "" { didSet { menuIndex = 0 } }
+    @Published var toast: String?
+    /// The app Return pastes into: the one in front when the window opened.
+    @Published var targetApp: String?
+    var confirmID: String?
+    var confirmUntil = Date.distantPast
     private var lastCount = 0
 
     func reset() {
         query = ""
         kind = nil
         selected = 0
+        overlay = .none
+        toast = nil
+        confirmID = nil
     }
 
     func filtered(_ clipboard: ClipboardHistory) -> [ClipboardHistory.Entry] {
@@ -177,12 +432,17 @@ final class ClipboardPanelState: ObservableObject {
             result = list
         } else {
             result = list
-                .compactMap { entry in ClipboardHistory.score(entry.preview, needle).map { (entry, $0) } }
+                .compactMap { entry in ClipboardHistory.score(entry.searchText, needle).map { (entry, $0) } }
                 .sorted { $0.1 > $1.1 }
                 .map(\.0)
         }
         lastCount = result.count
         return result
+    }
+
+    func filteredActions(_ all: [ClipAction]) -> [ClipAction] {
+        let needle = actionQuery.trimmingCharacters(in: .whitespaces).lowercased()
+        return needle.isEmpty ? all : all.filter { $0.title.lowercased().contains(needle) }
     }
 
     func selectedEntry(in clipboard: ClipboardHistory) -> ClipboardHistory.Entry? {
@@ -195,213 +455,713 @@ final class ClipboardPanelState: ObservableObject {
     }
 
     func cycleKind(_ delta: Int) {
-        let all: [ClipboardHistory.Kind?] = [nil] + ClipboardHistory.Kind.allCases.map { Optional($0) }
+        let all = Self.kindChoices
         let index = all.firstIndex(where: { $0 == kind }) ?? 0
         kind = all[(index + delta + all.count) % all.count]
     }
+
+    func openActions() {
+        actionQuery = ""
+        menuIndex = 0
+        overlay = .actions
+    }
+
+    func openTypes() {
+        menuIndex = Self.kindChoices.firstIndex(where: { $0 == kind }) ?? 0
+        overlay = .types
+    }
 }
+
+// MARK: The window's view
 
 struct ClipboardPanelView: View {
     @ObservedObject var clipboard: ClipboardHistory
     @ObservedObject var state: ClipboardPanelState
-    var paste: (ClipboardHistory.Entry, Bool) -> Void
+    var actions: (ClipboardHistory.Entry?) -> [ClipAction]
+    var selectKind: (ClipboardHistory.Kind?) -> Void
+    var startRecording: () -> Void
+    var stopRecording: () -> Void
     var close: () -> Void
     @AppStorage(Prefs.Key.clipboardEnabled) private var enabled = false
-    @FocusState private var searchFocused: Bool
+    @AppStorage(Prefs.Extra.clipboardHotKey) private var hotKey = HotKeySpec.clipboardDefault.stored
+    @FocusState private var focus: PanelField?
 
     var body: some View {
         let list = state.filtered(clipboard)
         let current = list.indices.contains(state.selected) ? list[state.selected] : list.first
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(.secondary)
-                TextField("Search clipboard history", text: $state.query)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 19))
-                    .focused($searchFocused)
-                Picker("", selection: $state.kind) {
-                    Text("All").tag(ClipboardHistory.Kind?.none)
-                    ForEach(ClipboardHistory.Kind.allCases, id: \.self) { kind in
-                        Text(kind.title).tag(ClipboardHistory.Kind?.some(kind))
-                    }
-                }
-                .labelsHidden()
-                .frame(width: 110)
-                .help("Filter by type (Tab)")
+        ZStack(alignment: .bottomTrailing) {
+            VStack(spacing: 0) {
+                header
+                Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
+                content(list: list, current: current)
+                Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
+                footer(current: current)
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 14)
-            Divider()
 
-            if !enabled {
-                VStack(spacing: 10) {
-                    Text("Clipboard history is off").font(.system(size: 15, weight: .semibold))
-                    Text("Turn it on to keep the text, links, images and files you copy, saved on this Mac only.")
-                        .foregroundStyle(.secondary)
-                    Button("Turn On") { enabled = true }
+            if state.overlay == .actions {
+                ActionsMenu(state: state, actions: state.filteredActions(actions(current)), focus: $focus) { action in
+                    if !ClipAction.keepsMenuOpen.contains(action.id) { state.overlay = .none }
+                    action.run()
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if list.isEmpty {
-                Text(clipboard.entries.isEmpty ? "Copy something and it shows up here." : "Nothing matches.")
-                    .foregroundStyle(.secondary)
+                .padding(.trailing, 10)
+                .padding(.bottom, 54)
+                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .bottomTrailing)))
+            }
+
+            if state.overlay == .types {
+                TypesMenu(state: state, choose: selectKind)
+                    .padding(.trailing, 14)
+                    .padding(.top, 54)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .transition(.opacity)
+            }
+
+            if let toast = state.toast {
+                Text(toast)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(.regularMaterial))
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12)))
+                    .padding(.bottom, 60)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+            }
+
+            if state.overlay == .recorder {
+                ShortcutRecorderCard(current: HotKeySpec(stored: hotKey) ?? .clipboardDefault,
+                                     reset: {
+                                         hotKey = HotKeySpec.clipboardDefault.stored
+                                         stopRecording()
+                                     },
+                                     cancel: stopRecording)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                HStack(spacing: 0) {
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 2) {
-                                ForEach(Array(list.enumerated()), id: \.element.id) { index, entry in
-                                    PanelRow(entry: entry, index: index, selected: index == state.selected)
-                                        .id(entry.id)
-                                        .onTapGesture(count: 2) { paste(entry, false) }
-                                        .onTapGesture { state.selected = index }
+                    .background(Color.black.opacity(0.35))
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.12), value: state.overlay)
+        .animation(.easeOut(duration: 0.15), value: state.toast)
+        .onAppear { focus = .search }
+        .onChange(of: state.focusRequest) { _ in focus = .search }
+        .onChange(of: state.overlay) { overlay in
+            focus = overlay == .actions ? .actions : .search
+        }
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            Button(action: close) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("Close (esc)")
+
+            TextField("Type to filter entries...", text: $state.query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 20))
+                .focused($focus, equals: .search)
+
+            Button {
+                if state.overlay == .types { state.overlay = .none } else { state.openTypes() }
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: state.kind?.symbol ?? "line.3.horizontal")
+                        .font(.system(size: 13, weight: .medium))
+                    Text(state.kind?.title ?? "All Types")
+                        .font(.system(size: 14))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(state.overlay == .types ? 0.1 : 0)))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Filter by type (⌘P)")
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 60)
+    }
+
+    // MARK: List and preview
+
+    @ViewBuilder
+    private func content(list: [ClipboardHistory.Entry], current: ClipboardHistory.Entry?) -> some View {
+        if !enabled {
+            VStack(spacing: 10) {
+                Image(systemName: "doc.on.clipboard").font(.system(size: 30)).foregroundStyle(.secondary)
+                Text("Clipboard history is off").font(.system(size: 15, weight: .semibold))
+                Text("Turn it on to keep the text, links, images and files you copy, saved on this Mac only.")
+                    .foregroundStyle(.secondary)
+                Button("Turn On") { enabled = true }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if list.isEmpty {
+            VStack(spacing: 8) {
+                Image(systemName: clipboard.entries.isEmpty ? "doc.on.clipboard" : "magnifyingglass")
+                    .font(.system(size: 28)).foregroundStyle(.tertiary)
+                Text(clipboard.entries.isEmpty ? "Copy something and it shows up here." : "No matching entries")
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            HStack(spacing: 0) {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 1) {
+                            ForEach(sections(list)) { section in
+                                Text(section.title)
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.leading, 10)
+                                    .padding(.top, section.isFirst ? 4 : 14)
+                                    .padding(.bottom, 4)
+                                ForEach(section.items) { item in
+                                    PanelRow(entry: item.entry, selected: item.index == state.selected)
+                                        .id(item.entry.id)
+                                        .onTapGesture(count: 2) { actions(item.entry).first?.run() }
+                                        .onTapGesture { state.selected = item.index }
                                         .contextMenu {
-                                            Button("Paste") { paste(entry, false) }
-                                            Button("Paste as Plain Text") { paste(entry, true) }
-                                            Button(entry.pinned ? "Unpin" : "Pin") { clipboard.togglePin(entry) }
-                                            Divider()
-                                            Button("Delete") { clipboard.remove(entry) }
+                                            ForEach(actions(item.entry).filter { !["shortcut", "settings", "deleteAll"].contains($0.id) }) { action in
+                                                Button(action.title) { action.run() }
+                                            }
                                         }
                                 }
                             }
-                            .padding(8)
                         }
-                        .onChange(of: state.selected) { value in
-                            if list.indices.contains(value) { proxy.scrollTo(list[value].id) }
-                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 8)
                     }
-                    .frame(width: 330)
-                    Divider()
-                    if let current {
-                        PanelPreview(entry: current)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .onChange(of: state.selected) { value in
+                        if list.indices.contains(value) { proxy.scrollTo(list[value].id) }
                     }
                 }
+                .frame(width: 300)
+                Rectangle().fill(Color.primary.opacity(0.08)).frame(width: 1)
+                if let current {
+                    PanelDetail(entry: current)
+                        .id(current.id)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .onAppear {
+                            if current.kind == .image, current.imageText == nil, !SnapshotMode.isActive { clipboard.recognizeText(current) }
+                        }
+                }
             }
-            Divider()
-            HStack(spacing: 16) {
-                hint("↩", "Paste")
-                hint("⇧↩", "Plain text")
-                hint("⌘1–9", "Quick paste")
-                hint("⌘P", "Pin")
-                hint("⇥", "Filter")
-                Spacer()
-                hint("esc", "Close")
-            }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 9)
         }
-        .onAppear { searchFocused = true }
-        .onChange(of: state.focusRequest) { _ in searchFocused = true }
     }
 
-    private func hint(_ key: String, _ label: String) -> some View {
-        HStack(spacing: 5) {
-            Text(key)
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1)
-                .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.1)))
-            Text(label).font(.system(size: 11)).foregroundStyle(.secondary)
+    private struct ListItem: Identifiable {
+        let index: Int
+        let entry: ClipboardHistory.Entry
+        var id: UUID { entry.id }
+    }
+
+    private struct ListSection: Identifiable {
+        let id: String
+        let title: String
+        var items: [ListItem]
+        let isFirst: Bool
+    }
+
+    /// Pinned, Today, Yesterday, This Week, This Month, Older; one list of results while filtering.
+    private func sections(_ list: [ClipboardHistory.Entry]) -> [ListSection] {
+        if !state.query.trimmingCharacters(in: .whitespaces).isEmpty {
+            let title = list.count == 1 ? "1 Result" : "\(list.count) Results"
+            return [ListSection(id: "results", title: title, items: list.enumerated().map { ListItem(index: $0.offset, entry: $0.element) }, isFirst: true)]
         }
+        let calendar = Calendar.current
+        let now = Date()
+        func title(_ entry: ClipboardHistory.Entry) -> String {
+            if entry.pinned { return "Pinned" }
+            if entry.date <= .distantPast { return "Older" }
+            if calendar.isDateInToday(entry.date) { return "Today" }
+            if calendar.isDateInYesterday(entry.date) { return "Yesterday" }
+            let days = now.timeIntervalSince(entry.date) / 86400
+            if days < 7 { return "This Week" }
+            if days < 31 { return "This Month" }
+            return "Older"
+        }
+        var result: [ListSection] = []
+        for (index, entry) in list.enumerated() {
+            let name = title(entry)
+            if result.last?.title == name {
+                result[result.count - 1].items.append(ListItem(index: index, entry: entry))
+            } else {
+                result.append(ListSection(id: "\(name)-\(index)", title: name, items: [ListItem(index: index, entry: entry)], isFirst: result.isEmpty))
+            }
+        }
+        return result
+    }
+
+    // MARK: Bottom bar
+
+    private func footer(current: ClipboardHistory.Entry?) -> some View {
+        HStack(spacing: 8) {
+            Button(action: startRecording) {
+                HStack(spacing: 8) {
+                    Image(nsImage: NSApp.applicationIconImage)
+                        .resizable()
+                        .frame(width: 20, height: 20)
+                    Text("Clipboard History")
+                        .font(.system(size: 13, weight: .medium))
+                    Keycaps(label: (HotKeySpec(stored: hotKey) ?? .clipboardDefault).title)
+                }
+                .padding(.leading, 8)
+                .padding(.trailing, 6)
+                .frame(height: 32)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("The shortcut that opens Clipboard History. Click to change it.")
+
+            Spacer()
+
+            HStack(spacing: 10) {
+                if let current {
+                    Button {
+                        actions(current).first?.run()
+                    } label: {
+                        HStack(spacing: 7) {
+                            Text(state.targetApp.map { "Paste to \($0)" } ?? "Paste")
+                                .font(.system(size: 13, weight: .medium))
+                                .lineLimit(1)
+                            Keycaps(label: "↩")
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Rectangle().fill(Color.primary.opacity(0.15)).frame(width: 1, height: 16)
+                }
+                Button {
+                    if state.overlay == .actions { state.overlay = .none } else { state.openActions() }
+                } label: {
+                    HStack(spacing: 7) {
+                        Text("Actions")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        Keycaps(label: "⌘K")
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 50)
+    }
+}
+
+enum PanelField: Hashable { case search, actions }
+
+/// Keys drawn as small caps, one per symbol: "⌘K" becomes ⌘ and K.
+struct Keycaps: View {
+    let label: String
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(Array(Self.split(label).enumerated()), id: \.offset) { _, key in
+                Text(key)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, key.count > 1 ? 5 : 0)
+                    .frame(minWidth: 20, minHeight: 20)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.primary.opacity(0.08)))
+                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
+            }
+        }
+    }
+
+    static func split(_ label: String) -> [String] {
+        var keys: [String] = []
+        var rest = ""
+        for char in label {
+            if "⌃⌥⇧⌘".contains(char) { keys.append(String(char)) } else { rest.append(char) }
+        }
+        if !rest.isEmpty { keys.append(rest) }
+        return keys
     }
 }
 
 private struct PanelRow: View {
     let entry: ClipboardHistory.Entry
-    let index: Int
     let selected: Bool
 
     var body: some View {
-        HStack(spacing: 9) {
-            Group {
-                if entry.kind == .image, let data = entry.imageData, let image = NSImage(data: data) {
-                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
-                        .frame(width: 22, height: 16).clipShape(RoundedRectangle(cornerRadius: 3))
-                } else if entry.kind == .file, let first = entry.fileURLs.first {
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: first.path)).resizable().frame(width: 18, height: 18)
-                } else {
-                    Image(systemName: entry.kind.symbol).foregroundStyle(.secondary)
-                }
-            }
-            .frame(width: 22)
+        HStack(spacing: 11) {
+            ClipEntryIcon(entry: entry, size: 22)
             Text(entry.preview)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .font(.system(size: 13))
+                .font(.system(size: 14))
             Spacer(minLength: 4)
             if entry.pinned {
                 Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(.secondary)
             }
-            if index < 9 {
-                Text("⌘\(index + 1)").font(.system(size: 11)).foregroundStyle(.tertiary)
-            }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(selected ? Color.accentColor.opacity(0.35) : Color.clear))
+        .frame(height: 38)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(selected ? Color.primary.opacity(0.11) : Color.clear))
         .contentShape(Rectangle())
     }
 }
 
-private struct PanelPreview: View {
+/// The small picture for an item: a thumbnail, the file's icon, a color swatch, or a symbol.
+struct ClipEntryIcon: View {
+    let entry: ClipboardHistory.Entry
+    let size: CGFloat
+
+    var body: some View {
+        Group {
+            switch entry.kind {
+            case .image:
+                if let data = entry.imageData, let image = NSImage(data: data) {
+                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+                        .frame(width: size, height: size)
+                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                } else {
+                    Image(systemName: "photo").font(.system(size: size * 0.68))
+                }
+            case .file:
+                if let first = entry.fileURLs.first {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: first.path)).resizable().frame(width: size, height: size)
+                }
+            case .color:
+                Circle()
+                    .fill(Color(nsColor: ClipboardColor(entry.text)?.nsColor ?? .gray))
+                    .overlay(Circle().strokeBorder(Color.primary.opacity(0.25), lineWidth: 0.5))
+                    .frame(width: size * 0.72, height: size * 0.72)
+            case .link:
+                Image(systemName: "link").font(.system(size: size * 0.66, weight: .medium))
+            case .text:
+                Image(systemName: "doc").font(.system(size: size * 0.7))
+            }
+        }
+        .foregroundStyle(Color.primary.opacity(0.85))
+        .frame(width: size, height: size)
+    }
+}
+
+private struct PanelDetail: View {
     let entry: ClipboardHistory.Entry
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Group {
-                switch entry.kind {
-                case .image:
-                    if let data = entry.imageData, let image = NSImage(data: data) {
-                        Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                case .file:
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(entry.fileURLs, id: \.self) { url in
-                                HStack(spacing: 8) {
-                                    Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 28, height: 28)
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(url.lastPathComponent).font(.system(size: 13, weight: .medium))
-                                        Text(url.deletingLastPathComponent().path).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-                                    }
-                                }
-                            }
+            preview
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Information")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 4)
+                ForEach(Array(info.enumerated()), id: \.offset) { index, row in
+                    HStack(spacing: 8) {
+                        Text(row.label).foregroundStyle(.secondary)
+                        Spacer(minLength: 12)
+                        if let icon = row.icon {
+                            Image(nsImage: icon).resizable().frame(width: 16, height: 16)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(row.value).lineLimit(1).truncationMode(.middle)
                     }
-                default:
-                    ScrollView {
-                        Text(entry.text)
-                            .font(ClipKind(entry.text) == .code ? .system(size: 12.5, design: .monospaced) : .system(size: 13.5))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    .font(.system(size: 13))
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(index.isMultiple(of: 2) ? Color.primary.opacity(0.05) : Color.clear))
                 }
             }
-            .padding(16)
-            .frame(maxHeight: .infinity, alignment: .top)
-            Divider()
-            VStack(alignment: .leading, spacing: 5) {
-                info("Type", entry.kind.title)
-                if let app = entry.sourceApp { info("Copied from", app) }
-                if entry.date > .distantPast { info("Copied", entry.date.formatted(date: .abbreviated, time: .shortened)) }
-                if entry.kind == .text || entry.kind == .link { info("Characters", "\(entry.text.count)") }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 8)
+            .padding(.top, 10)
+            .padding(.bottom, 10)
         }
     }
 
-    private func info(_ label: String, _ value: String) -> some View {
-        HStack {
-            Text(label).foregroundStyle(.secondary)
-            Spacer()
-            Text(value).lineLimit(1)
+    @ViewBuilder
+    private var preview: some View {
+        switch entry.kind {
+        case .image:
+            if let data = entry.imageData, let image = NSImage(data: data) {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(16)
+            }
+        case .file:
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(entry.fileURLs, id: \.self) { url in
+                        HStack(spacing: 10) {
+                            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable()
+                                .frame(width: entry.fileURLs.count == 1 ? 56 : 32, height: entry.fileURLs.count == 1 ? 56 : 32)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(url.lastPathComponent).font(.system(size: 14, weight: .medium))
+                                Text((url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath)
+                                    .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+            }
+        case .color:
+            if let color = ClipboardColor(entry.text) {
+                VStack(spacing: 12) {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color(nsColor: color.nsColor))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.15)))
+                        .frame(height: 150)
+                    Text(entry.text.trimmingCharacters(in: .whitespacesAndNewlines))
+                        .font(.system(size: 15, weight: .medium, design: .monospaced))
+                }
+                .padding(16)
+            }
+        default:
+            ScrollView {
+                Text(entry.text.count > 12_000 ? String(entry.text.prefix(12_000)) + "…" : entry.text)
+                    .font(.system(size: 13, design: .monospaced))
+                    .lineSpacing(3)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+            }
         }
-        .font(.system(size: 11.5))
+    }
+
+    private struct Row {
+        let label: String
+        let value: String
+        var icon: NSImage? = nil
+    }
+
+    private var info: [Row] {
+        var rows: [Row] = []
+        if let app = entry.sourceApp {
+            rows.append(Row(label: "Source", value: app, icon: Self.icon(bundle: entry.sourceBundle)))
+        }
+        switch entry.kind {
+        case .text, .link:
+            rows.append(Row(label: "Type", value: entry.kind.singular))
+            if entry.kind == .link, let host = URL(string: entry.text.trimmingCharacters(in: .whitespacesAndNewlines))?.host {
+                rows.append(Row(label: "Site", value: host))
+            }
+            rows.append(Row(label: "Characters", value: entry.text.count.formatted()))
+            let words = entry.text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).count
+            rows.append(Row(label: "Words", value: words.formatted()))
+        case .image:
+            rows.append(Row(label: "Type", value: "Image"))
+            if let data = entry.imageData {
+                if let rep = NSBitmapImageRep(data: data) {
+                    rows.append(Row(label: "Dimensions", value: "\(rep.pixelsWide)×\(rep.pixelsHigh)"))
+                }
+                rows.append(Row(label: "Image size", value: ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)))
+            }
+            if let text = entry.imageText, !text.isEmpty {
+                rows.append(Row(label: "Text in image", value: "\(text.split(whereSeparator: { $0.isWhitespace }).count) words"))
+            }
+        case .file:
+            let urls = entry.fileURLs
+            rows.append(Row(label: "Type", value: urls.count == 1 ? "File" : "\(urls.count) Files"))
+            let sizes = urls.compactMap { (try? FileManager.default.attributesOfItem(atPath: $0.path))?[.size] as? Int64 }
+            if !sizes.isEmpty {
+                rows.append(Row(label: "Size", value: ByteCountFormatter.string(fromByteCount: sizes.reduce(0, +), countStyle: .file)))
+            }
+        case .color:
+            rows.append(Row(label: "Type", value: "Color"))
+            if let color = ClipboardColor(entry.text) {
+                rows.append(Row(label: "HEX", value: color.hex))
+                rows.append(Row(label: "RGB", value: color.rgb))
+            }
+        }
+        if entry.copies > 1 {
+            rows.append(Row(label: "Times copied", value: "\(entry.copies)"))
+        }
+        if entry.date > .distantPast {
+            rows.append(Row(label: entry.copies > 1 ? "Last copied" : "Copied", value: Self.dates.string(from: entry.date)))
+        }
+        if entry.copies > 1, let first = entry.firstDate {
+            rows.append(Row(label: "First copied", value: Self.dates.string(from: first)))
+        }
+        return rows
+    }
+
+    private static let dates: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        formatter.doesRelativeDateFormatting = true
+        return formatter
+    }()
+
+    private static func icon(bundle: String?) -> NSImage? {
+        guard let bundle, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return nil }
+        return NSWorkspace.shared.icon(forFile: url.path)
+    }
+}
+
+// MARK: Menus
+
+private struct ActionsMenu: View {
+    @ObservedObject var state: ClipboardPanelState
+    let actions: [ClipAction]
+    var focus: FocusState<PanelField?>.Binding
+    let run: (ClipAction) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 1) {
+                        if actions.isEmpty {
+                            Text("No matching actions").foregroundStyle(.secondary).font(.system(size: 13)).padding(14)
+                        }
+                        ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
+                            if index > 0, action.destructive, !actions[index - 1].destructive {
+                                Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1).padding(.vertical, 4)
+                            }
+                            MenuRow(symbol: action.symbol, title: action.title, keys: action.keyLabel,
+                                    highlighted: index == state.menuIndex, destructive: action.destructive,
+                                    confirming: state.confirmID == action.id && Date() < state.confirmUntil)
+                                .id(action.id)
+                                .onTapGesture { run(action) }
+                                .onHover { if $0 { state.menuIndex = index } }
+                        }
+                    }
+                    .padding(6)
+                }
+                .frame(maxHeight: 300)
+                .onChange(of: state.menuIndex) { value in
+                    if actions.indices.contains(value) { proxy.scrollTo(actions[value].id) }
+                }
+            }
+            Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
+            TextField("Search for actions...", text: $state.actionQuery)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13.5))
+                .focused(focus, equals: .actions)
+                .padding(.horizontal, 12)
+                .frame(height: 38)
+        }
+        .frame(width: 330)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.regularMaterial))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
+        .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
+    }
+}
+
+private struct TypesMenu: View {
+    @ObservedObject var state: ClipboardPanelState
+    let choose: (ClipboardHistory.Kind?) -> Void
+
+    var body: some View {
+        VStack(spacing: 1) {
+            ForEach(Array(ClipboardPanelState.kindChoices.enumerated()), id: \.offset) { index, kind in
+                MenuRow(symbol: kind?.symbol ?? "line.3.horizontal", title: kind?.title ?? "All Types",
+                        keys: state.kind == kind ? "✓" : "", highlighted: index == state.menuIndex)
+                    .onTapGesture { choose(kind) }
+                    .onHover { if $0 { state.menuIndex = index } }
+            }
+        }
+        .padding(6)
+        .frame(width: 200)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.regularMaterial))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
+        .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
+    }
+}
+
+private struct MenuRow: View {
+    let symbol: String
+    let title: String
+    let keys: String
+    let highlighted: Bool
+    var destructive = false
+    var confirming = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 13))
+                .frame(width: 18)
+                .foregroundStyle(destructive ? Color.red : Color.primary.opacity(0.8))
+            Text(confirming ? "Press again to confirm" : title)
+                .font(.system(size: 13.5))
+                .foregroundStyle(destructive ? Color.red : Color.primary)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            if keys == "✓" {
+                Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            } else if !keys.isEmpty {
+                Keycaps(label: keys)
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 32)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(highlighted ? Color.primary.opacity(0.11) : Color.clear))
+        .contentShape(Rectangle())
+    }
+}
+
+/// Shown over the window while you press a new shortcut for opening Clipboard History.
+private struct ShortcutRecorderCard: View {
+    let current: HotKeySpec
+    let reset: () -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "keyboard").font(.system(size: 26)).foregroundStyle(.secondary)
+            Text("Press a new shortcut")
+                .font(.system(size: 16, weight: .semibold))
+            Text("It opens Clipboard History from any app. Use Control, Option or Command with a key. Esc cancels.")
+                .font(.system(size: 12.5))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 300)
+            HStack(spacing: 6) {
+                Text("Now:").font(.system(size: 12.5)).foregroundStyle(.secondary)
+                Keycaps(label: current.title)
+            }
+            HStack(spacing: 10) {
+                Button("Cancel", action: cancel)
+                if current != .clipboardDefault {
+                    Button("Reset to \(HotKeySpec.clipboardDefault.title)", action: reset)
+                }
+            }
+        }
+        .padding(24)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.regularMaterial))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
+        .shadow(color: .black.opacity(0.4), radius: 24, y: 10)
+    }
+}
+
+// MARK: Rendered screenshots
+
+extension ClipboardPanelController {
+    /// The window's contents with sample state, for `--render-snapshots`.
+    func snapshotView(target: String, selected: Int, actions: Bool = false) -> some View {
+        state.reset()
+        state.targetApp = target
+        state.selected = selected
+        if actions { state.openActions() }
+        return ClipboardPanelView(clipboard: clipboard, state: state,
+                                  actions: { [weak self] entry in self?.actions(for: entry) ?? [] },
+                                  selectKind: { _ in }, startRecording: {}, stopRecording: {}, close: {})
+            .background(Color(white: 0.11))
+            .environment(\.colorScheme, .dark)
     }
 }
