@@ -672,12 +672,12 @@ final class NotchWindowController: NSObject {
         if let limits = usage.limits, limits.session != nil || limits.week != nil {
             let parts = [limits.session, limits.week].compactMap { $0 }.map { "\(Int(($0 * 100).rounded()))%" }
             let top = max(limits.session ?? 0, limits.week ?? 0)
-            return NotchActivity(symbol: "sparkle", text: parts.joined(separator: " · "),
+            return NotchActivity(symbol: ClaudeMark.symbolName, text: parts.joined(separator: " · "),
                                  tint: top >= 0.9 ? .needsYou : top >= 0.75 ? .yellow : .orange,
                                  wide: parts.count > 1, kind: .claude)
         }
         if usage.found, let today = usage.today, today.tokens > 0 {
-            return NotchActivity(symbol: "sparkle", text: ClaudeUsage.short(today.tokens), tint: .orange, kind: .claude)
+            return NotchActivity(symbol: ClaudeMark.symbolName, text: ClaudeUsage.short(today.tokens), tint: .orange, kind: .claude)
         }
         return nil
     }

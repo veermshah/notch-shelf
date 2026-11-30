@@ -198,6 +198,11 @@ struct CollapsedActivityView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         } else if let deadline = activity.deadline {
             DeadlineRing(deadline: deadline, tint: tint, symbol: activity.symbol)
+        } else if activity.symbol == ClaudeMark.symbolName {
+            ClaudeMark()
+                .fill(ClaudeMark.color)
+                .frame(width: 16, height: 16)
+                .frame(width: 20, height: 20)
         } else {
             Image(systemName: activity.symbol)
                 .font(.system(size: activity.kind == .privacy ? 12 : 14, weight: .semibold))
@@ -613,5 +618,28 @@ struct BatteryGlyph: View {
         if state.percent <= 10 { return ActivityTint.red.color() }
         if state.percent <= 20 { return ActivityTint.orange.color() }
         return Color.white.opacity(0.9)
+    }
+}
+
+/// A Claude-style starburst, drawn in code: uneven rounded rays around the center, in Claude's coral.
+struct ClaudeMark: Shape {
+    static let symbolName = "claude"
+    static let color = Color(red: 0.851, green: 0.467, blue: 0.341)
+    /// Each ray's length as a share of the radius, going around once.
+    private static let lengths: [CGFloat] = [1.0, 0.82, 0.95, 0.78, 1.0, 0.86, 0.93, 0.8, 0.98, 0.84, 0.9, 0.79]
+
+    func path(in rect: CGRect) -> Path {
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let radius = min(rect.width, rect.height) / 2
+        let width = radius * 0.24
+        var path = Path()
+        for (index, length) in Self.lengths.enumerated() {
+            let angle = CGFloat(index) / CGFloat(Self.lengths.count) * .pi * 2 - .pi / 2
+            let ray = CGRect(x: -width / 2, y: radius * 0.08, width: width, height: radius * length * 0.92)
+            let transform = CGAffineTransform(translationX: center.x, y: center.y).rotated(by: angle - .pi / 2)
+            path.addPath(Path(roundedRect: ray, cornerRadius: width / 2), transform: transform)
+        }
+        path.addEllipse(in: CGRect(x: center.x - radius * 0.2, y: center.y - radius * 0.2, width: radius * 0.4, height: radius * 0.4))
+        return path
     }
 }

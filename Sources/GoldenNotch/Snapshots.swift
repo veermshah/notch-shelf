@@ -54,7 +54,7 @@ enum SnapshotRenderer {
             ("closed-agent-ask-short", NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .needsYou, wide: true, detail: "notch-shelf", subtitle: "wants to run a command", kind: .agents, deadline: Date().addingTimeInterval(36), code: "git status", keyHint: "⌃⌥⌘Y Allow   ⌃⌥⌘N Deny")),
             ("closed-agent-done", NotchActivity(symbol: "checkmark.circle.fill", text: "Done", tint: .green, wide: true, detail: "notch-shelf", subtitle: "Claude finished", kind: .agents)),
             ("closed-mic", NotchActivity(symbol: "mic.fill", tint: .privacy, kind: .privacy)),
-            ("closed-claude", NotchActivity(symbol: "sparkle", text: "42% · 18%", tint: .orange, wide: true, kind: .claude)),
+            ("closed-claude", NotchActivity(symbol: ClaudeMark.symbolName, text: "42% · 18%", tint: .orange, wide: true, kind: .claude)),
         ]
         model.isExpanded = false
         for (name, activity) in collapsed {

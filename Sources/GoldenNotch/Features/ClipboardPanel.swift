@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import ImageIO
 import SwiftUI
 
 /// Clipboard history in a floating window in the middle of the screen, laid out like Raycast's: a big
@@ -412,6 +413,8 @@ final class ClipboardPanelState: ObservableObject {
     @Published var targetApp: String?
     var confirmID: String?
     var confirmUntil = Date.distantPast
+    var lastClickID: UUID?
+    var lastClickTime = Date.distantPast
     private var lastCount = 0
 
     func reset() {
@@ -628,14 +631,13 @@ struct ClipboardPanelView: View {
                                     .padding(.bottom, 4)
                                 ForEach(section.items) { item in
                                     PanelRow(entry: item.entry, selected: item.index == state.selected)
+                                        .equatable()
                                         .id(item.entry.id)
-                                        .onTapGesture(count: 2) { actions(item.entry).first?.run() }
-                                        .onTapGesture { state.selected = item.index }
-                                        .contextMenu {
-                                            ForEach(actions(item.entry).filter { !["shortcut", "settings", "deleteAll"].contains($0.id) }) { action in
-                                                Button(action.title) { action.run() }
-                                            }
-                                        }
+                                        // One tap gesture selects at once; a second click within the
+                                        // double-click time pastes. (A separate double-tap gesture makes
+                                        // every single click wait to see if a second one comes.)
+                                        .onTapGesture { click(item) }
+                                        .contextMenu { RowMenu(entry: item.entry, run: { id in perform(id, item.entry) }) }
                                 }
                             }
                         }
@@ -658,6 +660,23 @@ struct ClipboardPanelView: View {
                 }
             }
         }
+    }
+
+    private func click(_ item: ListItem) {
+        let now = Date()
+        if state.lastClickID == item.entry.id, now.timeIntervalSince(state.lastClickTime) <= NSEvent.doubleClickInterval {
+            state.lastClickID = nil
+            perform("paste", item.entry)
+        } else {
+            state.lastClickID = item.entry.id
+            state.lastClickTime = now
+            if state.selected != item.index { state.selected = item.index }
+        }
+    }
+
+    /// Runs one action by id, building the list only when it's needed.
+    private func perform(_ id: String, _ entry: ClipboardHistory.Entry) {
+        actions(entry).first { $0.id == id }?.run()
     }
 
     private struct ListItem: Identifiable {
@@ -796,9 +815,13 @@ struct Keycaps: View {
     }
 }
 
-private struct PanelRow: View {
+private struct PanelRow: View, Equatable {
     let entry: ClipboardHistory.Entry
     let selected: Bool
+
+    static func == (a: PanelRow, b: PanelRow) -> Bool {
+        a.selected == b.selected && a.entry == b.entry
+    }
 
     var body: some View {
         HStack(spacing: 11) {
@@ -828,7 +851,7 @@ struct ClipEntryIcon: View {
         Group {
             switch entry.kind {
             case .image:
-                if let data = entry.imageData, let image = NSImage(data: data) {
+                if let image = ClipImageCache.thumbnail(entry) {
                     Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
                         .frame(width: size, height: size)
                         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
@@ -837,7 +860,7 @@ struct ClipEntryIcon: View {
                 }
             case .file:
                 if let first = entry.fileURLs.first {
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: first.path)).resizable().frame(width: size, height: size)
+                    Image(nsImage: ClipImageCache.icon(first.path)).resizable().frame(width: size, height: size)
                 }
             case .color:
                 Circle()
@@ -893,7 +916,7 @@ private struct PanelDetail: View {
     private var preview: some View {
         switch entry.kind {
         case .image:
-            if let data = entry.imageData, let image = NSImage(data: data) {
+            if let image = ClipImageCache.preview(entry) {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -904,7 +927,7 @@ private struct PanelDetail: View {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(entry.fileURLs, id: \.self) { url in
                         HStack(spacing: 10) {
-                            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable()
+                            Image(nsImage: ClipImageCache.icon(url.path)).resizable()
                                 .frame(width: entry.fileURLs.count == 1 ? 56 : 32, height: entry.fileURLs.count == 1 ? 56 : 32)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(url.lastPathComponent).font(.system(size: 14, weight: .medium))
@@ -964,8 +987,8 @@ private struct PanelDetail: View {
         case .image:
             rows.append(Row(label: "Type", value: "Image"))
             if let data = entry.imageData {
-                if let rep = NSBitmapImageRep(data: data) {
-                    rows.append(Row(label: "Dimensions", value: "\(rep.pixelsWide)×\(rep.pixelsHigh)"))
+                if let size = ClipImageCache.pixelSize(entry) {
+                    rows.append(Row(label: "Dimensions", value: "\(size.width)×\(size.height)"))
                 }
                 rows.append(Row(label: "Image size", value: ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)))
             }
@@ -1163,5 +1186,92 @@ extension ClipboardPanelController {
                                   selectKind: { _ in }, startRecording: {}, stopRecording: {}, close: {})
             .background(Color(white: 0.11))
             .environment(\.colorScheme, .dark)
+    }
+}
+
+/// The context menu's few items, built when it opens rather than with every row.
+private struct RowMenu: View {
+    let entry: ClipboardHistory.Entry
+    let run: (String) -> Void
+
+    var body: some View {
+        Button("Paste") { run("paste") }
+        Button("Copy to Clipboard") { run("copy") }
+        if entry.kind != .image { Button("Paste as Plain Text") { run("plain") } }
+        Button(entry.pinned ? "Unpin Entry" : "Pin Entry") { run("pin") }
+        if entry.kind == .link || entry.kind == .file || entry.kind == .image { Button("Open") { run("open") } }
+        if entry.kind == .file { Button("Show in Finder") { run("finder") } }
+        if entry.kind == .image { Button("Copy Text from Image") { run("ocr") } }
+        Divider()
+        Button("Delete Entry") { run("delete") }
+    }
+}
+
+/// Decoded images and icons for the clipboard window, kept so clicking around doesn't decode the
+/// same PNG again on every redraw. Thumbnails are scaled down when first made.
+enum ClipImageCache {
+    private static let thumbnails: NSCache<NSUUID, NSImage> = {
+        let cache = NSCache<NSUUID, NSImage>()
+        cache.countLimit = 600
+        return cache
+    }()
+    private static let previews: NSCache<NSUUID, NSImage> = {
+        let cache = NSCache<NSUUID, NSImage>()
+        cache.countLimit = 12
+        return cache
+    }()
+    private static let icons: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 300
+        return cache
+    }()
+    nonisolated(unsafe) private static var sizes: [UUID: (width: Int, height: Int)] = [:]
+
+    static func thumbnail(_ entry: ClipboardHistory.Entry) -> NSImage? {
+        let key = entry.id as NSUUID
+        if let image = thumbnails.object(forKey: key) { return image }
+        guard let data = entry.imageData, let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: 96,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        thumbnails.setObject(image, forKey: key)
+        return image
+    }
+
+    static func preview(_ entry: ClipboardHistory.Entry) -> NSImage? {
+        let key = entry.id as NSUUID
+        if let image = previews.object(forKey: key) { return image }
+        guard let data = entry.imageData, let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        // At most 1200 pixels across: plenty for a 470-point preview on a Retina screen.
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: 1200,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        previews.setObject(image, forKey: key)
+        return image
+    }
+
+    static func pixelSize(_ entry: ClipboardHistory.Entry) -> (width: Int, height: Int)? {
+        if let size = sizes[entry.id] { return size }
+        guard let data = entry.imageData, let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = props[kCGImagePropertyPixelWidth] as? Int,
+              let height = props[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        sizes[entry.id] = (width, height)
+        return (width, height)
+    }
+
+    static func icon(_ path: String) -> NSImage {
+        if let image = icons.object(forKey: path as NSString) { return image }
+        let image = NSWorkspace.shared.icon(forFile: path)
+        icons.setObject(image, forKey: path as NSString)
+        return image
     }
 }
