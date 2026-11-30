@@ -68,9 +68,14 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let updates {
+                UpdateBar(updates: updates)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+            }
             SettingsSearchField(text: $search)
                 .padding(.horizontal, 20)
-                .padding(.top, 12)
+                .padding(.top, updates == nil ? 12 : 8)
                 .padding(.bottom, 6)
             if search.trimmingCharacters(in: .whitespaces).isEmpty {
                 tabs

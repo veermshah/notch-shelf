@@ -326,6 +326,39 @@ struct HookPreview: View {
 
 // MARK: Updates
 
+/// Always at the top of Settings, on every tab: the version you have and a button to update.
+struct UpdateBar: View {
+    @ObservedObject var updates: UpdateService
+
+    private var current: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if let version = updates.readyVersion {
+                Circle().fill(Color.accentColor).frame(width: 8, height: 8)
+                Text("GoldenNotch \(version) is ready")
+                    .font(.system(size: 13, weight: .medium))
+                Spacer()
+                Button("Restart to Update") { updates.restartToUpdate() }
+                    .buttonStyle(.borderedProminent)
+            } else {
+                Text(current.isEmpty ? "GoldenNotch" : "GoldenNotch \(current)")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if updates.isAvailable {
+                    Button("Check for Updates") { updates.checkNow() }
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.05)))
+    }
+}
+
 struct UpdateSection: View {
     @ObservedObject var updates: UpdateService
     @AppStorage(Prefs.Extra.autoUpdate) private var autoUpdate = true
