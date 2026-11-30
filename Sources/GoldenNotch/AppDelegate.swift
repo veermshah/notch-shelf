@@ -184,6 +184,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return handled ? nil : event
         }) { escapeMonitors.append(local) }
+        // Watching keys in other apps needs a permission GoldenNotch may not have, so while Buddy is
+        // talking or the notch is open, Escape is also claimed as a shortcut, which needs none.
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateEscapeHotKey() }
+        }
+        timer.tolerance = 0.1
+        RunLoop.main.add(timer, forMode: .common)
+        escapeTimer = timer
+    }
+
+    private static let escapeKeyID: UInt32 = 8
+    private var escapeRegistered = false
+    private var escapeTimer: Timer?
+
+    /// Escape belongs to GoldenNotch only while there's something for it to stop or close.
+    private func updateEscapeHotKey() {
+        var wanted = buddy.canBeStopped
+        if let controller = notchController, controller.model.isExpanded {
+            wanted = wanted || !controller.model.isPinned || controller.panelWindow?.isKeyWindow == true
+        }
+        // The clipboard window handles Escape itself.
+        if clipboardPanel.isShown { wanted = false }
+        guard wanted != escapeRegistered else { return }
+        if wanted {
+            escapeRegistered = HotKeyCenter.shared.register(id: Self.escapeKeyID, keyCode: UInt32(kVK_Escape), modifiers: 0)
+        } else {
+            HotKeyCenter.shared.unregister(id: Self.escapeKeyID)
+            escapeRegistered = false
+        }
+    }
+
+    private func escapeHotKeyPressed() {
+        let panel = notchController?.panelWindow
+        let inNotch = panel?.isKeyWindow == true
+        if inNotch, !buddy.canBeStopped, let window = panel, window.firstResponder is NSTextView {
+            NotificationCenter.default.post(name: .notchFieldEscape, object: nil)
+            window.makeFirstResponder(nil)
+            return
+        }
+        _ = handleEscape(inNotch: inNotch)
+        updateEscapeHotKey()
     }
 
     private func handleEscape(inNotch: Bool) -> Bool {
@@ -273,6 +314,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func hotKeyPressed(_ note: Notification) {
         guard let id = note.userInfo?["id"] as? UInt32 else { return }
+        if id == Self.escapeKeyID {
+            escapeHotKeyPressed()
+            return
+        }
         if id == Self.clipboardKeyID {
             if Prefs.clipboardInNotch {
                 notchController?.showClipboard()
