@@ -870,7 +870,7 @@ struct ClipEntryIcon: View {
             case .link:
                 Image(systemName: "link").font(.system(size: size * 0.66, weight: .medium))
             case .text:
-                Image(systemName: "doc").font(.system(size: size * 0.7))
+                Image(systemName: entry.isSecret ? "key" : "doc").font(.system(size: size * 0.7))
             }
         }
         .foregroundStyle(Color.primary.opacity(0.85))
@@ -880,6 +880,8 @@ struct ClipEntryIcon: View {
 
 private struct PanelDetail: View {
     let entry: ClipboardHistory.Entry
+    /// A masked API key shows its text only after you click Show.
+    @State private var revealed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -953,6 +955,23 @@ private struct PanelDetail: View {
                 .padding(16)
             }
         default:
+            if entry.isSecret && !revealed {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(entry.preview)
+                        .font(.system(size: 13, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                    Button {
+                        revealed = true
+                    } label: {
+                        Label("Show", systemImage: "eye")
+                    }
+                    Text("Paste and copy use the real key. It's kept in your Keychain, not the history file.")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+            } else {
             ScrollView {
                 Text(entry.text.count > 12_000 ? String(entry.text.prefix(12_000)) + "…" : entry.text)
                     .font(.system(size: 13, design: .monospaced))
@@ -960,6 +979,7 @@ private struct PanelDetail: View {
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
+            }
             }
         }
     }
@@ -977,7 +997,7 @@ private struct PanelDetail: View {
         }
         switch entry.kind {
         case .text, .link:
-            rows.append(Row(label: "Type", value: entry.kind.singular))
+            rows.append(Row(label: "Type", value: entry.isSecret ? "API key or token" : entry.kind.singular))
             if entry.kind == .link, let host = URL(string: entry.text.trimmingCharacters(in: .whitespacesAndNewlines))?.host {
                 rows.append(Row(label: "Site", value: host))
             }

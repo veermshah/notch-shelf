@@ -222,10 +222,14 @@ private struct ClipRow: View {
                         .resizable()
                         .frame(width: 18, height: 18)
                 } else {
-                    ClipKindBadge(text: entry.text)
+                    if entry.isSecret {
+                        Image(systemName: "key").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(Color(white: 0.55)).frame(width: 16, height: 16)
+                    } else {
+                        ClipKindBadge(text: entry.text)
+                    }
                 }
                 Text(entry.preview)
-                    .font(ClipKind(entry.text) == .code && entry.kind == .text ? .system(size: 12, design: .monospaced) : .system(size: 12.5))
+                    .font(ClipKind(entry.text) == .code && entry.kind == .text && !entry.isSecret ? .system(size: 12, design: .monospaced) : .system(size: 12.5))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 8)

@@ -450,6 +450,7 @@ struct ClipboardSection: View {
     @AppStorage(Prefs.Extra.clipboardLimit) private var limit = 200
     @AppStorage(Prefs.Extra.clipboardHotKey) private var hotKey = HotKeySpec.clipboardDefault.stored
     @AppStorage(Prefs.Extra.clipboardPersist) private var persist = true
+    @AppStorage(Prefs.Extra.clipboardSaveSecrets) private var saveSecrets = true
     @AppStorage(Prefs.Extra.clipboardInNotch) private var inNotch = false
     @AppStorage(Prefs.Extra.clipboardKeepDays) private var keepDays = 0
     @AppStorage(Prefs.Extra.clipboardIgnoredApps) private var ignoredStored: String = ClipboardHistory.defaultIgnoredApps.joined(separator: ",")
@@ -463,6 +464,9 @@ struct ClipboardSection: View {
         Section {
             Toggle("Keep clipboard history", isOn: $enabled)
             Toggle("Keep history after quitting, restarts and updates", isOn: $persist)
+                .disabled(!enabled)
+                .padding(.leading, 18)
+            Toggle("Save API keys and tokens (shown masked, kept in your Keychain)", isOn: $saveSecrets)
                 .disabled(!enabled)
                 .padding(.leading, 18)
             HStack {

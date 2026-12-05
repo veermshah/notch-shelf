@@ -41,6 +41,7 @@ extension Prefs {
         static let clipboardInNotch = "clipboardInNotch"
         static let clipboardKeepDays = "clipboardKeepDays"
         static let claudeLimits = "claudeLimits"
+        static let clipboardSaveSecrets = "clipboardSaveSecrets"
         static let todosRemindersList = "todosRemindersList"
         static let shelfShake = "shelfShake"
     }
@@ -192,6 +193,8 @@ extension Prefs {
 
     /// Keep clipboard history after quitting, restarting or updating. On by default.
     static var clipboardPersist: Bool { bool(Extra.clipboardPersist, default: true) }
+    /// Keep API keys and tokens (masked, text in the Keychain) instead of skipping them.
+    static var clipboardSaveSecrets: Bool { bool(Extra.clipboardSaveSecrets, default: true) }
     static var clipboardLimit: Int { (defaults.object(forKey: Extra.clipboardLimit) as? Int) ?? 200 }
     /// Unpinned items older than this many days are forgotten; 0 keeps them until the item limit.
     /// Show the plan's session and weekly limits on the Claude card (uses Claude Code's sign-in).

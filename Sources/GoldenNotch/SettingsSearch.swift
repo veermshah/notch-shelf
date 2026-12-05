@@ -46,6 +46,7 @@ struct SettingsSearchItem: Identifiable {
         .init(title: "Keep history after quitting", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "clipboard restart update save"),
         .init(title: "Clipboard shortcut", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "hotkey keybind keyboard change record control option v window middle notch raycast"),
         .init(title: "Keep clipboard items for", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "days month delete older retention"),
+        .init(title: "Save API keys and tokens", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "clipboard secret token password api key keychain mask"),
         .init(title: "Clipboard ignored apps", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "password manager 1password"),
         .init(title: "To-do list and Apple Reminders", page: .general, section: "todos", sectionTitle: "To-do list", keywords: "todo tasks reminders sync"),
         .init(title: "Count down to video calls", page: .general, section: "features", sectionTitle: "Meetings and devices", keywords: "zoom meet teams meeting"),

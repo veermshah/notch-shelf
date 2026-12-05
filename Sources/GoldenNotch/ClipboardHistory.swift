@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import Security
 import Vision
 
 /// Remembers recently copied text, links, images and files. Off by default.
@@ -60,6 +61,8 @@ final class ClipboardHistory: ObservableObject {
         var firstDate: Date? = nil
         /// Text found in a copied image, read on this Mac, so images can be searched and their text copied.
         var imageText: String? = nil
+        /// An API key, token or secret line: shown masked, and its text is kept in the Keychain, not the history file.
+        var isSecret = false
 
         init(text: String, date: Date, sourceApp: String?, kind: Kind? = nil, imageData: Data? = nil, pinned: Bool = false) {
             self.text = text
@@ -80,6 +83,7 @@ final class ClipboardHistory: ObservableObject {
 
         /// What search matches: the text, file names, and the words in an image.
         var searchText: String {
+            if isSecret { return preview + " api key token secret" }
             switch kind {
             case .image: return [preview, imageText ?? ""].joined(separator: " ")
             case .file: return preview + " " + text
@@ -88,6 +92,7 @@ final class ClipboardHistory: ObservableObject {
         }
 
         var preview: String {
+            if isSecret { return ClipboardHistory.mask(text) }
             switch kind {
             case .file:
                 let names = text.split(separator: "\n").map { URL(fileURLWithPath: String($0)).lastPathComponent }
@@ -104,7 +109,7 @@ final class ClipboardHistory: ObservableObject {
         }
 
         static func == (a: Entry, b: Entry) -> Bool {
-            a.id == b.id && a.pinned == b.pinned && a.date == b.date && a.copies == b.copies && a.imageText == b.imageText
+            a.id == b.id && a.pinned == b.pinned && a.date == b.date && a.copies == b.copies && a.imageText == b.imageText && a.isSecret == b.isSecret
         }
     }
 
@@ -191,6 +196,10 @@ final class ClipboardHistory: ObservableObject {
             }
         default:
             pasteboard.setString(entry.text, forType: .string)
+            if entry.isSecret {
+                // Tells other clipboard managers not to keep their own copy.
+                pasteboard.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+            }
         }
         lastChangeCount = pasteboard.changeCount
         // Move it to the top (pinned ones stay where they are).
@@ -315,6 +324,40 @@ final class ClipboardHistory: ObservableObject {
         var copies: Int?
         var firstDate: Date?
         var imageText: String?
+        /// The text is in the Keychain; `text` is empty.
+        var secret: Bool?
+    }
+
+    private static let keychainService = "GoldenNotch clipboard secrets"
+    /// Ids whose text is in the Keychain right now.
+    private var secretsInKeychain = Set<UUID>()
+
+    private static func keychainQuery(_ id: UUID) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: keychainService,
+         kSecAttrAccount as String: id.uuidString]
+    }
+
+    private static func keychainWrite(_ text: String, id: UUID) -> Bool {
+        SecItemDelete(keychainQuery(id) as CFDictionary)
+        var item = keychainQuery(id)
+        item[kSecValueData as String] = Data(text.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        item[kSecAttrLabel as String] = "GoldenNotch clipboard item"
+        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+    }
+
+    private static func keychainRead(_ id: UUID) -> String? {
+        var query = keychainQuery(id)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private static func keychainDelete(_ id: UUID) {
+        SecItemDelete(keychainQuery(id) as CFDictionary)
     }
 
     /// Saves a second after the last change, so a burst of copies writes once.
@@ -345,14 +388,24 @@ final class ClipboardHistory: ObservableObject {
                     }
                     hasImage = true
                 }
-                return Saved(id: entry.id, kind: entry.kind, text: entry.text, date: entry.date,
+                return Saved(id: entry.id, kind: entry.kind, text: entry.isSecret ? "" : entry.text, date: entry.date,
                              sourceApp: entry.sourceApp, pinned: entry.pinned, hasImage: hasImage,
                              sourceBundle: entry.sourceBundle, copies: entry.copies, firstDate: entry.firstDate,
-                             imageText: entry.imageText)
+                             imageText: entry.imageText, secret: entry.isSecret ? true : nil)
             }
+            // Secrets go to the Keychain; a secret whose write fails isn't saved at all.
+            var keptSecrets = Set<UUID>()
+            for entry in keep where entry.isSecret {
+                if secretsInKeychain.contains(entry.id) || Self.keychainWrite(entry.text, id: entry.id) {
+                    keptSecrets.insert(entry.id)
+                }
+            }
+            let saved2 = saved.filter { $0.secret != true || keptSecrets.contains($0.id) }
+            for id in secretsInKeychain.subtracting(keptSecrets) { Self.keychainDelete(id) }
+            secretsInKeychain = keptSecrets
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .secondsSince1970
-            try encoder.encode(saved).write(to: historyURL, options: [.atomic])
+            try encoder.encode(saved2).write(to: historyURL, options: [.atomic])
             try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: historyURL.path)
             // Images of items that are gone are deleted.
             for name in (try? fm.contentsOfDirectory(atPath: imagesFolder.path)) ?? [] where !wanted.contains(name) {
@@ -382,6 +435,17 @@ final class ClipboardHistory: ObservableObject {
             entry.copies = item.copies ?? 1
             entry.firstDate = item.firstDate
             entry.imageText = item.imageText
+            if item.secret == true {
+                guard let text = Self.keychainRead(item.id) else { return nil }
+                var secret = Entry(text: text, date: item.date, sourceApp: item.sourceApp, kind: .text, pinned: item.pinned)
+                secret.id = item.id
+                secret.sourceBundle = item.sourceBundle
+                secret.copies = item.copies ?? 1
+                secret.firstDate = item.firstDate
+                secret.isSecret = true
+                secretsInKeychain.insert(item.id)
+                return secret
+            }
             if item.hasImage {
                 guard let image = try? Data(contentsOf: imageURL(item.id)) else { return nil }
                 entry.imageData = image
@@ -401,7 +465,8 @@ final class ClipboardHistory: ObservableObject {
         }
     }
 
-    /// API keys, tokens and secret lines copied from a terminal or a dashboard are never kept.
+    /// API keys, tokens and secret lines copied from a terminal or a dashboard. Kept only with
+    /// "Save API keys and tokens" on, masked, with their text in the Keychain.
     static func looksSecret(_ text: String) -> Bool {
         if text.contains("-----BEGIN") { return true }
         let oneLine = !text.contains("\n")
@@ -450,8 +515,11 @@ final class ClipboardHistory: ObservableObject {
             entry = Entry(text: "Image, \(Int(size.width)) by \(Int(size.height))", date: Date(), sourceApp: app, kind: .image, imageData: png)
         } else if let text = pasteboard.string(forType: .string) {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty, text.count <= 20_000, !Self.looksSecret(trimmed) else { return }
-            entry = Entry(text: text, date: Date(), sourceApp: app)
+            guard !trimmed.isEmpty, text.count <= 20_000 else { return }
+            let secret = Self.looksSecret(trimmed)
+            if secret, !Prefs.clipboardSaveSecrets { return }
+            entry = Entry(text: text, date: Date(), sourceApp: app, kind: secret ? .text : nil)
+            entry.isSecret = secret
         } else {
             return
         }
@@ -638,4 +706,23 @@ extension HotKeySpec {
     /// Posted while a shortcut is being recorded (object: true) and when it's done (false), so the
     /// current shortcut doesn't fire while you press the new one.
     static let recording = Notification.Name("GoldenNotchHotKeyRecording")
+}
+
+extension ClipboardHistory {
+    /// "sk-ant-••••••••3f9Q" for a key, "OPENAI_API_KEY=••••••••" for an .env line, "Private key" for a PEM block.
+    static func mask(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.contains("-----BEGIN") { return "Private key" }
+        let lines = trimmed.split(separator: "\n")
+        if lines.contains(where: { $0.contains("=") }) {
+            let shown = lines.prefix(3).map { line -> String in
+                let parts = line.split(separator: "=", maxSplits: 1)
+                return parts.count == 2 ? "\(parts[0].trimmingCharacters(in: .whitespaces))=••••••••" : "••••••••"
+            }
+            return shown.joined(separator: "  ") + (lines.count > 3 ? "  +\(lines.count - 3) more" : "")
+        }
+        guard trimmed.count >= 16 else { return "••••••••" }
+        let head = trimmed.prefix(min(7, trimmed.count / 5))
+        return "\(head)••••••••\(trimmed.suffix(4))"
+    }
 }

@@ -295,6 +295,10 @@ enum SnapshotRenderer {
         for index in clips.indices {
             clips[index].sourceBundle = clips[index].sourceApp.flatMap { bundles[$0] }
         }
+        var key = ClipboardHistory.Entry(text: "sk-example-NOTAREALKEY-0000000000000000wXyZ", date: now.addingTimeInterval(-600), sourceApp: "Safari", kind: .text)
+        key.isSecret = true
+        key.sourceBundle = "com.apple.Safari"
+        clips.insert(key, at: 4)
         clips[1].copies = 3
         clips[1].firstDate = now.addingTimeInterval(-5400)
         clipboard.preview(clips)
