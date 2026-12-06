@@ -41,6 +41,25 @@ enum NotchTab: String, CaseIterable, Identifiable {
         }
     }
 
+    /// One word under the icon in the tab row.
+    var shortTitle: String {
+        switch self {
+        case .home: return "Home"
+        case .music: return "Music"
+        case .shelf: return "Shelf"
+        case .screenshots: return "Shots"
+        case .calendar: return "Calendar"
+        case .notes: return "Notes"
+        case .todos: return "To-do"
+        case .clipboard: return "Clipboard"
+        case .timer: return "Timer"
+        case .controls: return "Controls"
+        case .agents: return "Claude"
+        case .mirror: return "Mirror"
+        case .buddy: return "Buddy"
+        }
+    }
+
     var title: String {
         switch self {
         case .home: return "Home"
@@ -151,6 +170,8 @@ final class NotchViewModel: ObservableObject {
     @Published var expandSuppressed = false
 
     static let contentHeight: CGFloat = 184
+    /// The row of named tabs under the notch.
+    static let tabRowHeight: CGFloat = 46
     static let expandedWidth: CGFloat = 800
     /// Room around the open panel for its shadow.
     static let shadowPad: CGFloat = 26
@@ -183,7 +204,7 @@ final class NotchViewModel: ObservableObject {
     }
 
     var expandedSize: CGSize {
-        CGSize(width: max(panelWidth, notchSize.width + 500), height: topInset + Self.contentHeight)
+        CGSize(width: max(panelWidth, notchSize.width + 500), height: topInset + Self.tabRowHeight + Self.contentHeight)
     }
 }
 

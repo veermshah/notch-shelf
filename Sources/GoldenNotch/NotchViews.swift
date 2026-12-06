@@ -401,6 +401,10 @@ struct ExpandedView: View {
                 .zIndex(2)
                 .frame(height: model.topInset)
 
+            TabRow(model: model)
+                .zIndex(1)
+                .frame(height: NotchViewModel.tabRowHeight)
+
             ZStack(alignment: .topLeading) {
                 content
                     .id(model.tab)
@@ -456,58 +460,23 @@ struct ExpandedView: View {
     }
 }
 
-/// Tabs to the left of the notch, status and settings to the right.
+/// The name of the open tab to the left of the notch, status and settings to the right.
 struct TopBar: View {
     @ObservedObject var model: NotchViewModel
     let services: NotchServices
     var openSettings: () -> Void
-    @Namespace private var tabSpace
 
     var body: some View {
         let free: CGFloat = model.expandedSize.width - model.earRadius * 2 - model.notchSize.width
         let side: CGFloat = max(free / 2, 0)
-        // Tabs share the space left of the camera; they shrink a little when there are many of them.
-        // Count every tab that could show, so turning Buddy or Claude Code on doesn't shift the others.
-        let count = CGFloat(max(Prefs.possibleTabCount, model.tabs.count, 1))
-        let share: CGFloat = (side - 26) / count
-        let tabWidth: CGFloat = min(26, max(19, share))
         HStack(spacing: 0) {
-            HStack(spacing: 0) {
-                ForEach(model.tabs) { tab in
-                    Button {
-                        withAnimation(Motion.spring(response: 0.35, dampingFraction: 0.82)) { model.tab = tab }
-                    } label: {
-                        Image(systemName: tab.symbol)
-                            .font(.system(size: 13, weight: .medium))
-                            .frame(width: tabWidth, height: 24)
-                            .background {
-                                if model.tab == tab {
-                                    Capsule()
-                                        .fill(Color.white.opacity(0.16))
-                                        .matchedGeometryEffect(id: "tab", in: tabSpace)
-                                }
-                            }
-                            .foregroundStyle(model.tab == tab ? Color.white : Color(white: 0.55))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(tab.title)
-                    .onHover { inside in
-                        if inside { model.hoveredTab = tab } else if model.hoveredTab == tab { model.hoveredTab = nil }
-                    }
-                    .overlay(alignment: .top) {
-                        if model.hoveredTab == tab {
-                            TabNameTag(title: tab.title)
-                                .offset(y: 28)
-                                .transition(.opacity)
-                        }
-                    }
-                    .zIndex(model.hoveredTab == tab ? 1 : 0)
-                }
-            }
-            .animation(.easeOut(duration: 0.12), value: model.hoveredTab)
-            .padding(.leading, 14)
-            .frame(width: side, alignment: .leading)
+            Text(model.tab.title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color(white: 0.8))
+                .lineLimit(1)
+                .padding(.leading, 22)
+                .frame(width: side, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
 
             Spacer(minLength: 0)
 
@@ -515,6 +484,70 @@ struct TopBar: View {
                 .padding(.trailing, 16)
                 .frame(width: side, alignment: .trailing)
         }
+    }
+}
+
+/// Every tab as an icon with its name, spread across the full width under the notch.
+struct TabRow: View {
+    @ObservedObject var model: NotchViewModel
+    @Namespace private var tabSpace
+
+    var body: some View {
+        let count = CGFloat(max(model.tabs.count, 1))
+        let room: CGFloat = model.expandedSize.width - 28
+        let tabWidth: CGFloat = min(84, room / count)
+        // Names need about 52 points; with many tabs on a compact panel only the open tab keeps its name.
+        let showNames = tabWidth >= 52
+        HStack(spacing: 0) {
+            ForEach(model.tabs) { tab in
+                let selected = model.tab == tab
+                let hovered = model.hoveredTab == tab
+                Button {
+                    withAnimation(Motion.spring(response: 0.35, dampingFraction: 0.82)) { model.tab = tab }
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: tab.symbol)
+                            .font(.system(size: 16, weight: .medium))
+                            .frame(height: 19)
+                        if showNames {
+                            Text(tab.shortTitle)
+                                .font(.system(size: 10, weight: selected ? .semibold : .medium))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                        }
+                    }
+                    .frame(width: tabWidth - 4, height: 40)
+                    .background {
+                        if selected {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Color.white.opacity(0.16))
+                                .matchedGeometryEffect(id: "tab", in: tabSpace)
+                        } else if hovered {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Color.white.opacity(0.07))
+                        }
+                    }
+                    .foregroundStyle(selected ? Color.white : Color(white: hovered ? 0.85 : 0.62))
+                    .frame(width: tabWidth, height: NotchViewModel.tabRowHeight)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.title)
+                .onHover { inside in
+                    if inside { model.hoveredTab = tab } else if model.hoveredTab == tab { model.hoveredTab = nil }
+                }
+                .overlay(alignment: .top) {
+                    if hovered, !showNames {
+                        TabNameTag(title: tab.title)
+                            .offset(y: 44)
+                            .transition(.opacity)
+                    }
+                }
+                .zIndex(hovered ? 1 : 0)
+            }
+        }
+        .animation(.easeOut(duration: 0.12), value: model.hoveredTab)
+        .frame(maxWidth: .infinity)
     }
 }
 
