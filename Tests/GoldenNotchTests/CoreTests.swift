@@ -784,6 +784,12 @@ final class GraphMathTests: XCTestCase {
         press("2nd", "enter")
         XCTAssertEqual(model.entry.text, "1/0")
         press("clear")
+        // Double-clicking an earlier answer puts it into the line where the cursor is.
+        press("2", "add")
+        model.paste("3/4")
+        model.paste("Syntax Error")
+        XCTAssertEqual(model.entry.text, "2+3/4")
+        press("clear")
         // Keys this calculator doesn't have say so instead of doing nothing.
         press("stat")
         XCTAssertNotNil(model.message)

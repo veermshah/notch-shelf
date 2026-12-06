@@ -628,6 +628,14 @@ final class GraphCalcModel: ObservableObject {
         recall = 0
     }
 
+    /// Puts an earlier answer or entry into the line being typed, where the cursor is.
+    func paste(_ text: String) {
+        guard !text.hasSuffix("Error") else { return }
+        message = nil
+        for token in Self.split(text) { edit { $0.insert(token) } }
+        recall = 0
+    }
+
     private func arrow(_ id: String) {
         let step = id == "up" || id == "left" ? -1 : 1
         switch screen {
@@ -1002,7 +1010,13 @@ private struct GraphScreen: View {
             Spacer(minLength: 0)
             ForEach(model.history.suffix(3)) { line in
                 Text(Self.shown(line.entry)).frame(maxWidth: .infinity, alignment: .leading).lineLimit(1).minimumScaleFactor(0.6)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) { model.paste(line.entry) }
+                    .help("Double-click to put this into the current line")
                 Text(line.result).frame(maxWidth: .infinity, alignment: .trailing).lineLimit(1)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) { model.paste(line.result) }
+                    .help("Double-click to put this into the current line")
                 Rectangle().fill(Color.black.opacity(0.07)).frame(height: 1)
             }
             typed(model.entry, active: true).italic(model.entry.isEmpty).frame(maxWidth: .infinity, alignment: .leading).lineLimit(2).minimumScaleFactor(0.6)
