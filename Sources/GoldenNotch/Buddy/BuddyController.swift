@@ -386,7 +386,9 @@ final class BuddyController: NSObject, ObservableObject {
             guard !Task.isCancelled else { return }
             if let last = turns.last, !last.isUser, last.text.isEmpty { turns.removeLast() }
             if let buddyError = error as? BuddyError, case .api(let message) = buddyError {
-                notice = message
+                notice = message.contains("anthropic-workspace-id")
+                    ? "Your API key covers a whole organization, so Claude needs to know which workspace to use. Paste your Workspace ID in Settings, Buddy."
+                    : message
             } else {
                 notice = "Couldn't reach Claude: \(error.localizedDescription)"
             }

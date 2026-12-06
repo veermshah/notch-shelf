@@ -46,6 +46,7 @@ extension Prefs {
         static let shelfShake = "shelfShake"
         static let shakeSquare = "shakeSquare"
         static let cleanLinks = "cleanLinks"
+        static let buddyWorkspaceID = "buddyWorkspaceID"
         static let redactShots = "redactShots"
         static let redactKeep = "redactKeep"
         static let redactAlways = "redactAlways"
@@ -221,6 +222,12 @@ extension Prefs {
     /// Text that is never hidden, and words that always are.
     static var redactKeep: [String] { list(Extra.redactKeep).map { $0.trimmingCharacters(in: .whitespaces) } }
     static var redactAlways: [String] { list(Extra.redactAlways).map { $0.trimmingCharacters(in: .whitespaces) } }
+    /// The workspace an organization-wide Claude API key should use (sent as anthropic-workspace-id). Empty for none.
+    static var buddyWorkspaceID: String {
+        let value = (defaults.string(forKey: Extra.buddyWorkspaceID) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        // Only what a header can safely carry.
+        return value.count <= 200 && value.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }) ? value : ""
+    }
     /// Remove tracking tags from links as you copy them (off by default: it changes what's on the clipboard).
     static var cleanLinks: Bool { bool(Extra.cleanLinks, default: false) }
     /// A shake opens a small drop square beside the pointer instead of the shelf in the notch.

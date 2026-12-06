@@ -48,6 +48,9 @@ enum ClaudeAPI {
         request.timeoutInterval = 90
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+        // Keys that aren't tied to one workspace must say which workspace to use.
+        let workspace = Prefs.buddyWorkspaceID
+        if !workspace.isEmpty { request.setValue(workspace, forHTTPHeaderField: "anthropic-workspace-id") }
         request.setValue(apiVersion, forHTTPHeaderField: "anthropic-version")
         if supportsFallbacks(model) {
             body["fallbacks"] = "default"

@@ -278,10 +278,15 @@ struct SettingsView: View {
         }
     }
 
+    @AppStorage(Prefs.Extra.buddyWorkspaceID) private var buddyWorkspaceID = ""
+
     private var buddySection: some View {
         Section("Buddy (Claude)") {
             Toggle("Turn on Buddy", isOn: $buddyEnabled)
                 .onChange(of: buddyEnabled) { _ in buddy.updateHotKey() }
+
+            TextField("Workspace ID", text: $buddyWorkspaceID, prompt: Text("Only if your key needs one (wrkspc_...)"))
+                .help("Some Claude API keys cover a whole organization and need the ID of the workspace to use. Find it in the Claude Console under Workspaces. Leave empty otherwise.")
 
             if buddy.hasAPIKey {
                 HStack {
