@@ -96,7 +96,18 @@ final class WindowSnapper: NSObject {
         _ = AXIsProcessTrustedWithOptions(options)
     }
 
+    /// Command-Left and Command-Right, the way the Windows key works on a PC. Optional, because those
+    /// keys otherwise jump to the start and end of a line of text.
+    static let commandArrowIDs: [UInt32: Layout] = [40: .leftHalf, 41: .rightHalf]
+
     func updateHotKeys() {
+        for (id, layout) in Self.commandArrowIDs {
+            if Prefs.snapEnabled, Prefs.snapCommandArrows {
+                HotKeyCenter.shared.register(id: id, keyCode: UInt32(layout.keyCode), modifiers: UInt32(cmdKey))
+            } else {
+                HotKeyCenter.shared.unregister(id: id)
+            }
+        }
         for layout in Layout.allCases {
             if Prefs.snapEnabled {
                 HotKeyCenter.shared.register(id: layout.rawValue, keyCode: UInt32(layout.keyCode), modifiers: UInt32(controlKey | optionKey))
@@ -107,7 +118,7 @@ final class WindowSnapper: NSObject {
     }
 
     @objc private func hotKeyPressed(_ note: Notification) {
-        guard let id = note.userInfo?["id"] as? UInt32, let layout = Layout(rawValue: id) else { return }
+        guard let id = note.userInfo?["id"] as? UInt32, let layout = Self.commandArrowIDs[id] ?? Layout(rawValue: id) else { return }
         snap(layout)
     }
 

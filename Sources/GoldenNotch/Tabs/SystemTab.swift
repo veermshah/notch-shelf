@@ -28,9 +28,10 @@ struct SystemTab: View {
                 StatTile(title: "Graphics", symbol: "square.stack.3d.up", value: percent(gpu), detail: "GPU",
                          history: stats.gpuHistory, ceiling: 1, tint: tint(gpu))
             }
-            StatTile(title: "Memory", symbol: "memorychip", value: percent(stats.now.memory),
-                     detail: "\(SystemStats.gigabytes(stats.now.memoryUsed)) of \(SystemStats.gigabytes(stats.now.memoryTotal))",
-                     history: stats.memoryHistory, ceiling: 1, tint: tint(stats.now.memory))
+            // Pressure is the real health check: "used" memory is mostly macOS keeping things handy.
+            StatTile(title: "Memory", symbol: "memorychip", value: MemoryUsage.pressure.word,
+                     detail: "\(percent(stats.now.memory)) used · \(SystemStats.gigabytes(MemoryUsage.swapUsed)) swap",
+                     history: stats.memoryHistory, ceiling: 1, tint: pressureTint(MemoryUsage.pressure))
                 .overlay(alignment: .topTrailing) {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9, weight: .bold))
@@ -60,6 +61,14 @@ struct SystemTab: View {
         case .nominal: return ActivityTint.good.color()
         case .fair: return ActivityTint.yellow.color()
         default: return ActivityTint.needsYou.color()
+        }
+    }
+
+    private func pressureTint(_ pressure: MemoryUsage.Pressure) -> Color {
+        switch pressure {
+        case .normal: return ActivityTint.info.color()
+        case .warning: return ActivityTint.yellow.color()
+        case .critical: return ActivityTint.needsYou.color()
         }
     }
 
@@ -166,11 +175,16 @@ private struct MemoryDetail: View {
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    Text("Memory \(SystemStats.gigabytes(stats.now.memoryUsed)) of \(SystemStats.gigabytes(stats.now.memoryTotal))")
-                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                    Text("\(pressure.word) · \(SystemStats.gigabytes(swap)) moved to disk")
-                        .font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(pressure == .normal ? Theme.secondary : ActivityTint.yellow.color())
+                    Text("Pressure: \(pressure.word)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(pressure == .normal ? Color.white : ActivityTint.yellow.color())
+                    Text(pressure.meaning)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Theme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("\(SystemStats.gigabytes(stats.now.memoryUsed)) of \(SystemStats.gigabytes(stats.now.memoryTotal)) used · \(SystemStats.gigabytes(swap)) swap")
+                        .font(.system(size: 10.5).monospacedDigit())
+                        .foregroundStyle(Theme.tertiary)
                     Spacer(minLength: 0)
                     Text("Quitting an app is what frees memory")
                         .font(.system(size: 10.5))

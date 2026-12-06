@@ -30,9 +30,18 @@ enum MemoryUsage {
         case normal = 1, warning = 2, critical = 4
         var word: String {
             switch self {
-            case .normal: return "Normal"
+            case .normal: return "Healthy"
             case .warning: return "Tight"
             case .critical: return "Very tight"
+            }
+        }
+
+        /// What the level means for you, in one line.
+        var meaning: String {
+            switch self {
+            case .normal: return "Your Mac is coping fine, even if most memory looks used"
+            case .warning: return "macOS is squeezing memory to keep up; closing an app will help"
+            case .critical: return "Your Mac is leaning on the disk and slowing down; quit something"
             }
         }
     }

@@ -38,6 +38,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.Key.bluetoothEnabled) private var bluetoothEnabled = false
     @AppStorage(Prefs.Key.bluetoothAlerts) private var bluetoothAlerts = false
     @AppStorage(Prefs.Key.snapEnabled) private var snapEnabled = false
+    @AppStorage(Prefs.Extra.snapCommandArrows) private var snapCommandArrows = false
     @AppStorage(Prefs.Key.snapGap) private var snapGap = 0.0
     @AppStorage(Prefs.Key.circleSearch) private var circleSearch = true
     @State private var accessibilityTrusted = WindowSnapper.isTrusted
@@ -276,6 +277,14 @@ struct SettingsView: View {
                     if enabled && !WindowSnapper.isTrusted { WindowSnapper.requestAccess() }
                 }
             if snapEnabled {
+                Toggle("Also snap with Command-Left and Command-Right, like the Windows key", isOn: $snapCommandArrows)
+                    .onChange(of: snapCommandArrows) { _ in NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: nil) }
+                if snapCommandArrows {
+                    Text("While this is on, Command-Left and Command-Right no longer jump to the start and end of a line when you type. Control-A and Control-E still do.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 HStack {
                     Label(
                         accessibilityTrusted ? "Accessibility allowed" : "Needs Accessibility permission",
