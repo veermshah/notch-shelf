@@ -503,10 +503,26 @@ final class ClipboardHistory: ObservableObject {
         return false
     }
 
+    /// A copied link was just cleaned (the notch shows a small note).
+    var onLinkCleaned: (() -> Void)?
+
     private func poll() {
         let count = pasteboard.changeCount
         guard count != lastChangeCount else { return }
         lastChangeCount = count
+
+        // "Clean copied links": a link you just copied loses its tracking tags before you paste it.
+        // Skips password managers and anything they mark as concealed, like the history does.
+        if Prefs.cleanLinks,
+           Set((pasteboard.types ?? []).map(\.rawValue)).isDisjoint(with: Self.skippedTypes),
+           !(NSWorkspace.shared.frontmostApplication?.bundleIdentifier).map(Prefs.clipboardIgnoredApps.contains).unwrapped,
+           let text = pasteboard.string(forType: .string), let cleaned = LinkCleaner.clean(text) {
+            pasteboard.clearContents()
+            pasteboard.setString(cleaned, forType: .string)
+            onLinkCleaned?()
+            // The cleaned link arrives as a new copy on the next look, and goes into the history then.
+            return
+        }
 
         // Only reads the clipboard's contents when you have turned history on.
         guard Prefs.clipboardEnabled else {

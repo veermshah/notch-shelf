@@ -42,6 +42,7 @@ struct SettingsSearchItem: Identifiable {
         .init(title: "Bluetooth quick connect", page: .general, section: "controls", sectionTitle: "Controls", keywords: "airpods headphones"),
         .init(title: "Snap windows with shortcuts", page: .general, section: "controls", sectionTitle: "Controls", keywords: "window tiling gap"),
         .init(title: "Circle to search", page: .general, section: "controls", sectionTitle: "Controls", keywords: "control option s"),
+        .init(title: "Clean copied links", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "url tracking utm fbclid link clean strip"),
         .init(title: "Keep clipboard history", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "copy paste history"),
         .init(title: "Keep history after quitting", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "clipboard restart update save"),
         .init(title: "Clipboard shortcut", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "hotkey keybind keyboard change record control option v window middle notch raycast"),

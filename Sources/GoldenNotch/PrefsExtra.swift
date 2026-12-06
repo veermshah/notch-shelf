@@ -45,6 +45,7 @@ extension Prefs {
         static let todosRemindersList = "todosRemindersList"
         static let shelfShake = "shelfShake"
         static let shakeSquare = "shakeSquare"
+        static let cleanLinks = "cleanLinks"
     }
 
     enum FullScreenMode: String, CaseIterable, Identifiable {
@@ -212,6 +213,8 @@ extension Prefs {
     }
     /// Shake while dragging a file to open the shelf (off by default; watches mouse drags only while on).
     static var shelfShake: Bool { bool(Extra.shelfShake, default: false) }
+    /// Remove tracking tags from links as you copy them (off by default: it changes what's on the clipboard).
+    static var cleanLinks: Bool { bool(Extra.cleanLinks, default: false) }
     /// A shake opens a small drop square beside the pointer instead of the shelf in the notch.
     static var shakeSquare: Bool { bool(Extra.shakeSquare, default: true) }
     static var lowDeviceBattery: Double { defaults.object(forKey: Extra.lowDeviceBattery) as? Double ?? 20 }

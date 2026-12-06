@@ -156,3 +156,21 @@ final class SystemStatsTests: XCTestCase {
         print("SAMPLE cpu=\(stats.now.cpu) gpu=\(String(describing: stats.now.gpu)) mem=\(stats.now.memory) down=\(stats.now.down) up=\(stats.now.up)")
     }
 }
+
+final class LinkCleanerTests: XCTestCase {
+    func testStripsTracking() {
+        XCTAssertEqual(LinkCleaner.clean("https://example.com/a?utm_source=x&id=5&fbclid=abc"), "https://example.com/a?id=5")
+        XCTAssertEqual(LinkCleaner.clean("https://example.com/a?utm_source=x&utm_medium=y"), "https://example.com/a")
+        XCTAssertEqual(LinkCleaner.clean("https://youtu.be/abc?si=XYZ&t=42"), "https://youtu.be/abc?t=42")
+        XCTAssertEqual(LinkCleaner.clean("https://x.com/u/status/1?s=20&t=abc"), "https://x.com/u/status/1")
+        XCTAssertEqual(LinkCleaner.clean("https://example.com/p?q=a%20b&gclid=1#top"), "https://example.com/p?q=a%20b#top")
+    }
+
+    func testLeavesOthersAlone() {
+        XCTAssertNil(LinkCleaner.clean("https://example.com/a?id=5"))
+        XCTAssertNil(LinkCleaner.clean("https://example.com/search?si=keep&t=1"))
+        XCTAssertNil(LinkCleaner.clean("hello https://example.com/?utm_source=x"))
+        XCTAssertNil(LinkCleaner.clean("not a link"))
+        XCTAssertNil(LinkCleaner.clean("file:///tmp/a?utm_source=x"))
+    }
+}

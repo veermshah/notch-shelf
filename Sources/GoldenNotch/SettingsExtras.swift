@@ -453,6 +453,7 @@ struct ClipboardSection: View {
     @AppStorage(Prefs.Extra.clipboardSaveSecrets) private var saveSecrets = true
     @AppStorage(Prefs.Extra.clipboardInNotch) private var inNotch = false
     @AppStorage(Prefs.Extra.clipboardKeepDays) private var keepDays = 0
+    @AppStorage(Prefs.Extra.cleanLinks) private var cleanLinks = false
     @AppStorage(Prefs.Extra.clipboardIgnoredApps) private var ignoredStored: String = ClipboardHistory.defaultIgnoredApps.joined(separator: ",")
     @State private var recording = false
     @State private var monitor: Any?
@@ -462,6 +463,7 @@ struct ClipboardSection: View {
 
     var body: some View {
         Section {
+            Toggle("Clean copied links (removes tracking tags like utm_source and fbclid)", isOn: $cleanLinks)
             Toggle("Keep clipboard history", isOn: $enabled)
             Toggle("Keep history after quitting, restarts and updates", isOn: $persist)
                 .disabled(!enabled)

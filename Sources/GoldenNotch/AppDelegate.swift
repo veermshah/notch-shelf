@@ -136,6 +136,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !SnapshotMode.isActive { ClaudeUsage.shared.start() }
         weather.start()
         nowPlaying.start()
+        clipboard.onLinkCleaned = { [weak self] in
+            self?.notchController?.showPeek(NotchActivity(symbol: "link", text: "Cleaned", tint: .info, wide: true, kind: .other), for: 1.4)
+        }
         clipboard.start()
         startScreenshots()
         startEscapeKey()
