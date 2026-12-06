@@ -48,17 +48,57 @@ final class ModifierHold {
     private var isShortcut = false
     private var isActive = false
 
-    var isRunning: Bool { timer != nil }
+    var isRunning: Bool { started }
 
-    /// Checks ten times a second while no modifier key is down, thirty while one is: the fast rate
-    /// is only needed to time a hold, and the slow one lets the processor sleep the rest of the day.
-    static let idleInterval: TimeInterval = 0.1
+    /// Nothing runs while no modifier key is down. macOS tells the app when a modifier goes down or
+    /// up; only then does a timer start, thirty times a second, to time the hold, and it stops
+    /// again when the keys are released. So waiting for the talk keys costs nothing.
     static let activeInterval: TimeInterval = 1.0 / 30.0
+    /// Without Accessibility access macOS may not report modifier keys pressed in other apps, so
+    /// a slow check stands in for it.
+    static let fallbackInterval: TimeInterval = 0.25
     private var interval: TimeInterval = 0
+    private var monitors: [Any] = []
+    private var started = false
 
     func start() {
-        guard timer == nil else { return }
-        schedule(Self.idleInterval)
+        guard !started else { return }
+        started = true
+        let woke: (NSEvent) -> Void = { [weak self] _ in
+            Task { @MainActor in self?.modifiersChanged() }
+        }
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged, handler: woke) { monitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged, handler: { event in woke(event); return event }) {
+            monitors.append(local)
+        }
+        rest()
+    }
+
+    func stop() {
+        started = false
+        monitors.forEach { NSEvent.removeMonitor($0) }
+        monitors.removeAll()
+        timer?.invalidate()
+        timer = nil
+        interval = 0
+        if isActive { onCancel?() }
+        reset()
+    }
+
+    private func modifiersChanged() {
+        guard started else { return }
+        tick()
+    }
+
+    /// No modifier is down: stop the timer (or drop to the slow check without Accessibility).
+    private func rest() {
+        if AXIsProcessTrusted() {
+            timer?.invalidate()
+            timer = nil
+            interval = 0
+        } else {
+            schedule(Self.fallbackInterval)
+        }
     }
 
     private func schedule(_ seconds: TimeInterval) {
@@ -73,13 +113,6 @@ final class ModifierHold {
         timer = poll
     }
 
-    func stop() {
-        timer?.invalidate()
-        timer = nil
-        if isActive { onCancel?() }
-        reset()
-    }
-
     private func reset() {
         downSince = nil
         isShortcut = false
@@ -90,8 +123,8 @@ final class ModifierHold {
         let flags = CGEventSource.flagsState(.combinedSessionState)
         let watched: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand, .maskShift]
         let held = flags.intersection(watched) == keys
-        let wasIdle = interval == Self.idleInterval
-        schedule(flags.intersection(watched).isEmpty ? Self.idleInterval : Self.activeInterval)
+        let wasSlow = interval == Self.fallbackInterval
+        if flags.intersection(watched).isEmpty { rest() } else { schedule(Self.activeInterval) }
 
         guard held else {
             if isActive {
@@ -103,7 +136,7 @@ final class ModifierHold {
 
         let now = Date()
         // Noticed on a slow check: the keys went down up to one check ago, so count from the middle.
-        if downSince == nil { downSince = wasIdle ? now.addingTimeInterval(-Self.idleInterval / 2) : now }
+        if downSince == nil { downSince = wasSlow ? now.addingTimeInterval(-Self.fallbackInterval / 2) : now }
         let heldFor = now.timeIntervalSince(downSince ?? now)
         // Seconds since any key went down; less than the hold time means a key was pressed during the hold.
         let sinceKey = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
