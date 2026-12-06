@@ -260,3 +260,46 @@ final class QuickToolsTests: XCTestCase {
         XCTAssertEqual(QuickTools.hex(red: 1, green: 0.5, blue: 0), "#FF8000")
     }
 }
+
+final class AppVolumesTests: XCTestCase {
+    func testHelpersBelongToTheirApp() {
+        let apps = ["com.google.Chrome", "com.google.Chrome.canary", "com.apple.Safari"]
+        XCTAssertEqual(AppVolumes.ownerBundleID(for: "com.google.Chrome.helper", among: apps), "com.google.Chrome")
+        XCTAssertEqual(AppVolumes.ownerBundleID(for: "com.google.Chrome.canary.helper", among: apps), "com.google.Chrome.canary")
+        XCTAssertNil(AppVolumes.ownerBundleID(for: "com.google.Chromium", among: apps))
+    }
+
+    func testGainCurve() {
+        XCTAssertEqual(AppVolumes.gain(for: 1), 1)
+        XCTAssertEqual(AppVolumes.gain(for: 0), 0)
+        XCTAssertEqual(AppVolumes.gain(for: 0.5), 0.25)
+        XCTAssertEqual(AppVolumes.gain(for: 4), 1)
+    }
+
+    func testListsPlayingAppsWithoutCrashing() {
+        let mixer = AppVolumes()
+        mixer.refresh()
+        print("apps playing sound: \(mixer.apps.map { "\($0.name) x\($0.objects.count)" })")
+    }
+}
+
+final class AppVolumesLiveTests: XCTestCase {
+    /// Needs sound playing and the audio permission, so it only runs when asked for.
+    func testTapHearsAPlayingProcess() throws {
+        guard ProcessInfo.processInfo.environment["MIXER_LIVE"] != nil else { throw XCTSkip("set MIXER_LIVE=1") }
+        let player = Process()
+        player.executableURL = URL(fileURLWithPath: "/usr/bin/afplay")
+        player.arguments = ["-v", "0.05", "/System/Library/Sounds/Submarine.aiff", "-t", "8"]
+        try player.run()
+        defer { player.terminate() }
+        let mixer = AppVolumes()
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        mixer.refresh()
+        print("live apps: \(mixer.apps)")
+        let app = try XCTUnwrap(mixer.apps.first)
+        mixer.setLevel(0.5, for: app)
+        RunLoop.main.run(until: Date().addingTimeInterval(5))
+        print("live notice: \(mixer.notice ?? "none") level: \(mixer.apps.first?.level ?? -1)")
+        mixer.stopAll()
+    }
+}

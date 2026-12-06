@@ -242,6 +242,8 @@ struct NotchServices {
     let launcher = Launcher()
     /// Processor, memory and network readings for the System tab.
     let system = SystemStats()
+    /// A volume slider for each app that is playing sound.
+    let appVolumes = AppVolumes()
 }
 
 // MARK: Window controller

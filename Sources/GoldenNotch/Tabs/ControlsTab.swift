@@ -9,7 +9,7 @@ struct ControlsTab: View {
         HStack(alignment: .top, spacing: 10) {
             VStack(spacing: 10) {
                 CaffeinateTile(caffeinate: services.caffeinate)
-                SoundTile(audio: services.audio)
+                SoundTile(audio: services.audio, mixer: services.appVolumes)
             }
             .frame(maxWidth: 236)
             BluetoothCard(bluetooth: services.bluetooth, batteries: services.devices)
@@ -77,9 +77,10 @@ private struct CaffeinateTile: View {
 
 private struct SoundTile: View {
     @ObservedObject var audio: AudioService
+    @ObservedObject var mixer: AppVolumes
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
                 CardTitle(text: "Sound", symbol: "speaker.wave.2.fill")
                 Spacer()
@@ -103,8 +104,26 @@ private struct SoundTile: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Color(white: 0.55))
             }
+            if !mixer.apps.isEmpty {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 2) {
+                        ForEach(mixer.apps) { app in
+                            AppVolumeRow(app: app) { mixer.setLevel($0, for: app) }
+                        }
+                        if let notice = mixer.notice {
+                            Text(notice)
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(Theme.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+            }
         }
         .padding(10)
+        .onAppear { mixer.setVisible(true) }
+        .onDisappear { mixer.setVisible(false) }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.cardFill))
         .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.cardStroke, lineWidth: 1))
@@ -283,6 +302,34 @@ private struct ShortcutRow: View {
         ]
         let hash = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
         return (symbol, palette[hash % palette.count])
+    }
+}
+
+/// One app that is playing sound: its icon, its own volume, and the level as a percentage.
+private struct AppVolumeRow: View {
+    let app: AppVolumes.App
+    var onChange: (Double) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Group {
+                if let icon = NSRunningApplication(processIdentifier: app.pid)?.icon {
+                    Image(nsImage: icon).resizable()
+                } else {
+                    Image(systemName: "app.fill").resizable().foregroundStyle(Theme.secondary)
+                }
+            }
+            .frame(width: 16, height: 16)
+            .frame(width: 22)
+            VolumeSlider(value: app.level, onChange: onChange)
+            Text("\(Int((app.level * 100).rounded()))")
+                .font(.system(size: 10, weight: .medium).monospacedDigit())
+                .foregroundStyle(Theme.secondary)
+                .frame(width: 22, alignment: .trailing)
+        }
+        .frame(height: 20)
+        .help("\(app.name) volume. Double-click the number to reset.")
+        .onTapGesture(count: 2) { onChange(1) }
     }
 }
 

@@ -142,6 +142,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>Buddy listens only while you hold Control and Option, so you can ask Claude a question out loud.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Buddy turns your spoken question into text on this Mac before sending it to Claude.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>To turn one app down, GoldenNotch plays that app's sound back quieter. Nothing is recorded or kept.</string>
     <key>NSCameraUsageDescription</key>
     <string>The Mirror tab shows your camera so you can check how you look. Nothing is recorded.</string>
     <key>NSDesktopFolderUsageDescription</key>

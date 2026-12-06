@@ -371,12 +371,17 @@ enum SnapshotRenderer {
             "Magic Keyboard": .init(main: 62),
         ])
 
-        return NotchServices(
+        let services = NotchServices(
             shelf: shelf, battery: battery, weather: weather, nowPlaying: nowPlaying, calendar: cal,
             clipboard: clipboard, timer: timer, buddy: buddy, caffeinate: caffeinate, eyeBreak: eyeBreak,
             notes: notes, audio: audio, bluetooth: bluetooth, shortcuts: shortcuts,
             agents: agents, meeting: meeting, devices: devices, prompter: TeleprompterController()
         )
+        let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.prefix(2)
+        services.appVolumes.preview(apps.enumerated().map { index, app in
+            .init(id: app.bundleIdentifier ?? "\(index)", name: app.localizedName ?? "App", pid: app.processIdentifier, objects: [], level: index == 0 ? 0.45 : 1)
+        })
+        return services
     }
 
     /// A made-up album cover: a sunset gradient with a few circles, drawn in code.
