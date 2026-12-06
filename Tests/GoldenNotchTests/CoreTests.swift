@@ -839,3 +839,15 @@ final class EarlySpeechTests: XCTestCase {
         XCTAssertEqual(BuddyController.notYetSpoken("Something else.", spoken: "One two."), "Something else.")
     }
 }
+
+@MainActor
+final class PointerRingTests: XCTestCase {
+    func testTheCircleFitsTheControlOrFallsBackToARing() {
+        let button = CGRect(x: 100, y: 200, width: 80, height: 24)
+        XCTAssertEqual(PointerOverlay.ring(around: button, target: CGPoint(x: 140, y: 212)), CGRect(x: 93, y: 193, width: 94, height: 38))
+        let spot = PointerOverlay.ring(around: nil, target: CGPoint(x: 50, y: 60))
+        XCTAssertEqual(spot, CGRect(x: 24, y: 34, width: 52, height: 52))
+        // A whole pane is too big to circle; ring the spot instead.
+        XCTAssertEqual(PointerOverlay.ring(around: CGRect(x: 0, y: 0, width: 1200, height: 800), target: CGPoint(x: 50, y: 60)), spot)
+    }
+}

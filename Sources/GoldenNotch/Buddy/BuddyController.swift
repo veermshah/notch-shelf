@@ -51,6 +51,8 @@ final class BuddyController: NSObject, ObservableObject {
             /// AppKit screen coordinates.
             let point: CGPoint
             let screenFrame: CGRect
+            /// The control's own outline on screen, when Claude named one from the window's list.
+            var frame: CGRect?
         }
     }
     @Published private(set) var hasAPIKey = false
@@ -530,7 +532,7 @@ final class BuddyController: NSObject, ObservableObject {
             return
         }
         if let step = steps.first {
-            overlay.show(at: step.point, label: step.label, screenFrame: step.screenFrame, from: NSEvent.mouseLocation)
+            overlay.show(at: step.point, label: step.label, screenFrame: step.screenFrame, from: NSEvent.mouseLocation, around: step.frame)
         }
         if Prefs.buddySpeak {
             let rest = Self.notYetSpoken(parsed.text, spoken: spokenEarly)
@@ -582,7 +584,7 @@ final class BuddyController: NSObject, ObservableObject {
             guard let element = snapshot?.element(id) else { return nil }
             let center = CGPoint(x: element.frame.midX, y: element.frame.midY)
             guard let screen = NSScreen.screens.first(where: { NSMouseInRect(center, $0.frame, false) }) else { return nil }
-            return .init(text: point.text, label: point.label.isEmpty ? element.label : point.label, point: center, screenFrame: screen.frame)
+            return .init(text: point.text, label: point.label.isEmpty ? element.label : point.label, point: center, screenFrame: screen.frame, frame: element.frame)
         case .pixel(let px, let py):
             guard let target else { return nil }
             let x = target.frame.minX + px * target.frame.width / target.pixelSize.width
@@ -622,7 +624,7 @@ final class BuddyController: NSObject, ObservableObject {
         guard let walk = walkthrough else { return }
         let step = walk.current
         let label = "\(walk.index + 1)/\(walk.steps.count) " + (step.label.isEmpty ? "Here" : step.label)
-        overlay.show(at: step.point, label: label, screenFrame: step.screenFrame, from: start, persistent: true)
+        overlay.show(at: step.point, label: label, screenFrame: step.screenFrame, from: start, around: step.frame, persistent: true)
     }
 
     private func clicked(at location: CGPoint) {
