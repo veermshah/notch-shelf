@@ -775,6 +775,19 @@ struct ScreenshotPrivacySection: View {
     }
 }
 
+struct ProjectionSection: View {
+    @AppStorage(Prefs.Extra.projectionHotKey) private var hotKey = Prefs.projectionHotKeyDefault
+
+    var body: some View {
+        Section {
+            HotKeyRow(title: "Shortcut to choose Extend or Mirror", stored: $hotKey)
+            Caption("Works like Windows + P. The shortcut is only active while a second display is connected, so other apps keep it the rest of the time.")
+        } header: {
+            Text("Second display")
+        }
+    }
+}
+
 /// Click, press keys, done: records one global shortcut. Empty means none.
 struct HotKeyRow: View {
     let title: String

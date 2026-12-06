@@ -50,6 +50,7 @@ extension Prefs {
         static let redactShots = "redactShots"
         static let redactOnCapture = "redactOnCapture"
         static let screenshotHotKey = "screenshotHotKey"
+        static let projectionHotKey = "projectionHotKey"
         static let redactKeep = "redactKeep"
         static let redactAlways = "redactAlways"
     }
@@ -225,6 +226,12 @@ extension Prefs {
     static var redactOnCapture: Bool { bool(Extra.redactOnCapture, default: true) }
     /// Your shortcut for Take Screenshot; none until you set one.
     static var screenshotHotKey: HotKeySpec? { defaults.string(forKey: Extra.screenshotHotKey).flatMap(HotKeySpec.init(stored:)) }
+    /// Command-Shift-P unless you change it. Kept in step with the Settings row's starting value.
+    static let projectionHotKeyDefault = "35:768"
+    /// Your shortcut for the Extend / Mirror picker. Only registered while a second display is connected.
+    static var projectionHotKey: HotKeySpec? {
+        HotKeySpec(stored: defaults.string(forKey: Extra.projectionHotKey) ?? projectionHotKeyDefault)
+    }
     /// Text that is never hidden, and words that always are.
     static var redactKeep: [String] { list(Extra.redactKeep).map { $0.trimmingCharacters(in: .whitespaces) } }
     static var redactAlways: [String] { list(Extra.redactAlways).map { $0.trimmingCharacters(in: .whitespaces) } }

@@ -303,3 +303,14 @@ final class AppVolumesLiveTests: XCTestCase {
         mixer.stopAll()
     }
 }
+
+final class ProjectionPickerTests: XCTestCase {
+    func testDefaultShortcutIsCommandShiftP() {
+        XCTAssertEqual(HotKeySpec(stored: Prefs.projectionHotKeyDefault)?.title, "⇧⌘P")
+    }
+
+    @MainActor func testCycles() {
+        XCTAssertEqual(ProjectionPicker.next(after: .extend), .mirror)
+        XCTAssertEqual(ProjectionPicker.next(after: .mirror), .extend)
+    }
+}

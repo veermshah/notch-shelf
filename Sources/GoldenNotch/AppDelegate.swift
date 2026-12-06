@@ -324,7 +324,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateScreenshotHotKey()
     }
 
+    private static let projectionKeyID: UInt32 = 11
+    private var projectionKey: HotKeySpec?
+
+    /// The Extend / Mirror picker's shortcut exists only while a second display is connected,
+    /// so on the laptop alone the keys still belong to whatever app is in front.
+    private func updateProjectionHotKey() {
+        let wanted = recordingHotKey || !QuickTools.hasSecondDisplay ? nil : Prefs.projectionHotKey
+        guard wanted != projectionKey else { return }
+        HotKeyCenter.shared.unregister(id: Self.projectionKeyID)
+        projectionKey = wanted
+        if let wanted, !HotKeyCenter.shared.register(id: Self.projectionKeyID, keyCode: wanted.keyCode, modifiers: wanted.modifiers) {
+            Log.warn("hotkey", "The display picker shortcut \(wanted.title) is taken by another app")
+        }
+    }
+
     private func updateScreenshotHotKey() {
+        updateProjectionHotKey()
         let wanted = recordingHotKey ? nil : Prefs.screenshotHotKey
         guard wanted != screenshotKey else { return }
         HotKeyCenter.shared.unregister(id: Self.screenshotKeyID)
@@ -358,6 +374,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if id == Self.searchKeyID {
             notchController?.showSearch()
+            return
+        }
+        if id == Self.projectionKeyID {
+            ProjectionPicker.shared.toggle()
             return
         }
         if id == Self.screenshotKeyID {
@@ -422,6 +442,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var servicesForMirrors: NotchServices?
 
     @objc private func screensChanged() {
+        updateProjectionHotKey()
         mirrors.forEach { $0.stop() }
         mirrors.removeAll()
         updateMirrors()

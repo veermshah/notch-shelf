@@ -103,6 +103,7 @@ struct SettingsView: View {
                     controlsSection.id("controls")
                     ClipboardSection().id("clipboard")
                     ScreenshotPrivacySection().id("screenshots")
+                    ProjectionSection().id("projection")
                     TodoSettings().id("todos")
                 }
                 FeatureToggles().id("features")
