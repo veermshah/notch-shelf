@@ -570,9 +570,8 @@ final class BuddyController: NSObject, ObservableObject {
 
     private func captureTarget() -> CaptureTarget? {
         guard #available(macOS 14.0, *) else { return nil }
-        guard CGPreflightScreenCaptureAccess() else {
-            CGRequestScreenCaptureAccess()
-            notice = "To let Claude see your screen, allow Screen Recording for GoldenNotch in System Settings. Asking without the screen for now."
+        guard ScreenAccess.allowed() else {
+            notice = "Asking without the screen. To let Claude see it, \(ScreenAccess.howToAllow)."
             return nil
         }
         let mouse = NSEvent.mouseLocation

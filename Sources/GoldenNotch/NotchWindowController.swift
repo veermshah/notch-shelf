@@ -716,7 +716,10 @@ final class NotchWindowController: NSObject {
         // Candidates in priority order; the first one whose kind is allowed in Settings wins.
         var candidates: [NotchActivity?] = []
 
-        if buddy.phase == .listening {
+        // With Buddy shown beside the pointer, "Listening" and "Thinking" appear there, not at the notch.
+        // What Buddy can see (the screen, a window) is always shown here.
+        let beside = Prefs.buddyCompanion
+        if buddy.phase == .listening, !beside {
             candidates.append(NotchActivity(symbol: "mic.fill", text: "Listening", tint: .privacy, wide: true, kind: .buddy))
         } else if buddy.isReadingWindow {
             candidates.append(NotchActivity(symbol: "macwindow", text: "Reading this window", tint: .privacy, wide: true, kind: .buddy))
@@ -724,7 +727,7 @@ final class NotchWindowController: NSObject {
             candidates.append(NotchActivity(symbol: "camera.viewfinder", text: "Looking", tint: .privacy, wide: true, kind: .buddy))
         } else if let walk = buddy.walkthrough {
             candidates.append(NotchActivity(symbol: "cursorarrow.click", text: "Step \(walk.index + 1) of \(walk.steps.count)", tint: .info, wide: true, kind: .buddy))
-        } else if buddy.phase == .thinking || buddy.phase == .answering {
+        } else if (buddy.phase == .thinking || buddy.phase == .answering), !beside {
             candidates.append(NotchActivity(symbol: "sparkles", text: "Thinking", tint: .purple, wide: true, kind: .buddy))
         }
         if let ask = agentActivity?(.urgent) { candidates.append(ask) }

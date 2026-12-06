@@ -53,3 +53,24 @@ enum ScreenCapture {
         return data as Data
     }
 }
+
+
+/// Screen Recording permission, asked for at most once each time GoldenNotch runs.
+/// macOS only notices a newly granted permission after the app is reopened, so asking again
+/// and again in the same run would just repeat the same dialog.
+enum ScreenAccess {
+    private static var asked = false
+
+    static let howToAllow = "turn on GoldenNotch in System Settings, Privacy & Security, Screen & System Audio Recording, then quit and reopen GoldenNotch"
+
+    /// True when the screen can be captured. Shows the macOS dialog only the first time it can't.
+    static func allowed() -> Bool {
+        if CGPreflightScreenCaptureAccess() { return true }
+        if !asked {
+            asked = true
+            Log.warn("screen", "Screen Recording is not allowed; asking once")
+            CGRequestScreenCaptureAccess()
+        }
+        return false
+    }
+}

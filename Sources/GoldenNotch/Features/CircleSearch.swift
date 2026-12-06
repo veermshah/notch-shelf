@@ -39,9 +39,8 @@ final class CircleSearchController: NSObject {
             buddy.showNotice("Circle to search needs macOS 14 Sonoma or later.")
             return
         }
-        guard CGPreflightScreenCaptureAccess() else {
-            CGRequestScreenCaptureAccess()
-            buddy.showNotice("Allow Screen Recording for GoldenNotch in System Settings, then try again.")
+        guard ScreenAccess.allowed() else {
+            buddy.showNotice("Circle to search needs to see the screen: \(ScreenAccess.howToAllow).")
             return
         }
         let mouse = NSEvent.mouseLocation
