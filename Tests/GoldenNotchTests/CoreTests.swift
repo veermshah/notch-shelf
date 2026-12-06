@@ -682,3 +682,100 @@ final class CleanupTests: XCTestCase {
         XCTAssertGreaterThan(Cleanup.size(of: library.appendingPathComponent("Caches/com.example.app")), 0)
     }
 }
+
+final class GraphMathTests: XCTestCase {
+    private func value(_ text: String, x: Double = 0, ans: Double = 0, degrees: Bool = false) -> Double {
+        GraphMath.evaluate(text, x: x, ans: ans, degrees: degrees) ?? .nan
+    }
+
+    func testOrderOfOperationsLikeAHandheld() {
+        XCTAssertEqual(value("2+3×4"), 14)
+        XCTAssertEqual(value("−2²"), -4)
+        XCTAssertEqual(value("(−2)²"), 4)
+        XCTAssertEqual(value("2^3^2"), 512)
+        XCTAssertEqual(value("2^−1"), 0.5)
+        XCTAssertEqual(value("10÷4"), 2.5)
+        XCTAssertEqual(value("1.5E3"), 1500)
+    }
+
+    func testThingsWrittenSideBySideAreMultiplied() {
+        XCTAssertEqual(value("2X", x: 3), 6)
+        XCTAssertEqual(value("3(4+1)"), 15)
+        XCTAssertEqual(value("2π"), 2 * .pi, accuracy: 1e-12)
+        XCTAssertEqual(value("2√(9)"), 6)
+        XCTAssertEqual(value("X²−4", x: 3), 5)
+        XCTAssertEqual(value("2Ans", ans: 7), 14)
+    }
+
+    func testFunctionsAnglesAndMissingBrackets() {
+        XCTAssertEqual(value("sin(90", degrees: true), 1, accuracy: 1e-12)
+        XCTAssertEqual(value("sin(π÷2)"), 1, accuracy: 1e-12)
+        XCTAssertEqual(value("sin⁻¹(1)", degrees: true), 90, accuracy: 1e-9)
+        XCTAssertEqual(value("ln(e)"), 1, accuracy: 1e-12)
+        XCTAssertEqual(value("log(1000)"), 3, accuracy: 1e-12)
+        XCTAssertEqual(value("e^(2)"), M_E * M_E, accuracy: 1e-9)
+        XCTAssertEqual(value("abs(−3)+√(16"), 7)
+        XCTAssertNil(GraphMath.evaluate("1÷0"))
+        XCTAssertNil(GraphMath.evaluate("2+"))
+        XCTAssertNil(GraphMath.evaluate("√(−1)"))
+    }
+
+    func testResultsAreShownLikeACalculator() {
+        XCTAssertEqual(GraphMath.format(14), "14")
+        XCTAssertEqual(GraphMath.format(2.5), "2.5")
+        XCTAssertEqual(GraphMath.format(1.0 / 3), "0.3333333333")
+        XCTAssertEqual(GraphMath.format(120000000000), "1.2E11")
+        XCTAssertEqual(GraphMath.format(0.1 + 0.2), "0.3")
+    }
+
+    @MainActor
+    func testKeysWorkLikeACalculator() {
+        let model = GraphCalcModel()
+        for key in ["2", "+", "3", "enter"] { model.press(key) }
+        XCTAssertEqual(model.history.last?.result, "5")
+        // Starting with an operator carries on from the answer.
+        for key in ["×", "4", "enter"] { model.press(key) }
+        XCTAssertEqual(model.history.last?.entry, "Ans×4")
+        XCTAssertEqual(model.history.last?.result, "20")
+        // 2nd then sin types the inverse; del removes it whole.
+        model.press("2nd")
+        model.press("sin(")
+        XCTAssertEqual(model.entry, "sin⁻¹(")
+        model.press("del")
+        XCTAssertEqual(model.entry, "")
+        // Y= then graph, and trace reads the function.
+        model.press("y=")
+        for key in ["X", "²"] { model.press(key) }
+        XCTAssertEqual(model.functions[0], "X²")
+        model.press("trace")
+        XCTAssertEqual(model.value(of: 0, at: 3), 9)
+        XCTAssertEqual(model.bounds.xmax, 10)
+        // Plus on the graph zooms in around the middle.
+        model.press("+")
+        XCTAssertEqual(model.bounds.xmax, 5)
+    }
+}
+
+@MainActor
+final class EarlySpeechTests: XCTestCase {
+    func testOnlyWholeSentencesAreReadWhileTheAnswerArrives() {
+        XCTAssertNil(BuddyController.readyToSpeak("Sure. Open the", after: 0)?.text)
+        XCTAssertNil(BuddyController.readyToSpeak("Open the File menu and choose Export", after: 0)?.text)
+        let first = BuddyController.readyToSpeak("Open the File menu and choose Export. Then pick", after: 0)
+        XCTAssertEqual(first?.text, "Open the File menu and choose Export.")
+        // A decimal point or the very last character isn't treated as the end of a sentence.
+        XCTAssertNil(BuddyController.readyToSpeak("The file is about 3. 5 megabytes in size right now", after: 0)?.text)
+        XCTAssertNil(BuddyController.readyToSpeak("Open the File menu and choose Export.", after: 0)?.text)
+        let next = BuddyController.readyToSpeak("Open the File menu and choose Export. Then pick PDF from the list. Done", after: first?.consumed ?? 0)
+        XCTAssertEqual(next?.text, "Then pick PDF from the list.")
+        XCTAssertEqual(BuddyController.textBeforeTags("Click Save. [POINT:el:3:Save] Then"), "Click Save. ")
+    }
+
+    func testTheRestIsSaidOnceAtTheEnd() {
+        XCTAssertEqual(BuddyController.notYetSpoken("One two.  Three four.", spoken: "One two."), "Three four.")
+        XCTAssertEqual(BuddyController.notYetSpoken("One two.", spoken: "One two."), "")
+        XCTAssertEqual(BuddyController.notYetSpoken("Click Save.", spoken: "First open it. Click Save."), "")
+        XCTAssertEqual(BuddyController.notYetSpoken("One two.", spoken: ""), "One two.")
+        XCTAssertEqual(BuddyController.notYetSpoken("Something else.", spoken: "One two."), "Something else.")
+    }
+}

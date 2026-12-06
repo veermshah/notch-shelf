@@ -49,6 +49,7 @@ extension Prefs {
         static let cleanLinkExtra = "cleanLinkExtra"
         static let snippetsEnabled = "snippetsEnabled"
         static let quitGuard = "quitGuard"
+        static let graphCalcHotKey = "graphCalcHotKey"
         static let clipboardAutoClear = "clipboardAutoClear"
         static let plainPasteHotKey = "plainPasteHotKey"
         static let buddyWorkspaceID = "buddyWorkspaceID"
@@ -265,6 +266,11 @@ extension Prefs {
     static var cleanLinks: Bool { bool(Extra.cleanLinks, default: false) }
     /// Extra tag names of your own to remove from links.
     static var cleanLinkExtraNames: Set<String> { LinkCleaner.names(from: defaults.string(forKey: Extra.cleanLinkExtra) ?? "") }
+    /// Command-Shift-J unless you change it; empty turns the shortcut off.
+    static let graphCalcHotKeyDefault = "38:768"
+    static var graphCalcHotKey: HotKeySpec? {
+        HotKeySpec(stored: defaults.string(forKey: Extra.graphCalcHotKey) ?? graphCalcHotKeyDefault)
+    }
     /// Command-Q only quits when held; off until you turn it on.
     static var quitGuard: Bool { bool(Extra.quitGuard, default: false) }
     /// Text snippets expand as you type; off until you turn it on.

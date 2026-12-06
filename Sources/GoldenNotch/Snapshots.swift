@@ -97,6 +97,12 @@ enum SnapshotRenderer {
         render(root(), size: panelSize, name: "open-sections", into: out)
         render(BuddyCompanion.preview("Asking without the screen. To let Claude see it, turn on GoldenNotch in System Settings, then quit and reopen it."), size: BuddyCompanion.size, name: "buddy-bubble-long", into: out)
         render(BuddyCompanion.preview("Click Save."), size: BuddyCompanion.size, name: "buddy-bubble-short", into: out)
+        let calc = GraphCalcModel()
+        for key in ["y=", "X", "²", "−", "4", "enter", "sin(", "X", ")", "trace"] { calc.press(key) }
+        render(GraphCalcView(model: calc, close: {}), size: CGSize(width: 286, height: 560), name: "graph-calculator", into: out)
+        let sums = GraphCalcModel()
+        for key in ["2", "+", "3", "×", "4", "enter", "√(", "2", ")", "enter", "sin(", "π", "÷", "6"] { sums.press(key) }
+        render(GraphCalcView(model: sums, close: {}), size: CGSize(width: 286, height: 560), name: "graph-calculator-home", into: out)
         model.showingSections = false
         model.tab = .home
 

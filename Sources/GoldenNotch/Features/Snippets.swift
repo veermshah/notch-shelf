@@ -141,6 +141,7 @@ struct SnippetsSection: View {
     @AppStorage(Prefs.Extra.snippetsEnabled) private var enabled = false
     @ObservedObject private var store = SnippetStore.shared
     @AppStorage(Prefs.Extra.quitGuard) private var quitGuard = false
+    @AppStorage(Prefs.Extra.graphCalcHotKey) private var calcHotKey = Prefs.graphCalcHotKeyDefault
 
     var body: some View {
         Section {
@@ -170,6 +171,7 @@ struct SnippetsSection: View {
             Text("Text snippets")
         }
         Section {
+            HotKeyRow(title: "Shortcut for the graphing calculator", stored: $calcHotKey)
             Toggle("Hold Command-Q to quit an app", isOn: $quitGuard)
             Caption("A quick tap of Command-Q does nothing, so a slip doesn't close an app; hold it for half a second to quit. Needs Accessibility.")
         } header: {

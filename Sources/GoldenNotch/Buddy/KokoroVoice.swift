@@ -156,6 +156,8 @@ final class KokoroVoice: NSObject, ObservableObject, AVAudioPlayerDelegate {
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         let mine = generation
+        let started = Date()
+        let length = text.count
         process.terminationHandler = { [weak self] finished in
             let worked = finished.terminationStatus == 0 && FileManager.default.fileExists(atPath: output.path)
             Task { @MainActor in
@@ -165,6 +167,7 @@ final class KokoroVoice: NSObject, ObservableObject, AVAudioPlayerDelegate {
                 }
                 self.making = nil
                 if worked {
+                    Log.info("buddy", String(format: "Kokoro made %d characters of speech in %.1f s", length, Date().timeIntervalSince(started)))
                     self.ready.append(output)
                     self.playNext()
                     self.makeNext()

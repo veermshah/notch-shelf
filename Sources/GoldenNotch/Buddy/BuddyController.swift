@@ -403,6 +403,9 @@ final class BuddyController: NSObject, ObservableObject {
                 apiKey: apiKey, model: model, system: system, cachedContext: guideContext, messages: messages,
                 effort: imageData != nil ? "medium" : "low", tools: canControl ? [ClaudeAPI.useComputerTool] : []
             )
+            let began = Date()
+            spokenEarly = ""
+            var earlyCount = 0
             let (bytes, response) = try await session.bytes(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if status != 200 {
@@ -423,8 +426,16 @@ final class BuddyController: NSObject, ObservableObject {
                 if Task.isCancelled { return }
                 switch ClaudeAPI.parse(line: line) {
                 case .text(let delta)?:
+                    if full.isEmpty { Log.info("buddy", String(format: "First words after %.1f s", Date().timeIntervalSince(began))) }
                     full += delta
                     setLastAnswer(Self.visibleText(full))
+                    // Start reading the first finished sentences aloud while the rest is still arriving.
+                    if Prefs.buddySpeak, let piece = Self.readyToSpeak(Self.textBeforeTags(full), after: earlyCount) {
+                        if spokenEarly.isEmpty { Log.info("buddy", String(format: "Started speaking after %.1f s", Date().timeIntervalSince(began))) }
+                        earlyCount += piece.consumed
+                        spokenEarly += (spokenEarly.isEmpty ? "" : " ") + piece.text
+                        speak(piece.text)
+                    }
                 case .stop(let reason)?:
                     stopReason = reason
                 case .toolUse(let name)?:
@@ -444,6 +455,7 @@ final class BuddyController: NSObject, ObservableObject {
                 await control(job, text: question, isReply: false)
                 return
             }
+            Log.info("buddy", String(format: "Whole answer took %.1f s", Date().timeIntervalSince(began)))
             finish(full: full, stopReason: stopReason, target: usedTarget, snapshot: snapshot)
         } catch {
             guard !Task.isCancelled else { return }
@@ -510,16 +522,56 @@ final class BuddyController: NSObject, ObservableObject {
         let steps: [Walkthrough.Step] = parsed.points.compactMap { resolve($0, target: target, snapshot: snapshot) }
         if steps.count > 1 {
             startWalkthrough(steps)
-            if Prefs.buddySpeak, let intro = parsed.intro, !intro.isEmpty { speak(intro) }
-            if Prefs.buddySpeak { speak(steps[0].text) }
+            if Prefs.buddySpeak, let intro = parsed.intro {
+                let rest = Self.notYetSpoken(intro, spoken: spokenEarly)
+                if !rest.isEmpty { speak(rest) }
+            }
+            if Prefs.buddySpeak, !Self.notYetSpoken(steps[0].text, spoken: spokenEarly).isEmpty { speak(steps[0].text) }
             return
         }
         if let step = steps.first {
             overlay.show(at: step.point, label: step.label, screenFrame: step.screenFrame, from: NSEvent.mouseLocation)
         }
-        if Prefs.buddySpeak, !parsed.text.isEmpty {
-            speak(parsed.text)
+        if Prefs.buddySpeak {
+            let rest = Self.notYetSpoken(parsed.text, spoken: spokenEarly)
+            if !rest.isEmpty { speak(rest) }
         }
+    }
+
+    /// What has already been read aloud while the answer was still arriving.
+    private var spokenEarly = ""
+
+    /// The answer up to the first pointing tag; only this part is read aloud early.
+    static func textBeforeTags(_ text: String) -> String {
+        guard let bracket = text.firstIndex(of: "[") else { return text }
+        return String(text[..<bracket])
+    }
+
+    /// Whole sentences that have arrived since `after` characters: the text to say now and how many
+    /// characters it uses up. Nothing until there's a sentence's worth, so "Sure." waits for more.
+    static func readyToSpeak(_ text: String, after: Int) -> (text: String, consumed: Int)? {
+        let fresh = Array(text.dropFirst(after))
+        guard fresh.count > 1 else { return nil }
+        var end: Int?
+        for index in stride(from: fresh.count - 2, through: 0, by: -1)
+        where ".!?".contains(fresh[index]) && fresh[index + 1].isWhitespace && !(index > 0 && fresh[index - 1].isNumber) {
+            end = index
+            break
+        }
+        guard let end else { return nil }
+        let piece = String(fresh[...end]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard piece.count >= 25 else { return nil }
+        return (piece, end + 1)
+    }
+
+    /// The part of `text` still to say, given what was already said (compared word by word).
+    static func notYetSpoken(_ text: String, spoken: String) -> String {
+        let words = text.split(whereSeparator: \.isWhitespace)
+        let said = spoken.split(whereSeparator: \.isWhitespace)
+        if said.isEmpty { return text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if words.count >= said.count, Array(words.prefix(said.count)) == said { return words.dropFirst(said.count).joined(separator: " ") }
+        if said.joined(separator: " ").contains(words.joined(separator: " ")) { return "" }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Turns a POINT tag into a spot on screen: an element's real frame when Claude named one from

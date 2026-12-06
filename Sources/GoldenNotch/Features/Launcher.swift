@@ -64,6 +64,7 @@ final class Launcher: ObservableObject {
         .init(id: "emptyTrash", title: "Empty Trash", subtitle: "Asks first", symbol: "trash.slash", words: "bin delete empty"),
         .init(id: "lock", title: "Lock Screen", subtitle: "System", symbol: "lock", words: "lock away password"),
         .init(id: "quitAll", title: "Quit All Apps", subtitle: "Asks first; Finder and GoldenNotch stay", symbol: "xmark.circle", words: "close everything quit apps"),
+        .init(id: "graphCalc", title: "Graphing Calculator", subtitle: "Floats over your screen (Command-Shift-J)", symbol: "function", words: "calculator graph plot ti 84 math trig function scientific"),
         .init(id: "cleanup", title: "Uninstall an App or Clean Up", subtitle: "Remove an app with its leftover files, or clear caches and logs", symbol: "trash.square", words: "uninstall remove delete app cleaner caches logs junk free space leftovers"),
         .init(id: "diagnostics", title: "Export Diagnostics", subtitle: "Logs and crash reports to the Desktop", symbol: "stethoscope", words: "log bug crash report"),
     ]

@@ -327,10 +327,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updatePlainPasteHotKey()
         SnippetService.shared.update()
         QuitGuard.shared.update()
+        updateGraphCalcHotKey()
     }
 
     private static let plainPasteKeyID: UInt32 = 12
     private var plainPasteKey: HotKeySpec?
+
+    private static let graphCalcKeyID: UInt32 = 13
+    private var graphCalcKey: HotKeySpec?
+
+    private func updateGraphCalcHotKey() {
+        let wanted = recordingHotKey ? nil : Prefs.graphCalcHotKey
+        guard wanted != graphCalcKey else { return }
+        HotKeyCenter.shared.unregister(id: Self.graphCalcKeyID)
+        graphCalcKey = wanted
+        if let wanted, !HotKeyCenter.shared.register(id: Self.graphCalcKeyID, keyCode: wanted.keyCode, modifiers: wanted.modifiers) {
+            Log.warn("hotkey", "The calculator shortcut \(wanted.title) is taken by another app")
+        }
+    }
 
     private func updatePlainPasteHotKey() {
         let wanted = recordingHotKey ? nil : Prefs.plainPasteHotKey
@@ -390,6 +404,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if id == Self.searchKeyID {
             notchController?.showSearch()
+            return
+        }
+        if id == Self.graphCalcKeyID {
+            GraphCalcController.shared.toggle()
             return
         }
         if id == Self.plainPasteKeyID {

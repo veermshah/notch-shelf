@@ -181,6 +181,9 @@ struct SearchTab: View {
         case "diagnostics":
             finish()
             Log.exportDiagnostics()
+        case "graphCalc":
+            finish()
+            GraphCalcController.shared.show()
         case "cleanup":
             finish()
             CleanupWindow.show()
