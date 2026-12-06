@@ -96,6 +96,8 @@ struct ScreenshotTile: View {
     @State private var image: NSImage?
     @State private var hover = false
     @State private var copied = false
+    /// How many pieces of private text the last copy covered.
+    @State private var hiddenCount = 0
 
     private static let formatter: RelativeDateTimeFormatter = {
         let formatter = RelativeDateTimeFormatter()
@@ -128,19 +130,15 @@ struct ScreenshotTile: View {
                 )
 
                 if hover || copied {
-                    Button {
-                        store.copy(shot)
-                        copied = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
-                    } label: {
-                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    Button { copyHidingPrivateText() } label: {
+                        Image(systemName: copied ? (hiddenCount > 0 ? "eye.slash" : "checkmark") : "doc.on.doc")
                     }
                     .buttonStyle(CircleIconButtonStyle(size: 22, filled: true))
-                    .help("Copy")
+                    .help(Prefs.redactShots ? "Copy, with emails, numbers and keys hidden" : "Copy")
                     .padding(4)
                 }
             }
-            Text(Self.relative(shot.date))
+            Text(copied && hiddenCount > 0 ? "\(hiddenCount) hidden" : Self.relative(shot.date))
                 .font(.system(size: 10.5))
                 .foregroundStyle(Color.white.opacity(0.7))
                 .lineLimit(1)
@@ -150,9 +148,14 @@ struct ScreenshotTile: View {
         .help(shot.url.lastPathComponent)
         .onTapGesture(count: 2) { store.open(shot) }
         .onTapGesture { ShelfQuickLook.shared.show(urls: [shot.url]) }
-        .onDrag { NSItemProvider(contentsOf: shot.url) ?? NSItemProvider() }
+        .onDrag { dragProvider() }
         .contextMenu {
-            Button("Copy") { store.copy(shot) }
+            Button(Prefs.redactShots ? "Copy with Private Text Hidden" : "Copy") { copyHidingPrivateText() }
+            if Prefs.redactShots {
+                Button("Copy Original") { store.copy(shot) }
+            }
+            Button("Choose What's Hidden…") { RedactionEditor.shared.show(shot, store: store) }
+            Divider()
             Button("Quick Look") { ShelfQuickLook.shared.show(urls: [shot.url]) }
             Button("Open") { store.open(shot) }
             Button("Add to Shelf") { shelf.add(urls: [shot.url]) }
@@ -160,5 +163,29 @@ struct ScreenshotTile: View {
             Button("Show in Finder") { store.reveal(shot) }
         }
         .onAppear { store.thumbnail(for: shot) { image = $0 } }
+    }
+
+    private func copyHidingPrivateText() {
+        store.copyShareable(shot) { hidden in
+            hiddenCount = hidden
+            copied = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + (hidden > 0 ? 2 : 1.2)) { copied = false }
+        }
+    }
+
+    /// Dragging out gives the copy with private text covered; it is made when the drop asks for it.
+    private func dragProvider() -> NSItemProvider {
+        guard Prefs.redactShots else { return NSItemProvider(contentsOf: shot.url) ?? NSItemProvider() }
+        let provider = NSItemProvider()
+        provider.suggestedName = shot.name
+        let shot = shot, store = store
+        provider.registerFileRepresentation(forTypeIdentifier: "public.png", fileOptions: [], visibility: .all) { completion in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let result = store.shareableBlocking(shot)
+                completion(result.url, false, nil)
+            }
+            return nil
+        }
+        return provider
     }
 }

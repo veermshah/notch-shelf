@@ -46,6 +46,9 @@ extension Prefs {
         static let shelfShake = "shelfShake"
         static let shakeSquare = "shakeSquare"
         static let cleanLinks = "cleanLinks"
+        static let redactShots = "redactShots"
+        static let redactKeep = "redactKeep"
+        static let redactAlways = "redactAlways"
     }
 
     enum FullScreenMode: String, CaseIterable, Identifiable {
@@ -213,6 +216,11 @@ extension Prefs {
     }
     /// Shake while dragging a file to open the shelf (off by default; watches mouse drags only while on).
     static var shelfShake: Bool { bool(Extra.shelfShake, default: false) }
+    /// Copying or dragging a screenshot out of the Shots tab hides private text (the file itself is untouched).
+    static var redactShots: Bool { bool(Extra.redactShots, default: true) }
+    /// Text that is never hidden, and words that always are.
+    static var redactKeep: [String] { list(Extra.redactKeep).map { $0.trimmingCharacters(in: .whitespaces) } }
+    static var redactAlways: [String] { list(Extra.redactAlways).map { $0.trimmingCharacters(in: .whitespaces) } }
     /// Remove tracking tags from links as you copy them (off by default: it changes what's on the clipboard).
     static var cleanLinks: Bool { bool(Extra.cleanLinks, default: false) }
     /// A shake opens a small drop square beside the pointer instead of the shelf in the notch.

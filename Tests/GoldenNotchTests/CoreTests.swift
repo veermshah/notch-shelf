@@ -174,3 +174,46 @@ final class LinkCleanerTests: XCTestCase {
         XCTAssertNil(LinkCleaner.clean("file:///tmp/a?utm_source=x"))
     }
 }
+
+final class RedactorTests: XCTestCase {
+    private func hidden(_ line: String, keep: [String] = [], always: [String] = []) -> [String] {
+        Redactor.sensitiveRanges(in: line, keep: keep, always: always).map { String(line[$0]) }
+    }
+
+    func testFindsPrivateText() {
+        XCTAssertEqual(hidden("Mail jane.doe@example.com today"), ["jane.doe@example.com"])
+        XCTAssertEqual(hidden("Call +1 (415) 555-0134 now"), ["+1 (415) 555-0134"])
+        XCTAssertEqual(hidden("Card 4242 4242 4242 4242 exp 12/29"), ["4242 4242 4242 4242"])
+        XCTAssertEqual(hidden("key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789 ok").count, 1)
+        XCTAssertEqual(hidden("Project Falcon launch", always: ["falcon"]), ["Falcon"])
+    }
+
+    func testLeavesOrdinaryTextAlone() {
+        XCTAssertEqual(hidden("Meeting at 10:30 on 2026-12-05 19:23:59"), [])
+        XCTAssertEqual(hidden("Version 1.2.3 build 4521, 64° and sunny"), [])
+        XCTAssertEqual(hidden("Total $1,234.56 for 3 items"), [])
+        XCTAssertEqual(hidden("Mail support@example.com", keep: ["support@example.com"]), [])
+        XCTAssertEqual(hidden("Mail a@example.com b@other.org", keep: ["example.com"]), ["b@other.org"])
+    }
+
+    func testCoversWhatItFinds() throws {
+        // Draw a line of text, find it, cover the private part, and check it is gone.
+        let size = NSSize(width: 900, height: 120)
+        let image = NSImage(size: size, flipped: false) { rect in
+            NSColor.white.setFill(); rect.fill()
+            ("Send it to jane.doe@example.com please" as NSString).draw(
+                at: NSPoint(x: 20, y: 40),
+                withAttributes: [.font: NSFont.systemFont(ofSize: 34), .foregroundColor: NSColor.black])
+            return true
+        }
+        var rect = CGRect(origin: .zero, size: size)
+        let cg = try XCTUnwrap(image.cgImage(forProposedRect: &rect, context: nil, hints: nil))
+        let regions = Redactor.regions(in: cg, keep: [], always: [])
+        let private_ = regions.filter(\.sensitive)
+        XCTAssertEqual(private_.count, 1)
+        let covered = try XCTUnwrap(Redactor.cover(private_.map(\.rect), in: cg))
+        let after = Redactor.regions(in: covered, keep: [], always: [])
+        XCTAssertTrue(after.filter(\.sensitive).isEmpty)
+        XCTAssertFalse(after.isEmpty, "the rest of the line should still be readable")
+    }
+}

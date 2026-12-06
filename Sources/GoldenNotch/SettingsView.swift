@@ -102,6 +102,7 @@ struct SettingsView: View {
                     musicSection.id("music")
                     controlsSection.id("controls")
                     ClipboardSection().id("clipboard")
+                    ScreenshotPrivacySection().id("screenshots")
                     TodoSettings().id("todos")
                 }
                 FeatureToggles().id("features")

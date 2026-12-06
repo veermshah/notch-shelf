@@ -746,3 +746,27 @@ struct TodoSettings: View {
         }
     }
 }
+
+// MARK: Screenshots
+
+struct ScreenshotPrivacySection: View {
+    @AppStorage(Prefs.Extra.redactShots) private var redact = true
+    @AppStorage(Prefs.Extra.redactKeep) private var keep = ""
+    @AppStorage(Prefs.Extra.redactAlways) private var always = ""
+
+    var body: some View {
+        Section {
+            Toggle("Hide private text when you copy or drag a screenshot from the Shots tab", isOn: $redact)
+            Caption("Email addresses, phone, card and account numbers, and keys are covered in the copy you share. The text is found on this Mac and your original file is never changed. Right-click a screenshot for Copy Original or to choose what's hidden by hand.")
+            TextField("Never hide", text: $keep, prompt: Text("support@example.com, example.com"))
+                .disabled(!redact)
+            TextField("Always hide", text: $always, prompt: Text("your name, a project name"))
+                .disabled(!redact)
+            Caption("Separate entries with commas.")
+        } header: {
+            Text("Screenshots")
+        }
+        .onChange(of: keep) { _ in ScreenshotStore.forgetAnalyses() }
+        .onChange(of: always) { _ in ScreenshotStore.forgetAnalyses() }
+    }
+}

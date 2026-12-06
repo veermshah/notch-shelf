@@ -41,6 +41,7 @@ final class ScreenshotStore: ObservableObject {
         let current = Self.saveFolder()
         if started, current == folder { scan(); return }
         started = true
+        Self.cleanRedactedCopies()
         folder = current
         watch(current)
         scan()
