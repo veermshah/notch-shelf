@@ -36,7 +36,7 @@ final class KokoroVoice: NSObject, ObservableObject, AVAudioPlayerDelegate {
         (11, "Adam (American)"), (16, "Michael (American)"), (21, "Emma (British)"), (26, "George (British)"),
     ]
 
-    static var folder: URL {
+    nonisolated static var folder: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         return base.appendingPathComponent("GoldenNotch/Kokoro", isDirectory: true)
@@ -51,6 +51,29 @@ final class KokoroVoice: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     static var isOn: Bool { Prefs.buddyVoiceEngine == "kokoro" && isInstalled }
+
+    /// The runtime's program files and what each must hash to. They are checked again before the first use
+    /// in each run of the app and whenever a file changes, so a file swapped after the download is never run.
+    nonisolated static let runtimeFiles: [String: String] = [
+        "runtime/bin/sherpa-onnx-offline-tts": "21b4b9931886098b54d268ce4176eb5503ffe9e54a9994fe250c3436414aa1f2",
+        "runtime/bin/sherpa-onnx-offline": "d0d6d64ef67733584c8d162fee092fc4a9085f53a2cbfc608279c2020551ca2c",
+        "runtime/lib/libonnxruntime.dylib": "3567d114f7299d559993e536d605a6f46d7bc9d2542004accc80ee9bf5457f0b",
+        "runtime/lib/libsherpa-onnx-c-api.dylib": "449a179b2349906debfe7c56333a9fc05e67db32e5d184291b0df177281e6180",
+        "runtime/lib/libsherpa-onnx-cxx-api.dylib": "2bc5c54a9a68d41a628441c0563b36dccab89efc799e6f1520f5e53942322765",
+    ]
+    private static var verifiedStamps: [String: Date] = [:]
+
+    /// True when every program file is the one that was published. Hashing happens once per file per change.
+    static func runtimeIsGenuine(in folder: URL = KokoroVoice.folder, files: [String: String] = runtimeFiles) -> Bool {
+        for (path, expected) in files {
+            let url = folder.appendingPathComponent(path)
+            guard let modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date else { return false }
+            if verifiedStamps[url.path] == modified { continue }
+            guard (try? sha256(of: url)) == expected else { return false }
+            verifiedStamps[url.path] = modified
+        }
+        return true
+    }
 
     @Published private(set) var state: InstallState = KokoroVoice.isInstalled ? .ready : .missing
 
@@ -118,6 +141,13 @@ final class KokoroVoice: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     private func makeNext() {
         guard making == nil, !waiting.isEmpty else { return }
+        guard Self.runtimeIsGenuine() else {
+            Log.warn("buddy", "Kokoro's program files don't match the published ones; not running them")
+            let rest = waiting.joined(separator: " ")
+            waiting.removeAll()
+            onFailure?(rest, "its files were changed; remove and download Kokoro again in Settings")
+            return
+        }
         let text = waiting.removeFirst()
         let output = FileManager.default.temporaryDirectory.appendingPathComponent("buddy-\(UUID().uuidString).wav")
         let process = Process()
@@ -235,6 +265,7 @@ final class KokoroVoice: NSObject, ObservableObject, AVAudioPlayerDelegate {
     nonisolated private static func unpack(_ archive: URL, into target: URL) throws {
         try? FileManager.default.removeItem(at: target)
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
         let tar = Process()
         tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
         tar.arguments = ["-xjf", archive.path, "-C", target.path, "--strip-components", "1"]

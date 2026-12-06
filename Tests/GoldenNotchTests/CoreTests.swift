@@ -554,3 +554,37 @@ final class ClaudeRequestTests: XCTestCase {
         XCTAssertNotNil(request.value(forHTTPHeaderField: "anthropic-version"))
     }
 }
+
+@MainActor
+final class RuntimeCheckTests: XCTestCase {
+    func testAChangedProgramFileIsRefused() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("gn-runtime-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("tool")
+        try Data("hello".utf8).write(to: file)
+        let good = try KokoroVoice.sha256(of: file)
+        XCTAssertTrue(KokoroVoice.runtimeIsGenuine(in: folder, files: ["tool": good]))
+        try Data("tampered".utf8).write(to: file)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(5)], ofItemAtPath: file.path)
+        XCTAssertFalse(KokoroVoice.runtimeIsGenuine(in: folder, files: ["tool": good]))
+        XCTAssertFalse(KokoroVoice.runtimeIsGenuine(in: folder, files: ["missing": good]))
+    }
+}
+
+final class TopBarSplitTests: XCTestCase {
+    func testIconsContinueRightOfTheNotchWhenThereIsRoom() {
+        let pages = NotchTab.allCases.filter { $0 != .search }
+        let split = TopBar.quickSplit(pages, side: 320, statusWidth: 150)
+        XCTAssertEqual(split.left.count, 6)
+        XCTAssertEqual(split.right.count, 3)
+        XCTAssertEqual(split.left + split.right, Array(pages.prefix(9)))
+        // Wide status icons (a running timer, Awake) leave less room.
+        XCTAssertEqual(TopBar.quickSplit(pages, side: 320, statusWidth: 250).right.count, 1)
+        XCTAssertTrue(TopBar.quickSplit(pages, side: 320, statusWidth: 300).right.isEmpty)
+        // The open section still gets the last icon.
+        let last = pages[pages.count - 1]
+        let withCurrent = TopBar.quickSplit(pages, side: 320, statusWidth: 150, current: last)
+        XCTAssertEqual((withCurrent.left + withCurrent.right).last, last)
+    }
+}

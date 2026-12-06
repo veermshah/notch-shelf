@@ -69,6 +69,13 @@ final class AgentBridge: @unchecked Sendable {
     private func acceptOne() {
         let client = accept(listenFD, nil, nil)
         guard client >= 0 else { return }
+        // Only this user's own processes may talk to the app (the socket file is already private to you).
+        var uid: uid_t = 0
+        var gid: gid_t = 0
+        guard getpeereid(client, &uid, &gid) == 0, uid == getuid() else {
+            close(client)
+            return
+        }
         var one: Int32 = 1
         setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
         var wait = timeval(tv_sec: 5, tv_usec: 0)
