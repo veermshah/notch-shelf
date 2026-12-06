@@ -27,6 +27,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.Key.calendarEnabled) private var calendarEnabled = false
     @AppStorage(Prefs.Key.eventAlerts) private var eventAlerts = true
     @AppStorage(Prefs.Key.trackChangePeek) private var trackChangePeek = true
+    @AppStorage(Prefs.Key.quietWhenPlayerInFront) private var quietWhenPlayerInFront = true
     @AppStorage(Prefs.Key.spotifyArtwork) private var spotifyArtwork = false
 
     // Controls
@@ -217,6 +218,7 @@ struct SettingsView: View {
         Section("Music") {
             Toggle("Show what's playing in Music or Spotify", isOn: $showMusic)
             Toggle("Show the new song in the notch when it changes", isOn: $trackChangePeek)
+            Toggle("Hide what's playing while its app is in front", isOn: $quietWhenPlayerInFront)
             Toggle("Load Spotify album art", isOn: $spotifyArtwork)
             Text("Apple Music album art is read on this Mac. Spotify album art has to be downloaded from Spotify's image server, so it's off unless you turn it on.")
                 .font(.caption)

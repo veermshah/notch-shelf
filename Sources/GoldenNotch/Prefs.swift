@@ -18,6 +18,7 @@ enum Prefs {
         static let calendarEnabled = "calendarEnabled"
         static let eventAlerts = "eventAlerts"
         static let trackChangePeek = "trackChangePeek"
+        static let quietWhenPlayerInFront = "quietWhenPlayerInFront"
         static let spotifyArtwork = "spotifyArtwork"
 
         static let caffeinateDisplay = "caffeinateDisplay"
@@ -142,6 +143,7 @@ enum Prefs {
 
     static var eventAlerts: Bool { bool(Key.eventAlerts, default: true) }
     static var trackChangePeek: Bool { bool(Key.trackChangePeek, default: true) }
+    static var quietWhenPlayerInFront: Bool { bool(Key.quietWhenPlayerInFront, default: true) }
     /// Off by default: turning it on downloads Spotify album art from Spotify's image server.
     static var spotifyArtwork: Bool { bool(Key.spotifyArtwork, default: false) }
 

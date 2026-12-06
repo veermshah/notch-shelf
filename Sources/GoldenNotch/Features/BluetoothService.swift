@@ -79,22 +79,30 @@ final class BluetoothService: NSObject, ObservableObject {
 
     // MARK: Notifications
 
+    // IOBluetooth calls these on its own queue. Everything here ends up touching published state and
+    // the notch window, so hop to the main thread first (off-main window work crashes AppKit).
     @objc private func deviceConnected(_ notification: IOBluetoothUserNotification, device: IOBluetoothDevice) {
-        watchDisconnect(device)
-        refresh()
-        // macOS reports every already connected device when we first register; skip those.
-        guard Date().timeIntervalSince(startedAt) > 3 else { return }
-        onConnectionChange?(Self.describe(device), true)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.started else { return }
+            self.watchDisconnect(device)
+            self.refresh()
+            // macOS reports every already connected device when we first register; skip those.
+            guard Date().timeIntervalSince(self.startedAt) > 3 else { return }
+            self.onConnectionChange?(Self.describe(device), true)
+        }
     }
 
     @objc private func deviceDisconnected(_ notification: IOBluetoothUserNotification, device: IOBluetoothDevice) {
-        if let address = device.addressString {
-            disconnectNotifications.removeValue(forKey: address)?.unregister()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.started else { return }
+            if let address = device.addressString {
+                self.disconnectNotifications.removeValue(forKey: address)?.unregister()
+            }
+            self.refresh()
+            var described = Self.describe(device)
+            described.isConnected = false
+            self.onConnectionChange?(described, false)
         }
-        refresh()
-        var described = Self.describe(device)
-        described.isConnected = false
-        onConnectionChange?(described, false)
     }
 
     private func watchDisconnect(_ device: IOBluetoothDevice) {

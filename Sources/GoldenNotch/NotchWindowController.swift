@@ -260,6 +260,7 @@ final class NotchWindowController: NSObject {
     private var suppression: Suppression = .none
     /// Whether the suppression comes from a full screen app (a Claude Code request still shows then).
     private var suppressedByFullScreen = false
+    private var lastSuppressionCheck = Date.distantPast
 
     var screenID: CGDirectDisplayID? {
         screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
@@ -486,9 +487,20 @@ final class NotchWindowController: NSObject {
 
     @objc private func frontAppChanged() {
         updateVisibility()
-        // Entering full screen finishes after the space animation; look again once it has settled.
+        // The front app decides whether "what's playing" is worth showing.
+        recomputeActivity()
+        // A space change (three-finger swipe, entering or leaving full screen) is announced before its
+        // animation ends, and a slow swipe can take seconds. Look again a few times as it settles.
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(updateVisibility), object: nil)
-        perform(#selector(updateVisibility), with: nil, afterDelay: 0.9)
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(recheckAfterSpaceChange), object: nil)
+        for delay in [0.35, 0.9, 1.8, 3.5] {
+            perform(#selector(recheckAfterSpaceChange), with: nil, afterDelay: delay)
+        }
+    }
+
+    @objc private func recheckAfterSpaceChange() {
+        updateVisibility()
+        recomputeActivity()
     }
 
     @objc func updateVisibility() {
@@ -526,21 +538,43 @@ final class NotchWindowController: NSObject {
         }
     }
 
-    /// Whether the app has a window covering the whole display (full screen), from the window list.
+    /// Whether the app is in full screen on this display, from the window list.
     /// Window positions are readable without the Screen Recording permission.
+    ///
+    /// On a display with a camera notch, a full screen window usually starts below the notch, so it is
+    /// shorter than the display. That counts too, as long as the menu bar is gone (a window that is only
+    /// maximized still has the menu bar above it).
     private static func isFullScreen(pid: pid_t, on screen: NSScreen) -> Bool {
         guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return false
         }
-        let size = screen.frame.size
-        for window in windows {
-            guard (window[kCGWindowOwnerPID as String] as? pid_t) == pid,
-                  (window[kCGWindowLayer as String] as? Int) == 0,
-                  let bounds = window[kCGWindowBounds as String] as? NSDictionary,
-                  let rect = CGRect(dictionaryRepresentation: bounds) else { continue }
-            if rect.width >= size.width - 1 && rect.height >= size.height - 1 { return true }
+        // Window bounds are in global top-left coordinates, like CGDisplayBounds.
+        var display = CGRect(origin: .zero, size: screen.frame.size)
+        if let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID {
+            display = CGDisplayBounds(id)
         }
-        return false
+        let notch = screen.safeAreaInsets.top
+        var coversAll = false
+        var coversBelowNotch = false
+        var menuBarShowing = false
+        for window in windows {
+            guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: bounds),
+                  let layer = window[kCGWindowLayer as String] as? Int else { continue }
+            if layer == Int(CGWindowLevelForKey(.mainMenuWindow)) {
+                // The menu bar: a full-width strip at the top of this display.
+                if rect.width >= display.width - 1, abs(rect.minY - display.minY) < 1, rect.height < 80,
+                   abs(rect.minX - display.minX) < 1 {
+                    menuBarShowing = true
+                }
+                continue
+            }
+            guard layer == 0, (window[kCGWindowOwnerPID as String] as? pid_t) == pid else { continue }
+            guard rect.width >= display.width - 1, display.intersects(rect) else { continue }
+            if rect.height >= display.height - 1 { coversAll = true }
+            if notch > 0, rect.minY <= display.minY + notch + 1, rect.maxY >= display.maxY - 1 { coversBelowNotch = true }
+        }
+        return coversAll || (coversBelowNotch && !menuBarShowing)
     }
 
     func setPinned(_ pinned: Bool) {
@@ -623,7 +657,7 @@ final class NotchWindowController: NSObject {
             candidates.append(NotchActivity(symbol: timer.isPaused ? "pause.fill" : "timer", text: timer.displayText, tint: .info, wide: timer.remaining >= 3600, kind: .timer))
         }
         if let working = agentActivity?(.ongoing) { candidates.append(working) }
-        if let track = services.nowPlaying.track, track.isPlaying, Prefs.showMusic {
+        if let track = services.nowPlaying.track, track.isPlaying, Prefs.showMusic, !playerIsInFront(track) {
             candidates.append(NotchActivity(symbol: "music.note", tint: .accent, showsBars: true, showsArtwork: services.nowPlaying.artwork != nil, kind: .music))
         }
         if services.caffeinate.isActive {
@@ -681,8 +715,18 @@ final class NotchWindowController: NSObject {
         top >= 0.9 ? .needsYou : top >= 0.75 ? .yellow : .white
     }
 
+    /// You're looking at the app that's playing (a movie in the browser, the Music window), so the notch
+    /// doesn't need to repeat it. Off with "Hide what's playing while its app is in front".
+    private func playerIsInFront(_ track: NowPlayingService.Track) -> Bool {
+        guard Prefs.quietWhenPlayerInFront, let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier else { return false }
+        let player = track.player.bundleID
+        // Browsers and some players report a helper process, like com.google.Chrome.helper.
+        return player == front || player.hasPrefix(front + ".")
+    }
+
     private func trackChanged(_ track: NowPlayingService.Track?) {
-        guard Prefs.trackChangePeek, Prefs.showMusic, let track, track.isPlaying, !model.isExpanded else { return }
+        guard Prefs.trackChangePeek, Prefs.showMusic, let track, track.isPlaying, !model.isExpanded,
+              !playerIsInFront(track) else { return }
         showPeek(NotchActivity(symbol: "music.note", tint: .accent, wide: true, showsBars: true, showsArtwork: true,
                                detail: track.title, subtitle: track.artist.isEmpty ? nil : track.artist, kind: .music), for: 3.5)
     }
@@ -859,6 +903,13 @@ final class NotchWindowController: NSObject {
         guard let screen, panel != nil else { return }
         let point = NSEvent.mouseLocation
         let now = Date()
+
+        // While the notch is hidden for a full screen app, keep checking that it should still be.
+        // macOS doesn't always say when a swipe between spaces has finished.
+        if suppression != .none, now.timeIntervalSince(lastSuppressionCheck) > 1.2 {
+            lastSuppressionCheck = now
+            updateVisibility()
+        }
 
         // "Display with the pointer": follow the pointer to another display while closed.
         if fixedScreen == nil, !model.isExpanded, Prefs.showOn == .pointer || followPointer, !NSMouseInRect(point, screen.frame, false),
