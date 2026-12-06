@@ -100,6 +100,7 @@ final class AgentCenter: ObservableObject {
                 respond: reply
             )
             requests.append(request)
+            Log.info("agents", "Permission request for \(tool) (\(request.detail.count) characters), \(requests.count) waiting")
             onRequest?()
             // Not answered in time: give no answer, so the terminal asks instead.
             let id = request.id
@@ -151,14 +152,19 @@ final class AgentCenter: ObservableObject {
     // MARK: Answers
 
     func decide(_ request: Request, _ decision: Decision) {
-        let body: [String: Any]
+        let body = Self.answer(decision)
+        Log.info("agents", "You chose \(decision == .allow ? "Allow Once" : "Deny") for \(request.tool)")
+        resolve(request.id, with: try? JSONSerialization.data(withJSONObject: body))
+    }
+
+    /// The answer Claude Code reads for a permission request.
+    static func answer(_ decision: Decision) -> [String: Any] {
         switch decision {
         case .allow:
-            body = ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": ["behavior": "allow"]]]
+            return ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": ["behavior": "allow"]]]
         case .deny:
-            body = ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": ["behavior": "deny", "message": "Denied in GoldenNotch."]]]
+            return ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": ["behavior": "deny", "message": "Denied in GoldenNotch."]]]
         }
-        resolve(request.id, with: try? JSONSerialization.data(withJSONObject: body))
     }
 
     /// No answer from GoldenNotch: Claude Code shows its own prompt in the terminal.
@@ -169,6 +175,8 @@ final class AgentCenter: ObservableObject {
     private func resolve(_ id: UUID, with data: Data?) {
         guard let index = requests.firstIndex(where: { $0.id == id }) else { return }
         let request = requests.remove(at: index)
+        let waited = Int(Date().timeIntervalSince(request.receivedAt))
+        Log.info("agents", data == nil ? "No answer sent for \(request.tool) after \(waited) s: Claude Code asks in the terminal" : "Answer sent for \(request.tool) after \(waited) s")
         request.respond(data)
         if data != nil, let session = sessions.firstIndex(where: { $0.id == request.sessionID }) {
             sessions[session].state = .working

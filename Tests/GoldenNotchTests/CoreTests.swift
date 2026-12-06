@@ -512,3 +512,22 @@ final class SelfGuideTests: XCTestCase {
         XCTAssertEqual(SelfGuide.trim(readme, limit: 5).count, 5)
     }
 }
+
+@MainActor
+final class AgentAnswerTests: XCTestCase {
+    func testAllowAndDenyUseClaudeCodesFormat() throws {
+        let allow = try XCTUnwrap(AgentCenter.answer(.allow)["hookSpecificOutput"] as? [String: Any])
+        XCTAssertEqual(allow["hookEventName"] as? String, "PermissionRequest")
+        XCTAssertEqual((allow["decision"] as? [String: Any])?["behavior"] as? String, "allow")
+        let deny = try XCTUnwrap(AgentCenter.answer(.deny)["hookSpecificOutput"] as? [String: Any])
+        XCTAssertEqual((deny["decision"] as? [String: Any])?["behavior"] as? String, "deny")
+    }
+
+    func testAShortRequestCountsAsReadWithoutScrolling() {
+        XCTAssertTrue(RequestCard.endIsVisible(31))
+        XCTAssertTrue(RequestCard.endIsVisible(66))
+        // The end of a long request is below the box until you scroll to it.
+        XCTAssertFalse(RequestCard.endIsVisible(240))
+        XCTAssertFalse(RequestCard.endIsVisible(0))
+    }
+}

@@ -117,14 +117,16 @@ private final class ReplyOnce: @unchecked Sendable {
         guard !done else { return }
         done = true
         if let data, !data.isEmpty {
+            var sent = 0
             data.withUnsafeBytes { raw in
-                var offset = 0
-                while offset < raw.count {
-                    let written = write(fd, raw.baseAddress! + offset, raw.count - offset)
+                while sent < raw.count {
+                    let written = write(fd, raw.baseAddress! + sent, raw.count - sent)
                     if written <= 0 { break }
-                    offset += written
+                    sent += written
                 }
             }
+            // The hook command had already gone (it gave up waiting, or Claude Code stopped it).
+            if sent < data.count { Log.warn("agents", "The answer couldn't be delivered: the hook had stopped waiting (\(sent) of \(data.count) bytes)") }
         }
         close(fd)
     }

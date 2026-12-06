@@ -127,7 +127,7 @@ private struct SessionRow: View {
 }
 
 /// The waiting permission request: what it wants in plain words, the exact command, and the answer buttons.
-private struct RequestCard: View {
+struct RequestCard: View {
     let request: AgentCenter.Request
     let more: Int
     @ObservedObject var agents: AgentCenter
@@ -137,6 +137,13 @@ private struct RequestCard: View {
     @State private var askHover = false
 
     private var deadline: Date { request.receivedAt.addingTimeInterval(Prefs.agentsTimeout) }
+
+    static let boxSpace = "request-box"
+    static let boxHeight: CGFloat = 64
+    /// The end of the text counts as seen once it is inside the box (a few points of slack for rounding).
+    static func endIsVisible(_ end: CGFloat, boxHeight: CGFloat = RequestCard.boxHeight) -> Bool {
+        end > 0 && end <= boxHeight + 4
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -158,20 +165,26 @@ private struct RequestCard: View {
             }
             // The whole command or path, scrollable past 64 points, never cut short.
             ScrollView(.vertical) {
-                LazyVStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
                     Text(request.detail.isEmpty ? request.tool : request.detail)
                         .font(.system(size: 11.5, design: .monospaced))
                         .foregroundStyle(Color.white.opacity(0.92))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(8)
-                    // Comes into view only at the very end: Allow Once waits for it.
-                    Color.clear
-                        .frame(height: 1)
-                        .onAppear { readToEnd.insert(request.id) }
+                    // Where the end of the text sits inside the box: Allow Once waits until it has been
+                    // on screen. Measured, because an "appeared" callback here didn't fire reliably.
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: RequestEndKey.self, value: proxy.frame(in: .named(Self.boxSpace)).maxY)
+                    }
+                    .frame(height: 1)
                 }
             }
-            .frame(maxHeight: 64)
+            .coordinateSpace(name: Self.boxSpace)
+            .onPreferenceChange(RequestEndKey.self) { end in
+                if RequestCard.endIsVisible(end), !readToEnd.contains(request.id) { readToEnd.insert(request.id) }
+            }
+            .frame(maxHeight: Self.boxHeight)
             .fixedSize(horizontal: false, vertical: true)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.35)))
 
@@ -237,4 +250,10 @@ private struct RequestCard: View {
             .foregroundStyle(Theme.tertiary)
             .fixedSize()
     }
+}
+
+/// Bottom edge of a request's text, in its scroll box.
+private struct RequestEndKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
