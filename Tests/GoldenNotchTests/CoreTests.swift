@@ -229,3 +229,34 @@ final class RedactorTests: XCTestCase {
         XCTAssertFalse(after.isEmpty, "the rest of the line should still be readable")
     }
 }
+
+final class QuickToolsTests: XCTestCase {
+    func testPortQuery() {
+        XCTAssertEqual(QuickTools.portQuery("port 3000"), 3000)
+        XCTAssertEqual(QuickTools.portQuery(":8080"), 8080)
+        XCTAssertNil(QuickTools.portQuery("3000"))
+        XCTAssertNil(QuickTools.portQuery("port 99999"))
+        XCTAssertNil(QuickTools.portQuery("portal"))
+    }
+
+    func testFindsAListener() throws {
+        // Listen on a port ourselves: our own process is never offered for stopping.
+        let socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        defer { close(socket) }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        address.sin_port = 0
+        let bound = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+        XCTAssertEqual(bound, 0)
+        listen(socket, 1)
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(socket, $0, &length) } }
+        let port = Int(UInt16(bigEndian: address.sin_port))
+        XCTAssertNil(QuickTools.listener(on: port), "our own process must not be a target")
+    }
+
+    func testHex() {
+        XCTAssertEqual(QuickTools.hex(red: 1, green: 0.5, blue: 0), "#FF8000")
+    }
+}

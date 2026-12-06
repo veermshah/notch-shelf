@@ -136,6 +136,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !SnapshotMode.isActive { ClaudeUsage.shared.start() }
         weather.start()
         nowPlaying.start()
+        NotificationCenter.default.addObserver(forName: .notchNote, object: nil, queue: .main) { [weak self] note in
+            let text = note.userInfo?["text"] as? String ?? ""
+            let symbol = note.userInfo?["symbol"] as? String ?? "checkmark"
+            MainActor.assumeIsolated {
+                self?.notchController?.showPeek(NotchActivity(symbol: symbol, text: text, tint: .info, wide: true, kind: .other), for: 2)
+            }
+        }
         clipboard.onLinkCleaned = { [weak self] in
             self?.notchController?.showPeek(NotchActivity(symbol: "link", text: "Cleaned", tint: .info, wide: true, kind: .other), for: 1.4)
         }

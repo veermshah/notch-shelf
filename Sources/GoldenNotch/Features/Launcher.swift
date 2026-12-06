@@ -42,6 +42,10 @@ final class Launcher: ObservableObject {
         .init(id: "timer5", title: "Start 5-Minute Timer", subtitle: "Timer", symbol: "timer", words: "countdown break"),
         .init(id: "timer25", title: "Start 25-Minute Timer", subtitle: "Timer", symbol: "timer", words: "pomodoro focus countdown"),
         .init(id: "timerStop", title: "Stop Timer", subtitle: "Timer", symbol: "stop.circle", words: "cancel countdown"),
+        .init(id: "copyText", title: "Copy Text from Screen", subtitle: "Drag over anything; its text is copied", symbol: "text.viewfinder", words: "ocr extract read text image grab"),
+        .init(id: "pickColor", title: "Pick a Color", subtitle: "Click any pixel; copies its hex code", symbol: "eyedropper", words: "eyedropper colour hex rgb sample"),
+        .init(id: "mirror", title: "Mirror Displays", subtitle: "Show the same thing on every display", symbol: "rectangle.on.rectangle", words: "projector duplicate project display screen second monitor"),
+        .init(id: "extend", title: "Extend Displays", subtitle: "Use each display separately", symbol: "rectangle.split.2x1", words: "projector separate project display screen second monitor"),
         .init(id: "shot", title: "Take Screenshot", subtitle: "Drag over an area; saved with your screenshots", symbol: "camera.viewfinder", words: "screenshot capture snip area"),
         .init(id: "shotCopy", title: "Screenshot to Clipboard", subtitle: "Drag over an area; copied, not saved", symbol: "doc.on.clipboard", words: "screenshot capture snip copy"),
         .init(id: "shotWindow", title: "Screenshot a Window", subtitle: "Click the window to capture", symbol: "macwindow", words: "screenshot capture window"),
@@ -174,6 +178,15 @@ final class Launcher: ObservableObject {
             list.append(LauncherResult(id: "sum", title: shown, subtitle: "Return copies the answer", kind: .sum,
                                        symbol: "equal.circle.fill", action: .copy(shown), score: 10_000))
         }
+        if let port = QuickTools.portQuery(text) {
+            if let found = QuickTools.listener(on: port) {
+                list.append(LauncherResult(id: "port", title: "Stop \(found.name) on port \(port)", subtitle: "Asks process \(found.pid) to quit", kind: .command,
+                                           symbol: "xmark.octagon", action: .command("freeport:\(port)"), score: 9_500))
+            } else {
+                list.append(LauncherResult(id: "port", title: "Port \(port) is free", subtitle: "Nothing of yours is listening on it", kind: .command,
+                                           symbol: "network", action: .command("noop"), score: 9_500))
+            }
+        }
         for app in apps {
             guard var score = Self.match(app.name, text) else { continue }
             score += min(counts["app:\(app.url.path)", default: 0], 30) * 12
@@ -187,6 +200,10 @@ final class Launcher: ObservableObject {
             list.append(result)
         }
         for command in Self.commands {
+            // Mirror and Extend only make sense with a second display connected.
+            if command.id == "mirror" || command.id == "extend" {
+                guard QuickTools.hasSecondDisplay, QuickTools.isMirroring != (command.id == "mirror") else { continue }
+            }
             let best = [Self.match(command.title, text), Self.match(command.words, text).map { $0 - 200 }].compactMap { $0 }.max()
             guard let best else { continue }
             list.append(commandResult(command, score: best + min(counts["command:\(command.id)", default: 0], 30) * 12))

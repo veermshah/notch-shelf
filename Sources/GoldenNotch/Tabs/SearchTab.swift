@@ -126,6 +126,23 @@ struct SearchTab: View {
         case "timerStop":
             services.timer.cancel()
             finish()
+        case "copyText":
+            finish()
+            QuickTools.copyTextFromScreen()
+        case "pickColor":
+            finish()
+            QuickTools.pickColor()
+        case "mirror":
+            finish()
+            QuickTools.setMirroring(true)
+        case "extend":
+            finish()
+            QuickTools.setMirroring(false)
+        case "noop":
+            break
+        case let id where id.hasPrefix("freeport:"):
+            finish()
+            if let port = Int(id.dropFirst("freeport:".count)) { QuickTools.freePort(port) }
         case "shot":
             launcher.reset()
             ScreenshotTaker.take(.area)
