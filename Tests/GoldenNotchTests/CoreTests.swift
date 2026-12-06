@@ -1011,3 +1011,13 @@ final class CodexUsageTests: XCTestCase {
         XCTAssertNil(UsageSummary.resetText(nil, now: now))
     }
 }
+
+@MainActor
+final class ControlBlockerTests: XCTestCase {
+    func testNamesTheOneThingThatIsMissing() {
+        XCTAssertNil(BuddyController.controlBlocker(enabled: true, circled: false, accessibility: true))
+        XCTAssertTrue(BuddyController.controlBlocker(enabled: true, circled: false, accessibility: false)?.contains("Accessibility") ?? false)
+        XCTAssertTrue(BuddyController.controlBlocker(enabled: false, circled: false, accessibility: true)?.contains("turned off") ?? false)
+        XCTAssertFalse(BuddyController.controlBlocker(enabled: true, circled: false, accessibility: false)?.contains("Screen Recording") ?? true)
+    }
+}

@@ -401,7 +401,14 @@ final class BuddyController: NSObject, ObservableObject {
         let canControl = Prefs.buddyControl && attachedImage == nil && AXIsProcessTrusted()
         if canControl {
             system += "\n\nIf they ask you to do something on their Mac for them, call use_computer and say nothing else. If they ask a question or how to do something, answer as usual."
+        } else if let missing = Self.controlBlocker(enabled: Prefs.buddyControl, circled: attachedImage != nil, accessibility: AXIsProcessTrusted()) {
+            // Without this, Claude guesses which permission is missing and often names the wrong one.
+            system += "\n\nYou cannot use their mouse and keyboard right now. If they ask you to do something for them, say exactly this reason and nothing about any other permission: \(missing)"
+            Log.info("buddy", "Control not offered: \(missing)")
         }
+        system += imageData != nil
+            ? "\n\nScreen Recording is allowed and a screenshot is attached. Never tell them to allow Screen Recording."
+            : "\n\nNo screenshot is attached to this question."
 
         do {
             let guideContext = guide.map {
@@ -479,6 +486,14 @@ final class BuddyController: NSObject, ObservableObject {
             phase = .idle
             onShowPanel?()
         }
+    }
+
+    /// Why Buddy can't use the mouse and keyboard, as a sentence for Claude to pass on, or nil when it can.
+    static func controlBlocker(enabled: Bool, circled: Bool, accessibility: Bool) -> String? {
+        if !enabled { return "\"Let Buddy use the mouse and keyboard\" is turned off in GoldenNotch's Settings, Buddy." }
+        if !accessibility { return "GoldenNotch needs Accessibility access: System Settings, Privacy & Security, Accessibility, turn on GoldenNotch (if it is already on, turn it off and on again), then quit and reopen GoldenNotch." }
+        if circled { return "A circled area can only be explained, not acted on. Ask again without circling." }
+        return nil
     }
 
     /// Runs a "do it for me" job and reports what happened.
