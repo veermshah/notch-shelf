@@ -275,6 +275,7 @@ final class BuddyController: NSObject, ObservableObject {
         transcript = ""
         if controlling { Log.info("buddy", "Control stopped") }
         controlling = false
+        GhostCursor.shared.hide()
         isCapturingScreen = false
         isReadingWindow = false
         synthesizer.stopSpeaking(at: .immediate)
@@ -505,6 +506,7 @@ final class BuddyController: NSObject, ObservableObject {
             let said = isReply ? try await job.reply(text) : try await job.run(text)
             guard !Task.isCancelled else { return }
             controlling = false
+            GhostCursor.shared.hide()
             lastExchange = Date()
             setLastAnswer(said)
             phase = .idle
@@ -513,6 +515,7 @@ final class BuddyController: NSObject, ObservableObject {
             if Prefs.buddySpeak { speak(said) }
         } catch {
             controlling = false
+            GhostCursor.shared.hide()
             guard !Task.isCancelled, !(error is CancellationError) else { return }
             if let last = turns.last, !last.isUser { turns.removeLast() }
             if case ComputerSession.Failure.api(let message) = error {

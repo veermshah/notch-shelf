@@ -229,14 +229,32 @@ enum ComputerInput {
         }
     }
 
+    /// Puts your pointer back where it was before Buddy's click, without a visible glide.
+    static func returnPointer(to home: CGPoint) {
+        CGWarpMouseCursorPosition(home)
+        // Without this macOS ignores the mouse for a quarter of a second after a warp.
+        CGAssociateMouseAndMouseCursorPosition(1)
+    }
+
     /// Does one action and says how it went, in words Claude reads.
+    /// Buddy's own pointer glides to each spot; yours jumps there only for the instant of the click.
     static func perform(_ name: String, input: [String: Any], geometry: Geometry) async -> String {
         let height = primaryHeight
         func target(_ key: String = "coordinate") -> CGPoint? {
             pixel(input[key]).map { geometry.eventPoint($0, primaryHeight: height) }
         }
-        let here = CGEvent(source: nil)?.location ?? .zero
+        let home = CGEvent(source: nil)?.location ?? .zero
+        // "Here" is where Buddy's pointer is, not yours.
+        let here = await GhostCursor.shared.point ?? home
         let flags = modifiers(input["text"] as? String)
+        let usesPointer = ["left_click", "right_click", "middle_click", "double_click", "triple_click", "left_click_drag", "left_mouse_up"].contains(name)
+            || (name == "scroll" && target() != nil)
+        if let start = target(name == "left_click_drag" ? "start_coordinate" : "coordinate") {
+            await GhostCursor.shared.glide(to: start)
+        }
+        defer {
+            if usesPointer { returnPointer(to: home) }
+        }
 
         switch name {
         case "left_click": await click(at: target() ?? here, flags: flags)
@@ -246,11 +264,18 @@ enum ComputerInput {
         case "triple_click": await click(at: target() ?? here, count: 3, flags: flags)
         case "left_click_drag":
             guard let start = target("start_coordinate"), let end = target() else { return "Error: start_coordinate and coordinate are needed." }
+            async let glide: Void = GhostCursor.shared.glide(to: end, duration: 0.3)
             await drag(from: start, to: end, flags: flags)
+            await glide
         case "mouse_move":
-            guard let point = target() else { return "Error: coordinate is needed." }
-            move(to: point)
-        case "left_mouse_down": button(down: true)
+            // Only Buddy's pointer moves; yours stays put.
+            guard target() != nil else { return "Error: coordinate is needed." }
+            await pause(0.1)
+            return "OK. The pointer is there, but things that only appear on hover won't show; click instead."
+        case "left_mouse_down":
+            move(to: here)
+            await pause(0.05)
+            button(down: true)
         case "left_mouse_up": button(down: false)
         case "cursor_position":
             let spot = geometry.pixel(here, primaryHeight: height)

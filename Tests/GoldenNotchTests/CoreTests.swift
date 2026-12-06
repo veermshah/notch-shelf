@@ -1021,3 +1021,13 @@ final class ControlBlockerTests: XCTestCase {
         XCTAssertFalse(BuddyController.controlBlocker(enabled: true, circled: false, accessibility: false)?.contains("Screen Recording") ?? true)
     }
 }
+
+@MainActor
+final class GhostCursorTests: XCTestCase {
+    func testWindowSitsWithTheArrowTipOnThePoint() {
+        // Core Graphics counts down from the top of the main display; AppKit counts up from its bottom.
+        let frame = GhostCursor.frame(tipAt: CGPoint(x: 200, y: 100), primaryHeight: 1000)
+        XCTAssertEqual(frame.minX, 195)
+        XCTAssertEqual(frame.maxY, 904)
+    }
+}
