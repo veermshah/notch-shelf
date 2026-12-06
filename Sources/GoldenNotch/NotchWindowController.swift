@@ -8,9 +8,10 @@ import SwiftUI
 enum NotchTab: String, CaseIterable, Identifiable {
     case home
     case search
-    case music
+    // The shelf and screenshots sit right beside Home: they are what gets used most.
     case shelf
     case screenshots
+    case music
     case calendar
     case notes
     case todos

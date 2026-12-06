@@ -607,8 +607,8 @@ struct SectionsGallery: View {
     }
 }
 
-/// A two-finger sideways swipe over the top bar moves to the next or previous section.
-/// Only the top bar listens, so lists and rows that scroll sideways keep their own scrolling.
+/// A two-finger sideways swipe anywhere on the open panel moves to the next or previous section.
+/// A row that itself scrolls sideways (screenshots, shelf files) keeps the swipe while the pointer is on it.
 final class SectionSwipes: ObservableObject {
     private var monitor: Any?
     private var travelled: CGFloat = 0
@@ -619,9 +619,14 @@ final class SectionSwipes: ObservableObject {
         guard monitor == nil, !SnapshotMode.isActive else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self, weak model] event in
             guard let self, let model, model.isExpanded, let window = event.window, window is NotchPanel,
-                  event.momentumPhase.isEmpty,
-                  window.frame.height - event.locationInWindow.y <= model.topInset + 6 else { return event }
-            if event.phase.contains(.began) { self.travelled = 0; self.fired = false }
+                  event.momentumPhase.isEmpty else { return event }
+            if event.phase.contains(.began) {
+                self.travelled = 0
+                self.fired = false
+                // Decided once, where the swipe starts, so it can't change hands halfway through.
+                self.yields = Self.sidewaysScroller(under: event, in: window)
+            }
+            guard !self.yields else { return event }
             guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return event }
             self.travelled += event.scrollingDeltaX
             if let direction = Self.direction(travelled: self.travelled, alreadyFired: self.fired) {
@@ -633,6 +638,23 @@ final class SectionSwipes: ObservableObject {
             if event.phase.contains(.ended) || event.phase.contains(.cancelled) { self.travelled = 0; self.fired = false }
             return nil
         }
+    }
+
+    private var yields = false
+
+    /// True when the pointer is over something that has more to show sideways.
+    private static func sidewaysScroller(under event: NSEvent, in window: NSWindow) -> Bool {
+        guard let content = window.contentView else { return false }
+        let point = content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
+        var view = content.hitTest(point)
+        while let current = view {
+            if let scroll = current as? NSScrollView, let document = scroll.documentView,
+               document.frame.width > scroll.contentSize.width + 1 {
+                return true
+            }
+            view = current.superview
+        }
+        return false
     }
 
     func stop() {
