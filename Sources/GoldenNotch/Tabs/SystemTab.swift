@@ -17,7 +17,7 @@ struct SystemTab: View {
                      detail: "\(SystemStats.gigabytes(stats.now.memoryUsed)) of \(SystemStats.gigabytes(stats.now.memoryTotal))",
                      history: stats.memoryHistory, ceiling: 1, tint: tint(stats.now.memory))
             StatTile(title: "Network", symbol: "arrow.up.arrow.down", value: "↓ " + SystemStats.speed(stats.now.down),
-                     detail: "↑ " + SystemStats.speed(stats.now.up),
+                     detail: "↑ " + SystemStats.speed(stats.now.up) + (stats.now.ping.map { String(format: " · %.0f ms", $0) } ?? ""),
                      history: stats.downHistory, ceiling: nil, tint: ActivityTint.info.color())
             StatTile(title: "Heat", symbol: "thermometer.medium", value: SystemStats.thermalWord(stats.now.thermal),
                      detail: heatDetail, history: [], ceiling: nil, tint: heatTint)

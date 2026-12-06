@@ -314,3 +314,15 @@ final class ProjectionPickerTests: XCTestCase {
         XCTAssertEqual(ProjectionPicker.next(after: .mirror), .extend)
     }
 }
+
+final class PingTests: XCTestCase {
+    func testPingAnswersOrGivesUp() {
+        let done = expectation(description: "ping")
+        SystemStats.measurePing(on: DispatchQueue(label: "ping-test")) { value in
+            print("ping: \(value.map { String(format: "%.1f ms", $0) } ?? "no answer")")
+            if let value { XCTAssertGreaterThan(value, 0) }
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 4)
+    }
+}

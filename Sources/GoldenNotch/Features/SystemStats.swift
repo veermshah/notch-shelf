@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import IOKit
+import Network
 
 /// Live numbers about this Mac: processor, graphics, memory, network speed and heat.
 /// Read from the system on this Mac only, and only while the System tab is open.
@@ -13,6 +14,7 @@ final class SystemStats: ObservableObject {
         var down: Double = 0           // bytes per second
         var up: Double = 0
         var thermal: ProcessInfo.ThermalState = .nominal
+        var ping: Double?              // milliseconds to reach the internet, when it answers
 
         var memory: Double { memoryTotal > 0 ? Double(memoryUsed) / Double(memoryTotal) : 0 }
     }
@@ -47,7 +49,44 @@ final class SystemStats: ObservableObject {
         lastNet = nil
     }
 
+    private var sampleCount = 0
+
+    /// How long a connection to a well-known address (Cloudflare's 1.1.1.1) takes to open: about one
+    /// round trip. Nothing is sent over it. Measured every few readings, only while the tab is open.
+    static func measurePing(on queue: DispatchQueue, completion: @escaping (Double?) -> Void) {
+        let connection = NWConnection(host: "1.1.1.1", port: 443, using: .tcp)
+        let started = DispatchTime.now()
+        var finished = false
+        let finish: (Double?) -> Void = { value in
+            guard !finished else { return }
+            finished = true
+            connection.cancel()
+            completion(value)
+        }
+        connection.stateUpdateHandler = { state in
+            switch state {
+            case .ready:
+                finish(Double(DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000)
+            case .failed, .cancelled:
+                finish(nil)
+            default:
+                break
+            }
+        }
+        connection.start(queue: queue)
+        queue.asyncAfter(deadline: .now() + 2) { finish(nil) }
+    }
+
     private func sample() {
+        if sampleCount % 3 == 0 {
+            Self.measurePing(on: queue) { [weak self] value in
+                DispatchQueue.main.async {
+                    guard let self, self.timer != nil else { return }
+                    self.now.ping = value
+                }
+            }
+        }
+        sampleCount += 1
         queue.async { [weak self] in
             guard let self else { return }
             let ticks = Self.cpuTicks()
