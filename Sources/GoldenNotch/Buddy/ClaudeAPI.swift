@@ -27,7 +27,15 @@ enum ClaudeAPI {
     /// so repeat questions about the same app cost less.
     /// The headers every request needs.
     static func baseRequest(apiKey: String) -> URLRequest {
-        var request = baseRequest(apiKey: apiKey)
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 90
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+        // Keys that aren't tied to one workspace must say which workspace to use.
+        let workspace = Prefs.buddyWorkspaceID
+        if !workspace.isEmpty { request.setValue(workspace, forHTTPHeaderField: "anthropic-workspace-id") }
+        request.setValue(apiVersion, forHTTPHeaderField: "anthropic-version")
         return request
     }
 
@@ -65,15 +73,7 @@ enum ClaudeAPI {
         ]
         if !tools.isEmpty { body["tools"] = tools }
 
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 90
-        request.setValue("application/json", forHTTPHeaderField: "content-type")
-        request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
-        // Keys that aren't tied to one workspace must say which workspace to use.
-        let workspace = Prefs.buddyWorkspaceID
-        if !workspace.isEmpty { request.setValue(workspace, forHTTPHeaderField: "anthropic-workspace-id") }
-        request.setValue(apiVersion, forHTTPHeaderField: "anthropic-version")
+        var request = baseRequest(apiKey: apiKey)
         if supportsFallbacks(model) {
             body["fallbacks"] = "default"
             request.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")

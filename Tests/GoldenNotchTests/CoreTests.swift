@@ -545,3 +545,12 @@ final class ListeningTests: XCTestCase {
         XCTAssertEqual(SpeechInput.hints(frontApp: "Buddy").filter { $0 == "Buddy" }.count, 1)
     }
 }
+
+final class ClaudeRequestTests: XCTestCase {
+    func testEveryRequestCarriesTheKeyAndVersion() {
+        let request = ClaudeAPI.baseRequest(apiKey: "test-key")
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "x-api-key"), "test-key")
+        XCTAssertNotNil(request.value(forHTTPHeaderField: "anthropic-version"))
+    }
+}

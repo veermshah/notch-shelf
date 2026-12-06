@@ -206,9 +206,11 @@ if [[ -n "${CODESIGN_P12:-}" && -n "${CODESIGN_PASSWORD:-}" ]]; then
     fi
     rm -f "$P12"
 fi
-if ! codesign --force --sign "$IDENTITY" "$APP"; then
+# Hardened runtime: macOS refuses code injected into the app and limits it to the entitlements listed.
+HARDENED=(--options runtime --entitlements "$ROOT/scripts/GoldenNotch.entitlements")
+if ! codesign --force "${HARDENED[@]}" --sign "$IDENTITY" "$APP"; then
     echo "Signing with $IDENTITY failed; signing ad hoc instead." >&2
-    codesign --force --sign - "$APP"
+    codesign --force "${HARDENED[@]}" --sign - "$APP"
 fi
 codesign -dv "$APP" 2>&1 | grep -E "Authority|Signature" || true
 
