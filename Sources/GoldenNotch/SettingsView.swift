@@ -48,6 +48,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.Key.buddyModel) private var buddyModel = ClaudeAPI.defaultModel
     @AppStorage(Prefs.Key.buddySpeak) private var buddySpeak = true
     @AppStorage(Prefs.Extra.buddyCompanion) private var buddyCompanion = true
+    @AppStorage(Prefs.Extra.buddyQuietWhileListening) private var buddyQuiet = true
     @AppStorage(Prefs.Extra.buddyControl) private var buddyControl = false
     @AppStorage(Prefs.Key.buddyIncludeScreen) private var buddyIncludeScreen = true
     @AppStorage(Prefs.Key.buddyAppContext) private var buddyAppContext = true
@@ -373,6 +374,7 @@ struct SettingsView: View {
             .sheet(isPresented: $showGuides) { AppGuidesSheet() }
             Toggle("Circle to search (Control-Option-S)", isOn: $circleSearch)
             Toggle("Show Buddy beside the pointer while you talk to it", isOn: $buddyCompanion)
+            Toggle("Turn the Mac down while Buddy listens", isOn: $buddyQuiet)
             Toggle("Let Buddy use the mouse and keyboard when you ask it to do something", isOn: $buddyControl)
             if buddyControl {
                 Text(AXIsProcessTrusted()

@@ -23,6 +23,15 @@ final class SpeechInput {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var tapInstalled = false
+    private var recording: AVAudioFile?
+    private var converter: AVAudioConverter?
+
+    /// Words that help the recognizer with names it would otherwise mangle.
+    static func hints(frontApp: String?) -> [String] {
+        var words = ["GoldenNotch", "Buddy", "Claude", "notch", "Pomodoro", "clipboard", "screenshot", "shelf"]
+        if let frontApp, !frontApp.isEmpty, !words.contains(frontApp) { words.append(frontApp) }
+        return words
+    }
 
     static var hasPermissions: Bool {
         SFSpeechRecognizer.authorizationStatus() == .authorized
@@ -49,7 +58,8 @@ final class SpeechInput {
     }
 
     /// Starts listening. `onUpdate` gets the transcript so far (nil on error) and whether it is final.
-    func start(onUpdate: @escaping @Sendable (String?, Bool) -> Void) throws {
+    /// `recordTo`: also save what was said as a 16 kHz mono sound file there, for a local model to transcribe.
+    func start(hints: [String] = [], recordTo: URL? = nil, onUpdate: @escaping @Sendable (String?, Bool) -> Void) throws {
         stop()
         guard let recognizer, recognizer.isAvailable else { throw SpeechError.unavailable }
         guard recognizer.supportsOnDeviceRecognition else { throw SpeechError.onDeviceUnavailable }
@@ -57,11 +67,43 @@ final class SpeechInput {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
+        request.taskHint = .dictation
+        request.addsPunctuation = true
+        request.contextualStrings = hints
 
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
+        recording = nil
+        converter = nil
+        if let recordTo, format.sampleRate > 0 {
+            let settings: [String: Any] = [
+                AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
+                AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
+            ]
+            if let file = try? AVAudioFile(forWriting: recordTo, settings: settings) {
+                recording = file
+                converter = AVAudioConverter(from: format, to: file.processingFormat)
+            }
+        }
+        let file = recording
+        let converter = converter
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             request.append(buffer)
+            guard let file, let converter else { return }
+            let ratio = file.processingFormat.sampleRate / buffer.format.sampleRate
+            let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
+            guard let out = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: capacity) else { return }
+            var given = false
+            converter.convert(to: out, error: nil) { _, status in
+                if given {
+                    status.pointee = .noDataNow
+                    return nil
+                }
+                given = true
+                status.pointee = .haveData
+                return buffer
+            }
+            if out.frameLength > 0 { try? file.write(from: out) }
         }
         tapInstalled = true
         engine.prepare()
@@ -98,5 +140,8 @@ final class SpeechInput {
             engine.inputNode.removeTap(onBus: 0)
             tapInstalled = false
         }
+        // Closes the sound file, so it is complete on disk.
+        recording = nil
+        converter = nil
     }
 }

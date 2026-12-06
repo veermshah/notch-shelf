@@ -481,6 +481,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        ListeningQuiet.restore()
         Log.stop()
         caffeinate.stop()
         // Any request still waiting goes back to Claude Code's own prompt.

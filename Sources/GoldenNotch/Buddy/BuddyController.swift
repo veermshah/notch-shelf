@@ -177,7 +177,9 @@ final class BuddyController: NSObject, ObservableObject {
         }
         cancel()
         do {
-            try speech.start { [weak self] text, isFinal in
+            try? FileManager.default.removeItem(at: Self.recordingURL)
+            let hints = SpeechInput.hints(frontApp: NSWorkspace.shared.frontmostApplication?.localizedName)
+            try speech.start(hints: hints, recordTo: Self.recordingURL) { [weak self] text, isFinal in
                 Task { @MainActor in
                     self?.speechUpdate(text: text, isFinal: isFinal)
                 }
@@ -185,6 +187,7 @@ final class BuddyController: NSObject, ObservableObject {
             transcript = ""
             notice = nil
             phase = .listening
+            ListeningQuiet.lower()
             Log.info("buddy", "Listening")
             // A hold that never ends (a missed key release) must not leave the microphone open.
             NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(listeningTimedOut), object: nil)
@@ -202,8 +205,13 @@ final class BuddyController: NSObject, ObservableObject {
         finishListening()
     }
 
+    /// What you last said to Buddy, as a sound file: replaced each time, in the temporary folder.
+    static var recordingURL: URL { FileManager.default.temporaryDirectory.appendingPathComponent("goldennotch-buddy-heard.wav") }
+
     func finishListening() {
         guard phase == .listening, !waitingForFinalTranscript else { return }
+        // The Mac comes back up as soon as you stop talking, not after the recognizer finishes.
+        ListeningQuiet.restore()
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(listeningTimedOut), object: nil)
         Log.info("buddy", "Stopped listening, \(transcript.count) characters heard so far")
         speech.finish()
@@ -222,6 +230,7 @@ final class BuddyController: NSObject, ObservableObject {
         waitingForFinalTranscript = false
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(completeListening), object: nil)
         speech.stop()
+        ListeningQuiet.restore()
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         transcript = ""
         guard !text.isEmpty else {
@@ -254,6 +263,7 @@ final class BuddyController: NSObject, ObservableObject {
             NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(completeListening), object: nil)
         }
         speech.stop()
+        ListeningQuiet.restore()
         transcript = ""
         if controlling { Log.info("buddy", "Control stopped") }
         controlling = false

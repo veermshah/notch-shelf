@@ -531,3 +531,17 @@ final class AgentAnswerTests: XCTestCase {
         XCTAssertFalse(RequestCard.endIsVisible(0))
     }
 }
+
+final class ListeningTests: XCTestCase {
+    func testTheMacIsOnlyTurnedDownWhenItIsLoud() {
+        XCTAssertEqual(ListeningQuiet.target(from: 0.6), ListeningQuiet.quietLevel)
+        XCTAssertNil(ListeningQuiet.target(from: 0.1))
+        XCTAssertNil(ListeningQuiet.target(from: 0))
+    }
+
+    func testTheFrontAppIsAHintWord() {
+        XCTAssertTrue(SpeechInput.hints(frontApp: "Figma").contains("Figma"))
+        XCTAssertTrue(SpeechInput.hints(frontApp: nil).contains("GoldenNotch"))
+        XCTAssertEqual(SpeechInput.hints(frontApp: "Buddy").filter { $0 == "Buddy" }.count, 1)
+    }
+}

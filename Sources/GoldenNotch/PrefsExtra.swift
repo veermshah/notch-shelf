@@ -52,6 +52,7 @@ extension Prefs {
         static let screenshotHotKey = "screenshotHotKey"
         static let projectionHotKey = "projectionHotKey"
         static let buddyCompanion = "buddyCompanion"
+        static let buddyQuietWhileListening = "buddyQuietWhileListening"
         static let buddyControl = "buddyControl"
         static let kokoroVoice = "kokoroVoice"
         static let snapCommandArrows = "snapCommandArrows"
@@ -232,6 +233,8 @@ extension Prefs {
     static var screenshotHotKey: HotKeySpec? { defaults.string(forKey: Extra.screenshotHotKey).flatMap(HotKeySpec.init(stored:)) }
     /// Buddy shows beside the pointer while you talk to it (what it hears, thinking, the answer).
     static var buddyCompanion: Bool { bool(Extra.buddyCompanion, default: true) }
+    /// Turn the Mac down while Buddy listens, so it hears you over music or a video.
+    static var buddyQuietWhileListening: Bool { bool(Extra.buddyQuietWhileListening, default: true) }
     /// Buddy may use the mouse and keyboard when you ask it to do something. Off until you turn it on.
     static var buddyControl: Bool { bool(Extra.buddyControl, default: false) }
     /// Command-Left and Command-Right snap the window to that half, like the Windows key.
