@@ -382,3 +382,23 @@ final class MemoryUsageTests: XCTestCase {
         wait(for: [done], timeout: 5)
     }
 }
+
+@MainActor
+final class BuddyCompanionTests: XCTestCase {
+    func testWhatShowsBesideThePointer() {
+        XCTAssertEqual(BuddyCompanion.content(phase: .listening, transcript: "what is", lastAnswer: nil, notice: nil)?.1, "what is")
+        XCTAssertEqual(BuddyCompanion.content(phase: .thinking, transcript: "", lastAnswer: nil, notice: nil)?.0, .thinking)
+        XCTAssertEqual(BuddyCompanion.content(phase: .answering, transcript: "", lastAnswer: "Click Save.", notice: nil)?.1, "Click Save.")
+        XCTAssertNil(BuddyCompanion.content(phase: .idle, transcript: "", lastAnswer: "old", notice: nil))
+        XCTAssertEqual(BuddyCompanion.content(phase: .idle, transcript: "", lastAnswer: nil, notice: "No key")?.0, .notice)
+    }
+
+    func testLongAnswersShowTheirNewestWords() {
+        let long = (1...100).map { "word\($0)" }.joined(separator: " ")
+        let tail = BuddyCompanion.tail(long, limit: 60)
+        XCTAssertTrue(tail.hasPrefix("…word"))
+        XCTAssertTrue(tail.hasSuffix("word100"))
+        XCTAssertLessThanOrEqual(tail.count, 61)
+        XCTAssertEqual(BuddyCompanion.tail("short"), "short")
+    }
+}

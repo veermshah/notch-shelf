@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var updateItem: NSMenuItem?
     private lazy var notes = NotesStore(folder: shelf.dataFolder)
     private lazy var buddy = BuddyController()
+    private var buddyCompanion: BuddyCompanion?
     private lazy var snapper = WindowSnapper()
     private lazy var circleSearch = CircleSearchController(buddy: buddy)
 
@@ -81,6 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.agentActivity = { [weak self] urgency in self?.agentActivity(urgency) }
         controller.meetingActivity = { [weak self] in self?.meeting.activity }
         controller.start()
+        if !SnapshotMode.isActive { buddyCompanion = BuddyCompanion(buddy: buddy) }
         notchController = controller
         servicesForMirrors = services
 

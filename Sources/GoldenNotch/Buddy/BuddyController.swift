@@ -186,6 +186,9 @@ final class BuddyController: NSObject, ObservableObject {
             notice = nil
             phase = .listening
             Log.info("buddy", "Listening")
+            // A hold that never ends (a missed key release) must not leave the microphone open.
+            NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(listeningTimedOut), object: nil)
+            perform(#selector(listeningTimedOut), with: nil, afterDelay: 60)
         } catch {
             Log.error("buddy", "Couldn't start listening: \(error.localizedDescription)")
             notice = "Buddy couldn't start listening: \(error.localizedDescription)"
@@ -193,8 +196,16 @@ final class BuddyController: NSObject, ObservableObject {
         }
     }
 
+    @objc private func listeningTimedOut() {
+        guard phase == .listening else { return }
+        Log.warn("buddy", "Still listening after 60 s; finishing")
+        finishListening()
+    }
+
     func finishListening() {
         guard phase == .listening, !waitingForFinalTranscript else { return }
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(listeningTimedOut), object: nil)
+        Log.info("buddy", "Stopped listening, \(transcript.count) characters heard so far")
         speech.finish()
         waitingForFinalTranscript = true
         // Give the recognizer a moment to finalize the last words.
@@ -221,6 +232,7 @@ final class BuddyController: NSObject, ObservableObject {
             return
         }
         phase = .idle
+        Log.info("buddy", "Asking a spoken question (\(text.count) characters)")
         ask(text)
     }
 
@@ -402,6 +414,7 @@ final class BuddyController: NSObject, ObservableObject {
         lastExchange = Date()
         isCapturingScreen = false
         isReadingWindow = false
+        Log.info("buddy", "Answer finished (\(full.count) characters, stop reason \(stopReason ?? "none"))")
         if stopReason == "refusal" {
             setLastAnswer("Claude declined to help with that one.")
             phase = .idle
