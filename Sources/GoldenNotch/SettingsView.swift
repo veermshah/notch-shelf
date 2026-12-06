@@ -19,6 +19,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.Key.hoverDelay) private var hoverDelay = 0.1
     @AppStorage(Prefs.Extra.hoverOpens) private var hoverOpens = true
     @AppStorage(Prefs.Extra.shelfShake) private var shelfShake = false
+    @AppStorage(Prefs.Extra.shakeSquare) private var shakeSquare = true
     @AppStorage(Prefs.Key.haptics) private var haptics = true
     @AppStorage(Prefs.Key.showMusic) private var showMusic = true
     @AppStorage(Prefs.Key.batteryAlerts) private var batteryAlerts = true
@@ -198,7 +199,13 @@ struct SettingsView: View {
                 }
             }
             .onChange(of: shelfRetention) { _ in onShelfRetentionChange() }
-            Toggle("Shake a file while dragging it to open the shelf", isOn: $shelfShake)
+            Toggle("Shake a file while dragging it to catch it", isOn: $shelfShake)
+            if shelfShake {
+                Picker("A shake opens", selection: $shakeSquare) {
+                    Text("A drop square beside the pointer").tag(true)
+                    Text("The shelf in the notch").tag(false)
+                }
+            }
             Toggle("Show your calendar", isOn: $calendarEnabled)
                 .onChange(of: calendarEnabled) { enabled in
                     if enabled { calendar.enable() } else { calendar.refresh() }

@@ -31,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let updates = UpdateService()
     private var mirrors: [NotchWindowController] = []
     private let shake = ShakeDetector()
+    private lazy var dropSquare = DropSquareController(shelf: shelf)
     private var calendarWatch: AnyCancellable?
     private var updateWatch: AnyCancellable?
     private var updateItem: NSMenuItem?
@@ -146,7 +147,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         snapper.updateHotKeys()
         updateClipboardHotKey()
         HotKeyCenter.shared.register(id: Self.searchKeyID, keyCode: UInt32(kVK_ANSI_K), modifiers: UInt32(controlKey | optionKey))
-        shake.onShake = { [weak self] in self?.notchController?.show(tab: .shelf, holdFor: 6) }
+        shake.onShake = { [weak self] in
+            // A small square beside the pointer, or the whole shelf up in the notch.
+            if Prefs.shakeSquare {
+                self?.dropSquare.show()
+            } else {
+                self?.notchController?.show(tab: .shelf, holdFor: 6)
+            }
+        }
         shake.update()
         snapper.onSnap = { [weak self] layout in
             self?.notchController?.showPeek(NotchActivity(symbol: "rectangle.split.2x1.fill", text: layout.title, tint: .white, wide: true, kind: .windows), for: 1.2)

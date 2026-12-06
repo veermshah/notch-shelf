@@ -29,7 +29,7 @@ struct SettingsSearchItem: Identifiable {
         .init(title: "Open when the pointer touches the notch", page: .general, section: "notch", sectionTitle: "Notch", keywords: "hover open"),
         .init(title: "Haptic tap when it opens", page: .general, section: "notch", sectionTitle: "Notch", keywords: "trackpad feedback"),
         .init(title: "Keep shelf files", page: .general, section: "notch", sectionTitle: "Notch", keywords: "shelf retention clear files"),
-        .init(title: "Shake a file to open the shelf", page: .general, section: "notch", sectionTitle: "Notch", keywords: "drag shake"),
+        .init(title: "Shake a file to catch it", page: .general, section: "notch", sectionTitle: "Notch", keywords: "drag shake drop square"),
         .init(title: "Show your calendar", page: .general, section: "notch", sectionTitle: "Notch", keywords: "events google calendar icloud"),
         .init(title: "Calendars shown", page: .general, section: "notch", sectionTitle: "Notch", keywords: "google calendar picker accounts internet accounts"),
         .init(title: "Heads-up when an event starts", page: .general, section: "notch", sectionTitle: "Notch", keywords: "meeting alert"),
