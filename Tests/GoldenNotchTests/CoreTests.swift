@@ -684,18 +684,19 @@ final class CleanupTests: XCTestCase {
 }
 
 final class GraphMathTests: XCTestCase {
-    private func value(_ text: String, x: Double = 0, ans: Double = 0, degrees: Bool = false) -> Double {
-        GraphMath.evaluate(text, x: x, ans: ans, degrees: degrees) ?? .nan
+    private func value(_ text: String, x: Double? = nil, ans: Double = 0, degrees: Bool = false, vars: [String: Double] = [:]) -> Double {
+        GraphMath.evaluate(text, x: x, ans: ans, degrees: degrees, vars: vars) ?? .nan
     }
 
     func testOrderOfOperationsLikeAHandheld() {
-        XCTAssertEqual(value("2+3×4"), 14)
+        XCTAssertEqual(value("2+3*4"), 14)
         XCTAssertEqual(value("−2²"), -4)
-        XCTAssertEqual(value("(−2)²"), 4)
+        XCTAssertEqual(value("(-2)²"), 4)
         XCTAssertEqual(value("2^3^2"), 512)
-        XCTAssertEqual(value("2^−1"), 0.5)
-        XCTAssertEqual(value("10÷4"), 2.5)
-        XCTAssertEqual(value("1.5E3"), 1500)
+        XCTAssertEqual(value("2^-1"), 0.5)
+        XCTAssertEqual(value("10/4"), 2.5)
+        XCTAssertEqual(value("1.5ᴇ3"), 1500)
+        XCTAssertEqual(value("30/100*50/150*(1/100+1/150)"), 0.0016666667, accuracy: 1e-10)
     }
 
     func testThingsWrittenSideBySideAreMultiplied() {
@@ -705,54 +706,113 @@ final class GraphMathTests: XCTestCase {
         XCTAssertEqual(value("2√(9)"), 6)
         XCTAssertEqual(value("X²−4", x: 3), 5)
         XCTAssertEqual(value("2Ans", ans: 7), 14)
+        XCTAssertEqual(value("2AB", vars: ["A": 3, "B": 5]), 30)
     }
 
     func testFunctionsAnglesAndMissingBrackets() {
         XCTAssertEqual(value("sin(90", degrees: true), 1, accuracy: 1e-12)
-        XCTAssertEqual(value("sin(π÷2)"), 1, accuracy: 1e-12)
+        XCTAssertEqual(value("sin(π/2)"), 1, accuracy: 1e-12)
         XCTAssertEqual(value("sin⁻¹(1)", degrees: true), 90, accuracy: 1e-9)
         XCTAssertEqual(value("ln(e)"), 1, accuracy: 1e-12)
         XCTAssertEqual(value("log(1000)"), 3, accuracy: 1e-12)
         XCTAssertEqual(value("e^(2)"), M_E * M_E, accuracy: 1e-9)
-        XCTAssertEqual(value("abs(−3)+√(16"), 7)
-        XCTAssertNil(GraphMath.evaluate("1÷0"))
+        XCTAssertEqual(value("10^(3)"), 1000)
+        XCTAssertEqual(value("abs(-3)+√(16"), 7)
+        XCTAssertNil(GraphMath.evaluate("1/0"))
         XCTAssertNil(GraphMath.evaluate("2+"))
-        XCTAssertNil(GraphMath.evaluate("√(−1)"))
+        XCTAssertNil(GraphMath.evaluate("√(-1)"))
+        XCTAssertFalse(GraphMath.run("2+").understood)
+        XCTAssertTrue(GraphMath.run("1/0").understood)
+    }
+
+    func testTheMathMenu() {
+        XCTAssertEqual(value("5!"), 120)
+        XCTAssertEqual(value("5 nCr 2"), 10)
+        XCTAssertEqual(value("5 nPr 2"), 20)
+        XCTAssertEqual(value("4⁻¹"), 0.25)
+        XCTAssertEqual(value("2³"), 8)
+        XCTAssertEqual(value("³√(27)"), 3, accuracy: 1e-12)
+        XCTAssertEqual(value("round(3.14159,2)"), 3.14, accuracy: 1e-12)
+        XCTAssertEqual(value("min(3,2)+max(3,2)"), 5)
+        XCTAssertEqual(value("nDeriv(X²,X,3)"), 6, accuracy: 1e-6)
+        XCTAssertEqual(value("fnInt(X²,X,0,3)"), 9, accuracy: 1e-6)
+        XCTAssertEqual(GraphMath.fraction(0.75), "3/4")
+        XCTAssertEqual(GraphMath.fraction(-1.0 / 3), "-1/3")
+        XCTAssertEqual(GraphMath.fraction(Double.pi), GraphMath.format(Double.pi))
     }
 
     func testResultsAreShownLikeACalculator() {
         XCTAssertEqual(GraphMath.format(14), "14")
         XCTAssertEqual(GraphMath.format(2.5), "2.5")
         XCTAssertEqual(GraphMath.format(1.0 / 3), "0.3333333333")
-        XCTAssertEqual(GraphMath.format(120000000000), "1.2E11")
+        XCTAssertEqual(GraphMath.format(120000000000), "1.2ᴇ11")
         XCTAssertEqual(GraphMath.format(0.1 + 0.2), "0.3")
     }
 
     @MainActor
     func testKeysWorkLikeACalculator() {
         let model = GraphCalcModel()
-        for key in ["2", "+", "3", "enter"] { model.press(key) }
+        func press(_ keys: String...) { keys.forEach { model.press($0) } }
+        press("2", "add", "3", "enter")
         XCTAssertEqual(model.history.last?.result, "5")
         // Starting with an operator carries on from the answer.
-        for key in ["×", "4", "enter"] { model.press(key) }
-        XCTAssertEqual(model.history.last?.entry, "Ans×4")
+        press("mul", "4", "enter")
+        XCTAssertEqual(model.history.last?.entry, "Ans*4")
         XCTAssertEqual(model.history.last?.result, "20")
         // 2nd then sin types the inverse; del removes it whole.
-        model.press("2nd")
-        model.press("sin(")
-        XCTAssertEqual(model.entry, "sin⁻¹(")
-        model.press("del")
-        XCTAssertEqual(model.entry, "")
-        // Y= then graph, and trace reads the function.
-        model.press("y=")
-        for key in ["X", "²"] { model.press(key) }
-        XCTAssertEqual(model.functions[0], "X²")
-        model.press("trace")
-        XCTAssertEqual(model.value(of: 0, at: 3), 9)
+        press("2nd", "sin")
+        XCTAssertEqual(model.entry.text, "sin⁻¹(")
+        press("del")
+        XCTAssertEqual(model.entry.text, "")
+        // The cursor moves and typing goes in where it is.
+        press("1", "2", "left", "3")
+        XCTAssertEqual(model.entry.text, "132")
+        press("clear")
+        // Store to a letter, then use it.
+        press("5", "sto", "alpha", "math", "enter")
+        XCTAssertEqual(model.vars["A"], 5)
+        press("alpha", "math", "mul", "2", "enter")
+        XCTAssertEqual(model.history.last?.result, "10")
+        // A fraction from the MATH menu, and the two kinds of error.
+        press("3", "div", "4", "math", "1", "enter")
+        XCTAssertEqual(model.history.last?.result, "3/4")
+        press("2", "add", "enter")
+        XCTAssertEqual(model.history.last?.result, "Syntax Error")
+        press("1", "div", "0", "enter")
+        XCTAssertEqual(model.history.last?.result, "Math Error")
+        // 2nd enter brings the last entry back.
+        press("2nd", "enter")
+        XCTAssertEqual(model.entry.text, "1/0")
+        press("clear")
+        // Keys this calculator doesn't have say so instead of doing nothing.
+        press("stat")
+        XCTAssertNotNil(model.message)
+    }
+
+    @MainActor
+    func testGraphsTraceZoomAndCalculate() {
+        let model = GraphCalcModel()
+        func press(_ keys: String...) { keys.forEach { model.press($0) } }
+        press("y=", "xtn", "sq", "sub", "4", "enter", "xtn")
+        XCTAssertEqual(model.functions[0].text, "X²−4")
+        XCTAssertEqual(model.functions[1].text, "X")
+        press("trace")
+        XCTAssertEqual(model.screen, .graph)
+        XCTAssertEqual(model.value(of: 0, at: 3), 5)
+        // CALC, zero: the crossing nearest the cursor.
+        press("right", "2nd", "trace", "2")
+        XCTAssertEqual(model.traceX, 2, accuracy: 1e-6)
+        press("2nd", "trace", "3")
+        XCTAssertEqual(model.traceX, 0, accuracy: 1e-4)
+        press("2nd", "trace", "5")
+        XCTAssertEqual(model.value(of: 0, at: model.traceX) ?? 0, model.traceX, accuracy: 1e-6)
+        // Zoom In closes in four times, ZStandard puts it back.
+        press("zoom", "2")
+        XCTAssertEqual(model.bounds.xmax - model.bounds.xmin, 5, accuracy: 1e-6)
+        press("zoom", "6")
         XCTAssertEqual(model.bounds.xmax, 10)
-        // Plus on the graph zooms in around the middle.
-        model.press("+")
-        XCTAssertEqual(model.bounds.xmax, 5)
+        press("2nd", "graph")
+        XCTAssertEqual(model.screen, .table)
     }
 }
 

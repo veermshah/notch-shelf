@@ -98,11 +98,14 @@ enum SnapshotRenderer {
         render(BuddyCompanion.preview("Asking without the screen. To let Claude see it, turn on GoldenNotch in System Settings, then quit and reopen it."), size: BuddyCompanion.size, name: "buddy-bubble-long", into: out)
         render(BuddyCompanion.preview("Click Save."), size: BuddyCompanion.size, name: "buddy-bubble-short", into: out)
         let calc = GraphCalcModel()
-        for key in ["y=", "X", "²", "−", "4", "enter", "sin(", "X", ")", "trace"] { calc.press(key) }
-        render(GraphCalcView(model: calc, close: {}), size: CGSize(width: 286, height: 560), name: "graph-calculator", into: out)
+        for key in ["y=", "xtn", "sq", "sub", "4", "enter", "sin", "xtn", "rparen", "trace", "right", "2nd", "trace", "2"] { calc.press(key) }
+        render(GraphCalcView(model: calc, close: {}), size: CGSize(width: 340, height: 700), name: "graph-calculator", into: out)
         let sums = GraphCalcModel()
-        for key in ["2", "+", "3", "×", "4", "enter", "√(", "2", ")", "enter", "sin(", "π", "÷", "6"] { sums.press(key) }
-        render(GraphCalcView(model: sums, close: {}), size: CGSize(width: 286, height: 560), name: "graph-calculator-home", into: out)
+        for key in ["3", "0", "div", "1", "0", "0", "mul", "5", "0", "div", "1", "5", "0", "enter", "2nd", "sq", "2", "rparen", "enter", "sin", "2nd", "pow", "div", "6", "2nd"] { sums.press(key) }
+        render(GraphCalcView(model: sums, close: {}), size: CGSize(width: 340, height: 700), name: "graph-calculator-home", into: out)
+        let menu = GraphCalcModel()
+        menu.press("math")
+        render(GraphCalcView(model: menu, close: {}), size: CGSize(width: 340, height: 700), name: "graph-calculator-menu", into: out)
         model.showingSections = false
         model.tab = .home
 
