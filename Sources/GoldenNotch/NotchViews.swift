@@ -414,7 +414,7 @@ struct ExpandedView: View {
                     ))
             }
             .padding(.horizontal, 18)
-            .padding(.top, 8)
+            .padding(.top, 4)
             .padding(.bottom, 18)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
@@ -475,13 +475,35 @@ struct TopBar: View {
         let free: CGFloat = model.expandedSize.width - model.earRadius * 2 - model.notchSize.width
         let side: CGFloat = max(free / 2, 0)
         HStack(spacing: 0) {
-            Text(model.tab.title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Color(white: 0.8))
-                .lineLimit(1)
-                .padding(.leading, 22)
-                .frame(width: side, alignment: .leading)
-                .accessibilityAddTraits(.isHeader)
+            // Search lives here instead of in the tab row: one click or Control-Option-K.
+            Group {
+                if model.tabs.contains(.search) {
+                    Button {
+                        withAnimation(Motion.spring(response: 0.35, dampingFraction: 0.82)) { model.tab = .search }
+                        model.searchFocusRequest += 1
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("Search")
+                                .font(.system(size: 11.5, weight: .medium))
+                            Text("⌃⌥K")
+                                .font(.system(size: 10, weight: .medium, design: .rounded))
+                                .foregroundStyle(Color(white: 0.5))
+                        }
+                        .foregroundStyle(model.tab == .search ? Color.white : Color(white: 0.7))
+                        .padding(.horizontal, 10)
+                        .frame(height: 22)
+                        .background(Capsule().fill(Color.white.opacity(model.tab == .search ? 0.16 : 0.08)))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Search apps, files, commands and every part of GoldenNotch")
+                    .accessibilityLabel("Search")
+                }
+            }
+            .padding(.leading, 16)
+            .frame(width: side, alignment: .leading)
 
             Spacer(minLength: 0)
 
@@ -498,33 +520,35 @@ struct TabRow: View {
     @Namespace private var tabSpace
 
     var body: some View {
-        let count = CGFloat(max(model.tabs.count, 1))
+        // Search has its own button beside the notch.
+        let tabs = model.tabs.filter { $0 != .search }
+        let count = CGFloat(max(tabs.count, 1))
         let room: CGFloat = model.expandedSize.width - 28
         let tabWidth: CGFloat = min(84, room / count)
         // Names need about 52 points; with many tabs on a compact panel only the open tab keeps its name.
         let showNames = tabWidth >= 46
         HStack(spacing: 0) {
-            ForEach(model.tabs) { tab in
+            ForEach(tabs) { tab in
                 let selected = model.tab == tab
                 let hovered = model.hoveredTab == tab
                 Button {
                     withAnimation(Motion.spring(response: 0.35, dampingFraction: 0.82)) { model.tab = tab }
                 } label: {
-                    VStack(spacing: 3) {
+                    VStack(spacing: 2) {
                         Image(systemName: tab.symbol)
-                            .font(.system(size: 16, weight: .medium))
-                            .frame(height: 19)
+                            .font(.system(size: 15, weight: .medium))
+                            .frame(height: 17)
                         if showNames {
                             Text(tab.shortTitle)
-                                .font(.system(size: 10, weight: selected ? .semibold : .medium))
+                                .font(.system(size: 9.5, weight: selected ? .semibold : .medium))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
                         }
                     }
-                    .frame(width: tabWidth - 4, height: 40)
+                    .frame(width: tabWidth - 4, height: 34)
                     .background {
                         if selected {
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
                                 .fill(Color.white.opacity(0.16))
                                 .matchedGeometryEffect(id: "tab", in: tabSpace)
                         } else if hovered {
@@ -544,7 +568,7 @@ struct TabRow: View {
                 .overlay(alignment: .top) {
                     if hovered, !showNames {
                         TabNameTag(title: tab.title)
-                            .offset(y: 44)
+                            .offset(y: 38)
                             .transition(.opacity)
                     }
                 }

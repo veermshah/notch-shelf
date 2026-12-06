@@ -181,7 +181,7 @@ final class NotchViewModel: ObservableObject {
 
     static let contentHeight: CGFloat = 184
     /// The row of named tabs under the notch.
-    static let tabRowHeight: CGFloat = 46
+    static let tabRowHeight: CGFloat = 38
     static let expandedWidth: CGFloat = 800
     /// Room around the open panel for its shadow.
     static let shadowPad: CGFloat = 26

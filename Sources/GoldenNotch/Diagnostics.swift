@@ -99,6 +99,9 @@ enum Log {
         let manager = FileManager.default
         try? manager.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let crashed = manager.fileExists(atPath: runningMarker.path)
+        // When the last run started, so only a crash report written during it is blamed for it.
+        let lastStart = (try? manager.attributesOfItem(atPath: runningMarker.path)[.modificationDate]) as? Date
+        try? manager.removeItem(at: runningMarker)
         manager.createFile(atPath: runningMarker.path, contents: nil)
 
         let info = Bundle.main.infoDictionary
@@ -107,7 +110,12 @@ enum Log {
         let system = ProcessInfo.processInfo.operatingSystemVersionString
         Log.info("launch", "GoldenNotch \(version) (\(build)), macOS \(system), \(NSScreen.screens.count) display(s)")
         if crashed {
-            let report = latestCrashReport().map { " Crash report: \($0.lastPathComponent)" } ?? " No crash report found (force quit, power loss or restart)."
+            let recent = crashReports().first { url in
+                guard let lastStart,
+                      let written = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else { return false }
+                return written >= lastStart
+            }
+            let report = recent.map { " Crash report: \($0.lastPathComponent)" } ?? " No crash report from that run (force quit, power loss or restart)."
             Log.error("launch", "The last run did not quit cleanly.\(report)")
         }
 
@@ -140,8 +148,6 @@ enum Log {
                 return a > b
             }
     }
-
-    private static func latestCrashReport() -> URL? { crashReports().first }
 
     /// Copies the logs and the newest crash reports into one folder on the Desktop and shows it,
     /// so there is a single thing to hand over when something went wrong.
