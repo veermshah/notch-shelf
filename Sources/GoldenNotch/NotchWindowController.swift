@@ -537,6 +537,10 @@ final class NotchWindowController: NSObject {
             next = Prefs.fullScreenMode == .hide ? .hidden : .activitiesOnly
             suppressedByFullScreen = true
         }
+        if next != suppression {
+            let why = next == .none ? "shown" : (suppressedByFullScreen ? "full screen app" : "app on the hide list")
+            Log.info("visibility", "\(suppression) -> \(next) (\(why)), front app \(front?.bundleIdentifier ?? "none")")
+        }
         suppression = next
         model.expandSuppressed = next != .none
         if next != .none, model.isExpanded, !model.isPinned { collapse() }
@@ -785,8 +789,20 @@ final class NotchWindowController: NSObject {
 
     // MARK: Layout
 
-    @objc private func screensChanged() {
+    @objc private func screensChanged(_ note: Notification) {
+        Log.info("displays", note.name == NSWorkspace.didWakeNotification ? "Woke from sleep" : (note.name == NSWorkspace.screensDidWakeNotification ? "Displays woke" : "Displays changed"))
+        settleAfterScreenChange()
+        // Displays report their final arrangement a moment after waking or being plugged in.
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(settleAfterScreenChange), object: nil)
+        perform(#selector(settleAfterScreenChange), with: nil, afterDelay: 1.5)
+    }
+
+    @objc private func settleAfterScreenChange() {
+        let screens = NSScreen.screens.map { "\(Int($0.frame.width))x\(Int($0.frame.height))" }.joined(separator: ", ")
+        Log.info("displays", "Layout for \(screens.isEmpty ? "no displays" : screens)")
         layout()
+        updateVisibility()
+        recomputeActivity()
     }
 
     private func targetScreen() -> NSScreen? {

@@ -46,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pinItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Log.start()
         // 0.9.10: Bluetooth connect heads-ups are off unless you turn them back on.
         let defaults = UserDefaults.standard
         if !defaults.bool(forKey: "migrated.bluetoothAlertsOff") {
@@ -409,9 +410,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        Log.stop()
         caffeinate.stop()
         // Any request still waiting goes back to Claude Code's own prompt.
         agents.requests.forEach { agents.askInTerminal($0) }
+    }
+
+    /// Puts the app's log and macOS's crash reports for it in a folder on the Desktop.
+    @objc private func exportDiagnostics() {
+        Log.info("log", "Diagnostics exported")
+        Log.exportDiagnostics()
     }
 
     /// Files opened with GoldenNotch (for example `open -a "GoldenNotch" file.pdf`) go on the shelf.
@@ -449,6 +457,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         addItem(to: menu, title: "Settings…", action: #selector(openSettingsFromMenu), key: ",")
         addItem(to: menu, title: "Welcome Tour…", action: #selector(showOnboarding), key: "")
+        addItem(to: menu, title: "Export Diagnostics…", action: #selector(exportDiagnostics), key: "")
         menu.addItem(.separator())
         // Shown once an update has downloaded; otherwise it installs by itself when you quit.
         let update = addItem(to: menu, title: "Restart to Update", action: #selector(restartToUpdate), key: "")

@@ -130,7 +130,11 @@ final class MediaRemoteSource {
         // Restart after a pause; give up after a few failures in a row (the adapter may not work on
         // this macOS version), and Music and Spotify keep working through AppleScript.
         failures += 1
-        guard failures <= 5 else { return }
+        Log.warn("media", "The now-playing helper stopped (exit \(ended.terminationStatus)), failure \(failures) of 5")
+        guard failures <= 5 else {
+            Log.error("media", "The now-playing helper keeps stopping; only Music and Spotify are read until the next launch")
+            return
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + Double(failures * 2)) { [weak self] in self?.launch() }
     }
 
