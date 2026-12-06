@@ -318,7 +318,11 @@ final class ComputerSession {
     static let maxTurns = 40
 
     private let apiKey: String
-    private let model: String
+    let model: String
+    /// What this job has cost so far, for the log.
+    private(set) var tokensSent = 0
+    private(set) var tokensWritten = 0
+    private(set) var requests = 0
     private let geometry: ComputerInput.Geometry
     private let urlSession: URLSession
     private var messages: [[String: Any]] = []
@@ -390,6 +394,12 @@ final class ComputerSession {
         for _ in 0..<Self.maxTurns {
             try Task.checkCancellation()
             let response = try await send()
+            if let usage = response["usage"] as? [String: Any] {
+                let used = ClaudeAPI.usage(usage)
+                tokensSent += used.sent
+                tokensWritten += used.written
+                requests += 1
+            }
             lastActivity = Date()
             let content = (response["content"] as? [[String: Any]]) ?? []
             let stop = response["stop_reason"] as? String

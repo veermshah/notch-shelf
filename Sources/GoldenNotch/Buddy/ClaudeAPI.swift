@@ -10,9 +10,52 @@ enum ClaudeAPI {
 
     static let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
     static let apiVersion = "2026-10-21"
-    static let defaultModel = "claude-opus-5-5"
+    /// "Automatic": the cheapest model that fits each question, never Opus.
+    static let autoModel = "auto"
+    static let defaultModel = autoModel
+    static let cheapModel = "claude-haiku-5-5"
+    static let capableModel = "claude-sonnet-5-5"
+
+    /// Automatic's choice for a question: Haiku for a quick look at the screen, Sonnet when the
+    /// question is long or asks for reasoning, writing or fixing. No extra request is made to decide.
+    static func pick(for question: String) -> String {
+        let text = question.lowercased()
+        let words = text.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+        if words.count > 30 { return capableModel }
+        let heavy: Set<String> = ["why", "explain", "debug", "error", "bug", "fix", "code", "write", "rewrite", "draft",
+                                  "compare", "plan", "analyze", "analyse", "summarize", "summarise", "translate",
+                                  "calculate", "solve", "review", "refactor", "prove", "step", "steps", "walk"]
+        return words.contains(where: heavy.contains) ? capableModel : cheapModel
+    }
+
+    /// The model to send for this question, given the one picked in Settings.
+    static func resolve(_ setting: String, question: String) -> String {
+        setting == autoModel ? pick(for: question) : setting
+    }
+
+    /// The model that works the Mac for you: multi-step jobs need more than Haiku, so Automatic uses Sonnet.
+    static func controlModel(_ setting: String) -> String {
+        setting == autoModel ? capableModel : setting
+    }
+
+    /// Token counts from a streamed line, when it carries any ("message_start" has what was sent,
+    /// "message_delta" what was written).
+    static func usage(line: String) -> (sent: Int, cached: Int, written: Int)? {
+        guard line.hasPrefix("data:"), line.contains("\"usage\""),
+              let data = line.dropFirst(5).trimmingCharacters(in: .whitespaces).data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        let counts = (object["usage"] as? [String: Any]) ?? ((object["message"] as? [String: Any])?["usage"] as? [String: Any])
+        return counts.map { usage($0) }
+    }
+
+    static func usage(_ usage: [String: Any]) -> (sent: Int, cached: Int, written: Int) {
+        let cached = usage["cache_read_input_tokens"] as? Int ?? 0
+        let sent = (usage["input_tokens"] as? Int ?? 0) + (usage["cache_creation_input_tokens"] as? Int ?? 0) + cached
+        return (sent, cached, usage["output_tokens"] as? Int ?? 0)
+    }
 
     static let models: [ModelOption] = [
+        ModelOption(id: autoModel, name: "Automatic (Haiku for quick questions, Sonnet for harder ones)"),
         ModelOption(id: "claude-opus-5-5", name: "Claude Opus 5.5 (smartest)"),
         ModelOption(id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5 (faster)"),
         ModelOption(id: "claude-haiku-5-5", name: "Claude Haiku 5.5 (fastest, cheapest)"),

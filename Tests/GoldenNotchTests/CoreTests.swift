@@ -1031,3 +1031,29 @@ final class GhostCursorTests: XCTestCase {
         XCTAssertEqual(frame.maxY, 904)
     }
 }
+
+final class ModelPickTests: XCTestCase {
+    func testQuickQuestionsUseTheCheapModelAndHarderOnesTheCapableOne() {
+        XCTAssertEqual(ClaudeAPI.pick(for: "What is this button?"), ClaudeAPI.cheapModel)
+        XCTAssertEqual(ClaudeAPI.pick(for: "Where do I change the font"), ClaudeAPI.cheapModel)
+        XCTAssertEqual(ClaudeAPI.pick(for: "Why is this build failing?"), ClaudeAPI.capableModel)
+        XCTAssertEqual(ClaudeAPI.pick(for: "Fix the error in my terminal"), ClaudeAPI.capableModel)
+        XCTAssertEqual(ClaudeAPI.pick(for: Array(repeating: "word", count: 31).joined(separator: " ")), ClaudeAPI.capableModel)
+    }
+
+    func testAutomaticNeverPicksOpusAndAChosenModelIsKept() {
+        XCTAssertEqual(ClaudeAPI.resolve("claude-opus-5-5", question: "hi"), "claude-opus-5-5")
+        XCTAssertEqual(ClaudeAPI.resolve(ClaudeAPI.autoModel, question: "hi"), ClaudeAPI.cheapModel)
+        XCTAssertEqual(ClaudeAPI.controlModel(ClaudeAPI.autoModel), ClaudeAPI.capableModel)
+        XCTAssertEqual(ClaudeAPI.controlModel("claude-haiku-5-5"), "claude-haiku-5-5")
+    }
+
+    func testReadsTokenCountsFromTheStream() {
+        let start = ClaudeAPI.usage(line: #"data: {"type":"message_start","message":{"usage":{"input_tokens":120,"cache_read_input_tokens":4000,"cache_creation_input_tokens":0,"output_tokens":1}}}"#)
+        XCTAssertEqual(start?.sent, 4120)
+        XCTAssertEqual(start?.cached, 4000)
+        let end = ClaudeAPI.usage(line: #"data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":212}}"#)
+        XCTAssertEqual(end?.written, 212)
+        XCTAssertNil(ClaudeAPI.usage(line: #"data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"usage"}}"#))
+    }
+}

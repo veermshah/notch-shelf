@@ -339,7 +339,8 @@ final class BuddyController: NSObject, ObservableObject {
            !(front.bundleIdentifier.map { Prefs.clipboardIgnoredApps.contains($0) } ?? false) {
             readTarget = (front.processIdentifier, front.localizedName ?? "this app")
         }
-        let model = Prefs.buddyModel
+        let model = ClaudeAPI.resolve(Prefs.buddyModel, question: text)
+        Log.info("buddy", "Model: \(model)\(Prefs.buddyModel == ClaudeAPI.autoModel ? " (picked automatically)" : "")")
         if attachedImage != nil { onShowPanel?() }
         task = Task { [weak self] in
             await self?.run(question: text, history: history, apiKey: apiKey, model: model, target: target,
@@ -438,8 +439,15 @@ final class BuddyController: NSObject, ObservableObject {
             var full = ""
             var stopReason: String?
             var wantsControl = false
+            var sent = 0, cached = 0, written = 0
+            defer { Log.info("buddy", "Tokens: \(sent) sent (\(cached) from cache), \(written) written, \(model)") }
             for try await line in bytes.lines {
                 if Task.isCancelled { return }
+                if let used = ClaudeAPI.usage(line: line) {
+                    sent = max(sent, used.sent)
+                    cached = max(cached, used.cached)
+                    written = max(written, used.written)
+                }
                 switch ClaudeAPI.parse(line: line) {
                 case .text(let delta)?:
                     if full.isEmpty { Log.info("buddy", String(format: "First words after %.1f s", Date().timeIntervalSince(began))) }
@@ -466,7 +474,7 @@ final class BuddyController: NSObject, ObservableObject {
                 full = "I can't see your screen yet, so I can't do that for you."
             }
             if wantsControl, canControl, let geometry = captureTarget(sharp: false) {
-                let job = ComputerSession(apiKey: apiKey, model: model, geometry: geometry, urlSession: session)
+                let job = ComputerSession(apiKey: apiKey, model: ClaudeAPI.controlModel(Prefs.buddyModel), geometry: geometry, urlSession: session)
                 controlSession = job
                 await control(job, text: question, isReply: false)
                 return
@@ -510,7 +518,7 @@ final class BuddyController: NSObject, ObservableObject {
             lastExchange = Date()
             setLastAnswer(said)
             phase = .idle
-            Log.info("buddy", "Control: finished (\(said.count) characters)")
+            Log.info("buddy", "Control: finished (\(said.count) characters). Tokens: \(job.tokensSent) sent, \(job.tokensWritten) written over \(job.requests) requests, \(job.model)")
             onAnswered?()
             if Prefs.buddySpeak { speak(said) }
         } catch {
