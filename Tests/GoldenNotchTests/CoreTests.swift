@@ -355,3 +355,30 @@ final class DropSquareTests: XCTestCase {
         XCTAssertEqual(DropSquareState.caption(for: [URL(fileURLWithPath: "/a"), URL(fileURLWithPath: "/b")]), "2 files")
     }
 }
+
+final class MemoryUsageTests: XCTestCase {
+    func testHelpersCountTowardsTheirApp() {
+        let processes = MemoryUsage.parse("""
+          101  2048 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+          102  4096 /Applications/Google Chrome.app/Contents/Frameworks/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)
+          200  1024 /Applications/Notes.app/Contents/MacOS/Notes
+          300  9999 /usr/sbin/somethingelse
+        """)
+        XCTAssertEqual(processes.count, 4)
+        let apps = MemoryUsage.group(processes, apps: [
+            .init(pid: 200, name: "Notes", bundlePath: "/Applications/Notes.app"),
+            .init(pid: 101, name: "Google Chrome", bundlePath: "/Applications/Google Chrome.app"),
+        ])
+        XCTAssertEqual(apps.map(\.name), ["Google Chrome", "Notes"])
+        XCTAssertEqual(apps.first?.bytes, 6144 * 1024)
+    }
+
+    func testReadsRealMemoryNumbers() {
+        let done = expectation(description: "apps")
+        MemoryUsage.topApps(limit: 3) { apps in
+            print("heaviest apps: \(apps.map { "\($0.name) \(SystemStats.gigabytes($0.bytes))" }), swap \(SystemStats.gigabytes(MemoryUsage.swapUsed)), pressure \(MemoryUsage.pressure.word)")
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+    }
+}
