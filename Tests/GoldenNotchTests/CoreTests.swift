@@ -348,3 +348,10 @@ final class SectionNavigationTests: XCTestCase {
         XCTAssertEqual(SectionsGallery.columns(for: 4), 4)
     }
 }
+
+final class DropSquareTests: XCTestCase {
+    func testCaption() {
+        XCTAssertEqual(DropSquareState.caption(for: [URL(fileURLWithPath: "/tmp/report.pdf")]), "report.pdf")
+        XCTAssertEqual(DropSquareState.caption(for: [URL(fileURLWithPath: "/a"), URL(fileURLWithPath: "/b")]), "2 files")
+    }
+}
