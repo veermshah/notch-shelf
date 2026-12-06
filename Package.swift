@@ -28,6 +28,11 @@ let package = Package(
                 .linkedFramework("CoreImage"),
                 .linkedFramework("ApplicationServices"),
             ]
-        )
+        ),
+        .testTarget(
+            name: "GoldenNotchTests",
+            dependencies: ["GoldenNotch"],
+            path: "Tests/GoldenNotchTests"
+        ),
     ]
 )

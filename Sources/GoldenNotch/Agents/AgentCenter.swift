@@ -202,7 +202,21 @@ final class AgentCenter: ObservableObject {
 
     static func review(_ detail: String, maxChars: Int = 64) -> Review {
         let text = detail.trimmingCharacters(in: .whitespacesAndNewlines)
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: true)
+        // Characters that don't show but change what runs or how it reads (carriage returns, zero-width
+        // and right-to-left marks, other control codes) mean the one-line view can't be trusted.
+        let hidden = text.unicodeScalars.contains { scalar in
+            if scalar == "\n" { return false }
+            switch scalar.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .unassigned: return true
+            default: return false
+            }
+        }
+        if hidden {
+            let first = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+            return Review(shown: false, first: String(first.prefix(maxChars)), more: "+ hidden characters")
+        }
+        // "\r\n" is one Character in Swift, so split on anything that is a line break.
+        let lines = text.split(whereSeparator: \.isNewline)
         if lines.count > 1 {
             let extra = lines.count - 1
             return Review(shown: false, first: String(lines[0]), more: "+ \(extra) more line\(extra == 1 ? "" : "s")")
@@ -269,9 +283,29 @@ final class AgentCenter: ObservableObject {
     /// The whole command or path, never cut short; long ones scroll in the notch.
     static func describe(tool: String, input: Any?) -> String {
         guard let input = input as? [String: Any] else { return "" }
-        if let command = input["command"] as? String { return command }
+        if let command = input["command"] as? String {
+            // Anything else the tool was given rides along, so nothing is approved unseen.
+            let rest = input.filter { !["command", "description", "timeout", "run_in_background"].contains($0.key) }
+            guard !rest.isEmpty, let extra = pretty(rest) else { return command }
+            return command + "\n\nAlso sent with it:\n" + extra
+        }
         if let path = input["file_path"] as? String ?? input["notebook_path"] as? String ?? input["path"] as? String {
-            return path
+            // A file change shows what gets written, not just where.
+            var text = path
+            if let content = input["content"] as? String ?? input["new_source"] as? String {
+                text += "\n\nWrites:\n" + clip(content)
+            }
+            if let old = input["old_string"] as? String, let new = input["new_string"] as? String {
+                text += "\n\nReplaces:\n" + clip(old) + "\n\nWith:\n" + clip(new)
+            }
+            if let edits = input["edits"] as? [[String: Any]] {
+                for (index, edit) in edits.enumerated() {
+                    let old = edit["old_string"] as? String ?? ""
+                    let new = edit["new_string"] as? String ?? ""
+                    text += "\n\nChange \(index + 1) replaces:\n" + clip(old) + "\n\nWith:\n" + clip(new)
+                }
+            }
+            return text
         }
         if let url = input["url"] as? String { return url }
         if let data = try? JSONSerialization.data(withJSONObject: input, options: [.prettyPrinted, .sortedKeys]),
@@ -279,6 +313,17 @@ final class AgentCenter: ObservableObject {
             return text
         }
         return ""
+    }
+
+    private static func pretty(_ object: [String: Any]) -> String? {
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    /// Very large file contents are shortened here, and then count as not fully shown.
+    private static func clip(_ text: String, limit: Int = 6_000) -> String {
+        guard text.count > limit else { return text }
+        return String(text.prefix(limit)) + "\n… \(text.count - limit) more characters not shown here. Answer in the terminal to see all of it."
     }
 
     static func bundleIDs(forTerminal terminal: String) -> [String] {

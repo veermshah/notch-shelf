@@ -18,8 +18,15 @@ enum ScreenCapture {
             throw CaptureError.noDisplay
         }
         let ownPID = ProcessInfo.processInfo.processIdentifier
-        let ownWindows = content.windows.filter { $0.owningApplication?.processID == ownPID }
-        let filter = SCContentFilter(display: display, excludingWindows: ownWindows)
+        // Left out of every capture: GoldenNotch itself, and password managers and any other app on the
+        // clipboard's ignore list, so a visible password never goes along with a question.
+        let ignored = Set(Prefs.clipboardIgnoredApps)
+        let hiddenWindows = content.windows.filter { window in
+            if window.owningApplication?.processID == ownPID { return true }
+            guard let bundle = window.owningApplication?.bundleIdentifier else { return false }
+            return ignored.contains(bundle)
+        }
+        let filter = SCContentFilter(display: display, excludingWindows: hiddenWindows)
         let config = SCStreamConfiguration()
         config.width = Int(size.width)
         config.height = Int(size.height)

@@ -132,6 +132,8 @@ private struct RequestCard: View {
     let more: Int
     @ObservedObject var agents: AgentCenter
     @State private var remaining: CGFloat = 1
+    /// Requests whose whole text has been on screen (short ones at once, long ones after scrolling).
+    @State private var readToEnd: Set<UUID> = []
     @State private var askHover = false
 
     private var deadline: Date { request.receivedAt.addingTimeInterval(Prefs.agentsTimeout) }
@@ -156,12 +158,18 @@ private struct RequestCard: View {
             }
             // The whole command or path, scrollable past 64 points, never cut short.
             ScrollView(.vertical) {
-                Text(request.detail.isEmpty ? request.tool : request.detail)
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(Color.white.opacity(0.92))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(8)
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    Text(request.detail.isEmpty ? request.tool : request.detail)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(Color.white.opacity(0.92))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8)
+                    // Comes into view only at the very end: Allow Once waits for it.
+                    Color.clear
+                        .frame(height: 1)
+                        .onAppear { readToEnd.insert(request.id) }
+                }
             }
             .frame(maxHeight: 64)
             .fixedSize(horizontal: false, vertical: true)
@@ -187,9 +195,12 @@ private struct RequestCard: View {
             }
 
             HStack(spacing: 6) {
-                Button("Allow Once") { agents.decide(request, .allow) }
-                    .buttonStyle(PillButtonStyle(prominent: true, tint: ActivityTint.good.color()))
-                if agents.answerKeysWork { keyHint("⌃⌥⌘Y") }
+                let read = readToEnd.contains(request.id)
+                Button(read ? "Allow Once" : "Scroll to Read It All") { agents.decide(request, .allow) }
+                    .buttonStyle(PillButtonStyle(prominent: read, tint: ActivityTint.good.color()))
+                    .disabled(!read)
+                    .help(read ? "Lets Claude Code do this once." : "Scroll to the end of the request first, so nothing is approved unseen.")
+                if agents.answerKeysWork, read, AgentCenter.review(request.detail.isEmpty ? request.tool : request.detail).shown { keyHint("⌃⌥⌘Y") }
                 Button("Deny") { agents.decide(request, .deny) }
                     .buttonStyle(PillButtonStyle())
                     .padding(.leading, 4)

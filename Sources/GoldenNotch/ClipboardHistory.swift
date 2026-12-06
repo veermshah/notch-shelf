@@ -471,8 +471,26 @@ final class ClipboardHistory: ObservableObject {
         if text.contains("-----BEGIN") { return true }
         let oneLine = !text.contains("\n")
         if oneLine, !text.contains(" ") {
-            let prefixes = ["sk-", "ghp_", "gho_", "ghu_", "ghs_", "github_pat_", "glpat-", "xoxb-", "xoxp-", "xoxa-", "AKIA", "ASIA", "AIza", "eyJ", "npm_", "pypi-"]
+            let prefixes = ["sk-", "ghp_", "gho_", "ghu_", "ghs_", "github_pat_", "glpat-", "xoxb-", "xoxp-", "xoxa-", "AKIA", "ASIA", "AIza", "eyJ", "npm_", "pypi-",
+                            "sk_live_", "sk_test_", "rk_live_", "rk_test_", "whsec_", "xapp-", "xoxe-", "xoxr-", "hf_", "ghr_", "shpat_", "shpss_", "dop_v1_", "SG."]
             if prefixes.contains(where: { text.hasPrefix($0) }) { return true }
+            // One long unbroken run of mixed letters and digits is a generated key or password more often than not.
+            let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-+/=.~")
+            if text.count >= 32, text.count <= 512, text.unicodeScalars.allSatisfy(allowed.contains),
+               !text.contains("://"), !text.hasPrefix("/"), !text.hasPrefix("~"),
+               text.contains(where: \.isNumber), text.contains(where: \.isUppercase), text.contains(where: \.isLowercase),
+               text.filter({ $0 == "." || $0 == "/" }).count <= 3 {
+                return true
+            }
+        }
+        // "Bearer …" headers and addresses with a password in them (postgres://user:pass@host).
+        if oneLine {
+            let lowered = text.lowercased()
+            if lowered.hasPrefix("bearer ") || lowered.hasPrefix("authorization: ") { return true }
+            if let scheme = text.range(of: "://"), let at = text.range(of: "@"), scheme.upperBound < at.lowerBound,
+               text[scheme.upperBound..<at.lowerBound].contains(":"), !text[scheme.upperBound..<at.lowerBound].contains("/") {
+                return true
+            }
         }
         // NAME=value lines, like an .env file, where the name says it's secret.
         for line in text.split(separator: "\n") {

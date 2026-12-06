@@ -29,6 +29,8 @@ final class ShelfStore: ObservableObject {
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         let folder = base.appendingPathComponent("GoldenNotch", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Only you can read the app's data: shelf lists, notes, to-dos, guides and clipboard history live here.
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
         storeURL = folder.appendingPathComponent("shelf.json")
         load()
         refresh()

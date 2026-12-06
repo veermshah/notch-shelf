@@ -340,10 +340,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Allow from the keyboard only when you could see the whole command: in the open panel,
         // or in the closed notch when it's one short command. Otherwise the shortcut opens the panel.
         let fits = AgentCenter.review(request.detail.isEmpty ? request.tool : request.detail).shown
-        let panelShowing = notchController?.model.isExpanded == true && notchController?.model.tab == .agents
-        if id == Self.allowKeyID, !fits, !panelShowing {
-            notchController?.show(tab: .agents, holdFor: Prefs.agentsTimeout)
-            return
+        if id == Self.allowKeyID {
+            // The shortcut only approves what fits on one line in front of you. Anything longer opens
+            // the panel, where Allow Once unlocks after you've scrolled through all of it.
+            if !fits {
+                notchController?.show(tab: .agents, holdFor: Prefs.agentsTimeout)
+                return
+            }
+            // A request that only just arrived may not be the one you meant to answer.
+            guard Date().timeIntervalSince(request.receivedAt) > 0.7 else { return }
         }
         let allow = id == Self.allowKeyID
         agents.decide(request, allow ? .allow : .deny)

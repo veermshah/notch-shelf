@@ -314,7 +314,8 @@ final class NowPlayingService: ObservableObject {
         guard result.status == 0,
               let url = URL(string: result.output.trimmingCharacters(in: .whitespacesAndNewlines)),
               url.scheme == "https",
-              let host = url.host, host.hasSuffix("scdn.co") || host.hasSuffix("spotifycdn.com") else {
+              let host = url.host?.lowercased(),
+              host == "i.scdn.co" || host.hasSuffix(".scdn.co") || host.hasSuffix(".spotifycdn.com") else {
             return nil
         }
         return url
