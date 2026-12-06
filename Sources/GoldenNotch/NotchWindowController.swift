@@ -17,6 +17,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
     case clipboard
     case timer
     case controls
+    case system
     case mirror
     case buddy
     // Last, so turning it on adds an icon at the end instead of shifting the others.
@@ -37,6 +38,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .clipboard: return "clipboard"
         case .timer: return "timer"
         case .controls: return "slider.horizontal.3"
+        case .system: return "cpu"
         case .agents: return "chevron.left.forwardslash.chevron.right"
         case .mirror: return "web.camera"
         case .buddy: return "sparkles"
@@ -57,6 +59,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .clipboard: return "Clipboard"
         case .timer: return "Timer"
         case .controls: return "Controls"
+        case .system: return "System"
         case .agents: return "Claude"
         case .mirror: return "Mirror"
         case .buddy: return "Buddy"
@@ -76,6 +79,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .clipboard: return "Clipboard history"
         case .timer: return "Timer and eye breaks"
         case .controls: return "Controls"
+        case .system: return "System monitor"
         case .agents: return "Claude Code"
         case .mirror: return "Camera check"
         case .buddy: return "Buddy (Claude)"
@@ -236,6 +240,8 @@ struct NotchServices {
     let prompter: TeleprompterController
     /// Search: apps, files, commands and sums.
     let launcher = Launcher()
+    /// Processor, memory and network readings for the System tab.
+    let system = SystemStats()
 }
 
 // MARK: Window controller

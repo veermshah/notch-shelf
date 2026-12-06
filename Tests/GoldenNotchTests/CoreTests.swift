@@ -137,3 +137,22 @@ final class BatteryMilestoneTests: XCTestCase {
         XCTAssertNil(state.milestoneLine())
     }
 }
+
+@MainActor
+final class SystemStatsTests: XCTestCase {
+    func testReadsRealNumbers() {
+        let stats = SystemStats()
+        stats.start()
+        let done = expectation(description: "two samples")
+        DispatchQueue.main.asyncAfter(deadline: .now() + SystemStats.interval + 0.8) { done.fulfill() }
+        wait(for: [done], timeout: 6)
+        stats.stop()
+        XCTAssertGreaterThan(stats.now.memoryUsed, 500_000_000)
+        XCTAssertLessThanOrEqual(stats.now.memory, 1)
+        XCTAssertGreaterThan(stats.now.cpu, 0)
+        XCTAssertLessThanOrEqual(stats.now.cpu, 1)
+        XCTAssertGreaterThanOrEqual(stats.now.down, 0)
+        XCTAssertGreaterThanOrEqual(stats.cpuHistory.count, 2)
+        print("SAMPLE cpu=\(stats.now.cpu) gpu=\(String(describing: stats.now.gpu)) mem=\(stats.now.memory) down=\(stats.now.down) up=\(stats.now.up)")
+    }
+}

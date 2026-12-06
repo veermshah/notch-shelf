@@ -449,6 +449,8 @@ struct ExpandedView: View {
             TimerTab(timer: services.timer, eyeBreak: services.eyeBreak)
         case .controls:
             ControlsTab(services: services)
+        case .system:
+            SystemTab(stats: services.system, battery: services.battery)
         case .agents:
             AgentsTab(agents: services.agents, openSettings: openSettings)
         case .mirror:
@@ -500,7 +502,7 @@ struct TabRow: View {
         let room: CGFloat = model.expandedSize.width - 28
         let tabWidth: CGFloat = min(84, room / count)
         // Names need about 52 points; with many tabs on a compact panel only the open tab keeps its name.
-        let showNames = tabWidth >= 52
+        let showNames = tabWidth >= 46
         HStack(spacing: 0) {
             ForEach(model.tabs) { tab in
                 let selected = model.tab == tab

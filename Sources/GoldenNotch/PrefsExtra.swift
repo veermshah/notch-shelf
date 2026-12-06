@@ -127,7 +127,7 @@ extension Prefs {
     }
 
     /// Tabs added in later versions go next to a related tab for people who already arranged theirs.
-    private static let newTabAnchors: [NotchTab: NotchTab] = [.screenshots: .shelf, .todos: .notes]
+    private static let newTabAnchors: [NotchTab: NotchTab] = [.screenshots: .shelf, .todos: .notes, .system: .controls]
     /// Search sits right after Home unless you move it.
     private static let leadingTabs: [NotchTab] = [.search]
 

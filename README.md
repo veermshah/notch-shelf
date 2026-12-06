@@ -1,8 +1,9 @@
 # GoldenNotch
 
-A macOS app that drops down from the MacBook notch. Hover over the notch, drag a file onto it, or press Control-Option-N and it springs open into a panel with up to eleven tabs (reorder or hide them in Settings, Layout):
+A macOS app that drops down from the MacBook notch. Hover over the notch, drag a file onto it, or press Control-Option-N and it springs open into a panel with up to fourteen tabs, each with its name under its icon (reorder or hide them in Settings, Layout):
 
 - **Home:** what's playing (album art, a progress bar you can drag, controls), the weather, and today: the next event plus battery percent and time left.
+- **Search:** Control-Option-K opens one field that launches apps, finds files by name, runs commands (take a screenshot, start a timer, keep the Mac awake, sleep the display), jumps to any tab by name, does sums ("15% of 240") and opens web addresses. Arrows pick, Return runs, Command-Return shows a file in Finder. What you open most rises to the top.
 - **Music:** big album art with a glow in its color, scrubbing, lyrics when Apple Music has them, and a sound output picker. Music, Spotify and anything else macOS shows as Now Playing, like YouTube in a browser.
 - **Claude usage:** beside the closed notch whenever nothing else is showing: your plan's session and weekly limits, like "42% · 18%" (the percentages Claude Code's /usage shows, shared by the Claude app, Cowork, Claude in Chrome and Claude Code), in quiet gray, amber past 75% and red past 90%, or today's Claude Code tokens from its logs in `~/.claude` when the limits can't be read. The limits are read with the sign-in Claude Code saved on your Mac, the same undocumented way /usage reads them, so they may stop showing after an update. Turn it off, or turn off just the limits, in Settings, Layout, Show in the closed notch.
 - **Screenshots:** your recent screenshots from the folder macOS saves them to, whether or not they went to the clipboard. Drag one out, click to Quick Look, right-click to copy, add to the shelf or show in Finder.
@@ -12,6 +13,7 @@ A macOS app that drops down from the MacBook notch. Hover over the notch, drag a
 - **Clipboard:** text, links, images, files and colors you copied, in a window laid out like Raycast's clipboard history: a filter field, a type picker (Command-P), the list grouped by Pinned, Today, Yesterday and so on, a preview with an Information list (source app, characters, words, image size, times copied), and an Actions menu (Command-K) with Paste, Copy, Paste as Plain Text, Pin, Open, Show in Finder, Copy Text from Image, color formats and Delete. Control-Option-V opens it from anywhere; click the shortcut in the window's bottom bar, or use Change Shortcut in Actions or Settings, to pick another. Return pastes into the app you were in, Shift-Return pastes as plain text, Command-Return only copies, Command-1 to 9 pastes that item. Copying the same thing again moves it to the top and counts it. Text in copied images is read on this Mac with macOS's own text recognition, so you can search it. Off by default, saved on this Mac so it survives restarts and updates (or only pinned items, if you turn that off), 50 to 500 items, optionally only for a day to 3 months, and it never keeps copies from password managers or apps you add to its ignore list. API keys and tokens are kept, shown masked (like `sk-ant-••••••••3f9Q`) with a Show button, and their text is stored in your Keychain instead of the history file; turn that off with Save API keys and tokens.
 - **Timer:** one-click timers and 20-20-20 eye break reminders.
 - **Controls:** keep the Mac awake, volume and output device, Bluetooth quick connect for paired devices, and your Shortcuts.
+- **System:** processor, graphics, memory, network speed and heat, each with the last two minutes as a small graph. Read only while the tab is open.
 - **Mirror:** a quick camera check before a call.
 - **Coding agents (opt-in):** your Claude Code sessions, and Allow Once or Deny for their permission requests without switching to the terminal.
 - **Buddy:** ask Claude about your screen by voice or typing, or circle anything with Control-Option-S (see below).
@@ -56,7 +58,11 @@ No accounts, analytics, telemetry, crash reporting or cloud sync. There are exac
 
 Every request uses an ephemeral session (no cookies, no cache). The servers also see your IP address, as with any web request.
 
+Search looks everything up on this Mac. Only "Search the web" and typed web addresses open your browser, which then makes its own request.
+
 What does not leave your Mac:
+
+- **The diagnostics log.** `~/Library/Logs/GoldenNotch/goldennotch.log` (about 1 MB at most, one older file kept) records what the app did: launches, hiding and showing, display changes, stalls, errors, with app bundle ids at most. Never window titles, clipboard contents, file names, questions or keys. Export Diagnostics in the menu bar menu copies it and macOS's crash reports for GoldenNotch to a folder on your Desktop; nothing is sent anywhere.
 
 - **Your voice.** Buddy uses Apple's speech recognizer with on-device recognition required, so audio never leaves the Mac. If on-device recognition isn't available, voice is turned off rather than sent to Apple, and you can still type.
 - **Spoken answers.** Read aloud with the built-in macOS voices.
