@@ -615,29 +615,46 @@ final class SectionSwipes: ObservableObject {
     private var fired = false
     static let threshold: CGFloat = 36
 
+    private var edgeMonitor: Any?
+
     func start(model: NotchViewModel) {
         guard monitor == nil, !SnapshotMode.isActive else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self, weak model] event in
-            guard let self, let model, model.isExpanded, let window = event.window, window is NotchPanel,
-                  event.momentumPhase.isEmpty else { return event }
-            if event.phase.contains(.began) {
-                self.travelled = 0
-                self.fired = false
-                // Decided once, where the swipe starts, so it can't change hands halfway through.
-                self.yields = Self.sidewaysScroller(under: event, in: window)
-            }
-            guard !self.yields else { return event }
-            guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return event }
-            self.travelled += event.scrollingDeltaX
-            if let direction = Self.direction(travelled: self.travelled, alreadyFired: self.fired) {
-                self.fired = true
-                withAnimation(Motion.spring(response: 0.35, dampingFraction: 0.85)) {
-                    if model.showingSections { model.showingSections = false } else { model.step(direction) }
-                }
-            }
-            if event.phase.contains(.ended) || event.phase.contains(.cancelled) { self.travelled = 0; self.fired = false }
-            return nil
+            guard let self, let model, model.isExpanded, let window = event.window, window is NotchPanel else { return event }
+            return self.handle(event, model: model, window: window) ? nil : event
         }
+        // With the pointer pushed against the very top of the screen, macOS hands the swipe to the
+        // menu bar instead of the panel. Those arrive here; they can be watched but not taken.
+        edgeMonitor = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self, weak model] event in
+            guard let self, let model, model.isExpanded,
+                  let panel = NSApp.windows.first(where: { $0 is NotchPanel && $0.isVisible }) else { return }
+            let pointer = NSEvent.mouseLocation
+            let frame = panel.frame
+            guard pointer.x >= frame.minX, pointer.x <= frame.maxX, pointer.y >= frame.maxY - model.topInset - 6 else { return }
+            _ = self.handle(event, model: model, window: nil)
+        }
+    }
+
+    /// True when the swipe was used (or is being followed) and nothing else should scroll with it.
+    private func handle(_ event: NSEvent, model: NotchViewModel, window: NSWindow?) -> Bool {
+        guard event.momentumPhase.isEmpty else { return false }
+        if event.phase.contains(.began) {
+            travelled = 0
+            fired = false
+            // Decided once, where the swipe starts, so it can't change hands halfway through.
+            yields = window.map { Self.sidewaysScroller(under: event, in: $0) } ?? false
+        }
+        guard !yields else { return false }
+        guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return false }
+        travelled += event.scrollingDeltaX
+        if let direction = Self.direction(travelled: travelled, alreadyFired: fired) {
+            fired = true
+            withAnimation(Motion.spring(response: 0.35, dampingFraction: 0.85)) {
+                if model.showingSections { model.showingSections = false } else { model.step(direction) }
+            }
+        }
+        if event.phase.contains(.ended) || event.phase.contains(.cancelled) { travelled = 0; fired = false }
+        return true
     }
 
     private var yields = false
@@ -660,6 +677,8 @@ final class SectionSwipes: ObservableObject {
     func stop() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+        if let edgeMonitor { NSEvent.removeMonitor(edgeMonitor) }
+        edgeMonitor = nil
     }
 
     /// One step per swipe: fingers moving left (negative travel) go to the next section.
