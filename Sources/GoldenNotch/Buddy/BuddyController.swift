@@ -64,7 +64,7 @@ final class BuddyController: NSObject, ObservableObject {
 
     /// Talking, working on an answer, or walking you through steps: what Escape stops.
     var canBeStopped: Bool {
-        synthesizer.isSpeaking || ElevenLabsVoice.shared.isSpeaking || phase == .thinking || phase == .answering || walkthrough != nil || controlling
+        synthesizer.isSpeaking || ElevenLabsVoice.shared.isSpeaking || KokoroVoice.shared.isSpeaking || phase == .thinking || phase == .answering || walkthrough != nil || controlling
     }
 
     /// Escape: stops the voice, any answer still coming and the pointer on screen.
@@ -261,6 +261,7 @@ final class BuddyController: NSObject, ObservableObject {
         isReadingWindow = false
         synthesizer.stopSpeaking(at: .immediate)
         ElevenLabsVoice.shared.stop()
+        KokoroVoice.shared.stop()
         if let last = turns.last, !last.isUser, last.text.isEmpty {
             turns.removeLast()
         }
@@ -667,6 +668,15 @@ final class BuddyController: NSObject, ObservableObject {
     // MARK: Speech output (on-device)
 
     private func speak(_ text: String) {
+        if KokoroVoice.isOn {
+            let voice = KokoroVoice.shared
+            voice.onFailure = { [weak self] said, reason in
+                self?.notice = "Kokoro's voice didn't work (\(reason)) so the Mac voice is reading it."
+                self?.synthesizer.speak(BuddyVoice.utterance(said))
+            }
+            voice.speak(text)
+            return
+        }
         if ElevenLabsVoice.isOn {
             let voice = ElevenLabsVoice.shared
             voice.onFailure = { [weak self] said, reason in

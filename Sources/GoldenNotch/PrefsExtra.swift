@@ -53,6 +53,7 @@ extension Prefs {
         static let projectionHotKey = "projectionHotKey"
         static let buddyCompanion = "buddyCompanion"
         static let buddyControl = "buddyControl"
+        static let kokoroVoice = "kokoroVoice"
         static let snapCommandArrows = "snapCommandArrows"
         static let redactKeep = "redactKeep"
         static let redactAlways = "redactAlways"
@@ -235,6 +236,8 @@ extension Prefs {
     static var buddyControl: Bool { bool(Extra.buddyControl, default: false) }
     /// Command-Left and Command-Right snap the window to that half, like the Windows key.
     static var snapCommandArrows: Bool { bool(Extra.snapCommandArrows, default: false) }
+    /// Which Kokoro voice Buddy speaks with (the model's speaker number).
+    static var kokoroVoice: Int { defaults.object(forKey: Extra.kokoroVoice) as? Int ?? 3 }
     /// Command-Shift-P unless you change it. Kept in step with the Settings row's starting value.
     static let projectionHotKeyDefault = "35:768"
     /// Your shortcut for the Extend / Mirror picker. Only registered while a second display is connected.

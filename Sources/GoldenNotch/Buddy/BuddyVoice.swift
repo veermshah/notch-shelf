@@ -135,10 +135,13 @@ struct BuddyVoiceSettings: View {
     var body: some View {
         Picker("Voice engine", selection: $engine) {
             Text("Mac voice (free, stays on this Mac)").tag("mac")
+            Text("Kokoro (natural, free, stays on this Mac)").tag("kokoro")
             Text("ElevenLabs (natural, like Clicky)").tag("elevenlabs")
         }
         if engine == "elevenlabs" {
             ElevenLabsSettings()
+        } else if engine == "kokoro" {
+            KokoroSettings()
         } else {
             macVoice
         }

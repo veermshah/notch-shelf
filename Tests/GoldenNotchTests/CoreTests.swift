@@ -484,3 +484,20 @@ final class TopBarTests: XCTestCase {
         XCTAssertEqual(TopBar.quickSections(pages, side: 320, current: last).count, 6)
     }
 }
+
+@MainActor
+final class KokoroVoiceTests: XCTestCase {
+    func testAnswersAreSpokenASentenceAtATime() {
+        XCTAssertEqual(KokoroVoice.sentences("Click the Save button in the top right corner. Then pick a folder for it."),
+                       ["Click the Save button in the top right corner.", "Then pick a folder for it."])
+        // A very short opener is joined to what follows.
+        XCTAssertEqual(KokoroVoice.sentences("Sure. Open the File menu and choose Export."), ["Sure. Open the File menu and choose Export."])
+        XCTAssertTrue(KokoroVoice.sentences("  ").isEmpty)
+    }
+
+    func testTheSpokenTextIsPassedAsOneArgument() {
+        let args = KokoroVoice.arguments(text: "Say \"hi\" --sid=9", voice: 3, output: URL(fileURLWithPath: "/tmp/x.wav"))
+        XCTAssertEqual(args.last, "Say \"hi\" --sid=9")
+        XCTAssertTrue(args.contains("--sid=3"))
+    }
+}
