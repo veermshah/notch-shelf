@@ -329,6 +329,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updatePlainPasteHotKey()
         SnippetService.shared.update()
         QuitGuard.shared.update()
+        EnergyLog.shared.context = { [weak self] in self?.notchController?.whatIsShowing ?? "no notch window" }
+        EnergyLog.shared.start()
         TypeAheadService.shared.update()
         updateGraphCalcHotKey()
     }

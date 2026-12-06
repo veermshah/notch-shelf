@@ -936,3 +936,29 @@ final class RoomyPanelTests: XCTestCase {
         XCTAssertFalse(NotchViewModel.answerStaysQuiet(speaks: false, beside: false))
     }
 }
+
+@MainActor
+final class EnergyLogTests: XCTestCase {
+    func testCostBetweenTwoReadings() {
+        let old = EnergyLog.Reading(cpuSeconds: 10, wakeups: 1000, energyJoules: 5, memoryMB: 50)
+        let new = EnergyLog.Reading(cpuSeconds: 13, wakeups: 7000, energyJoules: 8, memoryMB: 52)
+        let cost = EnergyLog.cost(from: old, to: new, seconds: 60)
+        XCTAssertEqual(cost?.cpuPercent ?? 0, 5, accuracy: 0.001)
+        XCTAssertEqual(cost?.wakeupsPerSecond ?? 0, 100, accuracy: 0.001)
+        XCTAssertEqual(cost?.milliwatts ?? 0, 50, accuracy: 0.001)
+        XCTAssertEqual(cost?.isHeavy, true)
+    }
+
+    func testQuietMinuteIsNotHeavyAndCountersNeverGoBackwards() {
+        let old = EnergyLog.Reading(cpuSeconds: 10, wakeups: 1000, energyJoules: 5, memoryMB: 50)
+        let quiet = EnergyLog.Reading(cpuSeconds: 10.3, wakeups: 1600, energyJoules: 5.1, memoryMB: 50)
+        XCTAssertEqual(EnergyLog.cost(from: old, to: quiet, seconds: 60)?.isHeavy, false)
+        XCTAssertNil(EnergyLog.cost(from: quiet, to: old, seconds: 60))
+    }
+
+    func testReadsThisProcess() {
+        let reading = EnergyLog.read()
+        XCTAssertNotNil(reading)
+        XCTAssertGreaterThan(reading?.memoryMB ?? 0, 1)
+    }
+}

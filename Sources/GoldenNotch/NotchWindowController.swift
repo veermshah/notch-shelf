@@ -678,6 +678,19 @@ final class NotchWindowController: NSObject {
         return coversAll || (coversBelowNotch && !menuBarShowing)
     }
 
+    /// For the energy log: what the notch has on screen, in a few words.
+    var whatIsShowing: String {
+        var parts: [String] = []
+        if suppression != .none { parts.append("hidden for a full screen app") }
+        else if model.isExpanded { parts.append("open on \(model.tab.rawValue)") }
+        else if let activity = model.activity { parts.append("closed, showing \(activity.kind)\(activity.showsBars ? " with moving bars" : "")") }
+        else { parts.append("closed, nothing showing") }
+        if services.buddy.isBusy { parts.append("Buddy busy") }
+        if services.nowPlaying.track?.isPlaying == true { parts.append("music playing") }
+        if services.timer.isRunning { parts.append("timer running") }
+        return parts.joined(separator: ", ")
+    }
+
     func setPinned(_ pinned: Bool) {
         model.isPinned = pinned
         if pinned { expand() } else { collapse() }
