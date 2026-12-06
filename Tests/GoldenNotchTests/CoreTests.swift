@@ -902,3 +902,21 @@ final class HeatWordTests: XCTestCase {
         XCTAssertEqual(SystemStats.thermalWord(.serious, batteryCelsius: 30), "Hot")
     }
 }
+
+final class TopBarFitTests: XCTestCase {
+    private let pages: [NotchTab] = [.home, .shelf, .screenshots, .music, .calendar, .notes, .todos, .clipboard, .timer, .controls, .system, .mirror, .buddy]
+
+    func testControlsAndSystemGetIconsOnAStandardPanel() {
+        for status: CGFloat in [150, 200, 230] {
+            let fit = TopBar.fit(pages, side: 290, statusWidth: status)
+            let split = TopBar.quickSplit(pages, side: 290, statusWidth: status, current: .home, width: fit.width, gap: fit.gap)
+            let shown = split.left + split.right
+            XCTAssertTrue(shown.contains(.controls) && shown.contains(.system), "status \(status): \(shown)")
+            XCTAssertGreaterThanOrEqual(fit.width, 20)
+        }
+    }
+
+    func testRoomyBarKeepsFullSizeIcons() {
+        XCTAssertEqual(TopBar.fit(pages, side: 400, statusWidth: 120).width, TopBar.quickWidth)
+    }
+}

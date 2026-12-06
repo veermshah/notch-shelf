@@ -490,9 +490,11 @@ struct TopBar: View {
             // One button opens every section as a grid; Search sits beside it (Control-Option-K).
             // Then the sections in your order, one click away: as many as fit left of the notch, and
             // more to its right, before the status icons. The rest are in the grid.
-            let split = TopBar.quickSplit(model.pages, side: side - (model.showingSections ? 40 : 0), statusWidth: statusWidth, current: model.tab)
+            let room = side - (model.showingSections ? 40 : 0)
+            let fit = TopBar.fit(model.pages, side: room, statusWidth: statusWidth)
+            let split = TopBar.quickSplit(model.pages, side: room, statusWidth: statusWidth, current: model.tab, width: fit.width, gap: fit.gap)
             let quick = split.left
-            HStack(spacing: TopBar.quickGap) {
+            HStack(spacing: fit.gap) {
                 SectionsButton(model: model, showsName: quick.isEmpty)
                 if model.tabs.contains(.search) {
                     Button {
@@ -502,7 +504,7 @@ struct TopBar: View {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(model.tab == .search ? Color.white : Color(white: 0.7))
-                            .frame(width: TopBar.quickWidth, height: 26)
+                            .frame(width: fit.width, height: 26)
                             .background(Capsule().fill(Color.white.opacity(model.tab == .search ? 0.16 : 0.08)))
                             .contentShape(Capsule())
                     }
@@ -510,15 +512,15 @@ struct TopBar: View {
                     .help("Search apps, files, commands and every part of GoldenNotch (Control-Option-K)")
                     .accessibilityLabel("Search")
                 }
-                ForEach(quick) { tab in QuickSectionButton(model: model, tab: tab) }
+                ForEach(quick) { tab in QuickSectionButton(model: model, tab: tab, width: fit.width) }
             }
             .padding(.leading, TopBar.edge)
             .frame(width: side, alignment: .leading)
 
             Spacer(minLength: 0)
 
-            HStack(spacing: TopBar.quickGap) {
-                ForEach(split.right) { tab in QuickSectionButton(model: model, tab: tab) }
+            HStack(spacing: fit.gap) {
+                ForEach(split.right) { tab in QuickSectionButton(model: model, tab: tab, width: fit.width) }
                 Spacer(minLength: 0)
                 StatusCluster(model: model, services: services, openSettings: openSettings)
                     .fixedSize()
@@ -547,10 +549,10 @@ extension TopBar {
     /// The sections that get their own icon: as many of the first ones as fit in `side`, the width
     /// between the panel's edge and the notch, after the grid and search buttons.
     /// The open section always has an icon: when it isn't one of the first, it takes the last place.
-    static func quickSections(_ pages: [NotchTab], side: CGFloat, current: NotchTab? = nil) -> [NotchTab] {
+    static func quickSections(_ pages: [NotchTab], side: CGFloat, current: NotchTab? = nil, width: CGFloat = quickWidth, gap: CGFloat = quickGap) -> [NotchTab] {
         // Edge padding, the grid button, the search button and a little air before the notch.
-        let room = side - edge - 34 - quickGap - quickWidth - quickGap - 4
-        let count = max(0, Int((room + quickGap) / (quickWidth + quickGap)))
+        let room = side - edge - 34 - gap - width - gap - 4
+        let count = max(0, Int((room + gap) / (width + gap)))
         guard count > 1 else { return [] }
         var quick = Array(pages.prefix(count))
         if let current, pages.contains(current), !quick.contains(current) { quick[quick.count - 1] = current }
@@ -563,16 +565,31 @@ extension TopBar {
     static let notchAir: CGFloat = 6
 
     /// How many section icons fit right of the notch, in front of status icons `statusWidth` wide.
-    static func rightCount(side: CGFloat, statusWidth: CGFloat) -> Int {
+    static func rightCount(side: CGFloat, statusWidth: CGFloat, width: CGFloat = quickWidth, gap: CGFloat = quickGap) -> Int {
         let room = side - notchAir - edge - statusWidth - 6
-        return max(0, Int((room + quickGap) / (quickWidth + quickGap)))
+        return max(0, Int((room + gap) / (width + gap)))
+    }
+
+    /// The icon width and gap to use: the roomiest that still gives Controls and System an icon,
+    /// down to a floor where icons would get hard to hit. Wide status icons (a running timer, Awake)
+    /// squeeze the icons instead of pushing those two into the grid.
+    static func fit(_ pages: [NotchTab], side: CGFloat, statusWidth: CGFloat) -> (width: CGFloat, gap: CGFloat) {
+        let wanted = (pages.lastIndex { $0 == .controls || $0 == .system } ?? -1) + 1
+        var width = quickWidth
+        while true {
+            let gap: CGFloat = width >= 26 ? quickGap : (width >= 22 ? 2 : 1)
+            let left = quickSections(pages, side: side, width: width, gap: gap).count
+            let total = left == 0 ? 0 : left + rightCount(side: side, statusWidth: statusWidth, width: width, gap: gap)
+            if total >= wanted || width <= 20 { return (width, gap) }
+            width -= 1
+        }
     }
 
     /// The section icons for each side of the notch, in your order. The open section always has one.
-    static func quickSplit(_ pages: [NotchTab], side: CGFloat, statusWidth: CGFloat, current: NotchTab? = nil) -> (left: [NotchTab], right: [NotchTab]) {
-        let left = quickSections(pages, side: side)
+    static func quickSplit(_ pages: [NotchTab], side: CGFloat, statusWidth: CGFloat, current: NotchTab? = nil, width: CGFloat = quickWidth, gap: CGFloat = quickGap) -> (left: [NotchTab], right: [NotchTab]) {
+        let left = quickSections(pages, side: side, width: width, gap: gap)
         guard !left.isEmpty else { return ([], []) }
-        var all = Array(pages.prefix(left.count + rightCount(side: side, statusWidth: statusWidth)))
+        var all = Array(pages.prefix(left.count + rightCount(side: side, statusWidth: statusWidth, width: width, gap: gap)))
         if let current, pages.contains(current), !all.contains(current) { all[all.count - 1] = current }
         return (Array(all.prefix(left.count)), Array(all.dropFirst(left.count)))
     }
@@ -587,6 +604,7 @@ private struct StatusWidthKey: PreferenceKey {
 struct QuickSectionButton: View {
     @ObservedObject var model: NotchViewModel
     let tab: NotchTab
+    var width: CGFloat = TopBar.quickWidth
     @State private var hovering = false
 
     var body: some View {
@@ -600,7 +618,7 @@ struct QuickSectionButton: View {
             Image(systemName: tab.symbol)
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(Color.white.opacity(current ? 1 : (hovering ? 0.95 : 0.6)))
-                .frame(width: TopBar.quickWidth, height: 26)
+                .frame(width: width, height: 26)
                 .background(Capsule().fill(Color.white.opacity(current ? 0.16 : (hovering ? 0.09 : 0))))
                 .contentShape(Rectangle())
         }
