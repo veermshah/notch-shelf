@@ -140,6 +140,11 @@ struct SearchTab: View {
             QuickTools.setMirroring(false)
         case "noop":
             break
+        case let id where id.hasPrefix("snippet:"):
+            finish()
+            if let snippet = SnippetStore.shared.snippets.first(where: { $0.id.uuidString == id.dropFirst("snippet:".count) }) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { SnippetService.shared.insert(snippet) }
+            }
         case let id where id.hasPrefix("freeport:"):
             finish()
             if let port = Int(id.dropFirst("freeport:".count)) { QuickTools.freePort(port) }

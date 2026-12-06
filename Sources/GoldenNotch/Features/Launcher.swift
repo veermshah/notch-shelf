@@ -186,6 +186,11 @@ final class Launcher: ObservableObject {
             list.append(LauncherResult(id: "sum", title: shown, subtitle: "Return copies the answer", kind: .sum,
                                        symbol: "equal.circle.fill", action: .copy(shown), score: 10_000))
         }
+        for snippet in SnippetStore.shared.snippets where !snippet.text.isEmpty {
+            guard let best = [Self.match(snippet.trigger, text), Self.match(snippet.text, text).map({ $0 - 200 })].compactMap({ $0 }).max() else { continue }
+            list.append(LauncherResult(id: "snippet:\(snippet.id.uuidString)", title: String(snippet.text.prefix(60)), subtitle: "Snippet \(snippet.trigger): Return types it", kind: .command,
+                                       symbol: "text.badge.plus", action: .command("snippet:\(snippet.id.uuidString)"), score: best))
+        }
         if let port = QuickTools.portQuery(text) {
             if let found = QuickTools.listener(on: port) {
                 list.append(LauncherResult(id: "port", title: "Stop \(found.name) on port \(port)", subtitle: "Asks process \(found.pid) to quit", kind: .command,

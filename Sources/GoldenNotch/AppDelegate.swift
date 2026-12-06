@@ -325,6 +325,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let wanted { HotKeyCenter.shared.register(id: Self.clipboardKeyID, keyCode: wanted.keyCode, modifiers: wanted.modifiers) }
         updateScreenshotHotKey()
         updatePlainPasteHotKey()
+        SnippetService.shared.update()
     }
 
     private static let plainPasteKeyID: UInt32 = 12

@@ -608,3 +608,30 @@ final class QuickToggleTests: XCTestCase {
         XCTAssertNil(LinkCleaner.clean("https://example.com/search?kw=shoes"))
     }
 }
+
+final class SnippetTests: XCTestCase {
+    func testTheLongestTriggerAtTheEndWins() {
+        let snippets = [Snippet(trigger: ";em", text: "short"), Snippet(trigger: ";email", text: "me@example.com"), Snippet(trigger: "x", text: "too short")]
+        XCTAssertEqual(SnippetEngine.match(typed: "write to ;email", snippets: snippets)?.text, "me@example.com")
+        XCTAssertEqual(SnippetEngine.match(typed: "hi ;em", snippets: snippets)?.text, "short")
+        XCTAssertNil(SnippetEngine.match(typed: "wax", snippets: snippets))
+        XCTAssertNil(SnippetEngine.match(typed: ";email ", snippets: snippets))
+    }
+
+    func testTypingBuildsUpAndCursorKeysStartOver() {
+        var typed = ""
+        for character in [";", "e", "m"] { typed = SnippetEngine.typed(typed, adding: character, isCommand: false) }
+        XCTAssertEqual(typed, ";em")
+        XCTAssertEqual(SnippetEngine.typed(typed, adding: "\u{7F}", isCommand: false), ";e")
+        XCTAssertEqual(SnippetEngine.typed(typed, adding: "\u{F702}", isCommand: false), "")
+        XCTAssertEqual(SnippetEngine.typed(typed, adding: "v", isCommand: true), "")
+        XCTAssertEqual(SnippetEngine.typed(String(repeating: "a", count: 40), adding: "b", isCommand: false).count, 40)
+    }
+
+    func testPlaceholdersAreFilledIn() {
+        let out = SnippetEngine.expand("Copied: {{clipboard}} on {{date}}", now: Date(timeIntervalSince1970: 0), clipboard: "abc", locale: Locale(identifier: "en_US"))
+        XCTAssertTrue(out.hasPrefix("Copied: abc on "))
+        XCTAssertFalse(out.contains("{{"))
+        XCTAssertEqual(SnippetEngine.expand("plain"), "plain")
+    }
+}

@@ -151,6 +151,7 @@ struct SettingsView: View {
                         ScreenshotPrivacySection().id("screenshots")
                         ProjectionSection().id("projection")
                         TodoSettings().id("todos")
+                        SnippetsSection().id("snippets")
                     default:
                         buddySection.id("buddy")
                     }
