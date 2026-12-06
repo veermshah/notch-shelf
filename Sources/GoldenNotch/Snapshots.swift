@@ -151,13 +151,15 @@ enum SnapshotRenderer {
 
         // The newer Settings tabs.
         let settings: [(String, AnyView)] = [
-            ("settings-general", AnyView(SettingsView(weather: services.weather, calendar: services.calendar, buddy: services.buddy, bluetooth: services.bluetooth, dataFolder: FileManager.default.temporaryDirectory, onShelfRetentionChange: {}, agents: services.agents, updates: UpdateService()))),
-            ("settings-layout", AnyView(LayoutSettings())),
-            ("settings-displays", AnyView(DisplaySettings())),
-            ("settings-agents", AnyView(AgentSettings(agents: services.agents))),
+            ("settings-general", AnyView(SettingsView(weather: services.weather, calendar: services.calendar, buddy: services.buddy, bluetooth: services.bluetooth, dataFolder: FileManager.default.temporaryDirectory, onShelfRetentionChange: {}, agents: services.agents, updates: UpdateService(), category: .general))),
+            ("settings-notch", AnyView(SettingsView(weather: services.weather, calendar: services.calendar, buddy: services.buddy, bluetooth: services.bluetooth, dataFolder: FileManager.default.temporaryDirectory, onShelfRetentionChange: {}, agents: services.agents, updates: UpdateService(), category: .notch))),
+            ("settings-tools", AnyView(SettingsView(weather: services.weather, calendar: services.calendar, buddy: services.buddy, bluetooth: services.bluetooth, dataFolder: FileManager.default.temporaryDirectory, onShelfRetentionChange: {}, agents: services.agents, updates: UpdateService(), category: .tools))),
+            ("settings-layout", AnyView(SettingsView(weather: services.weather, calendar: services.calendar, buddy: services.buddy, bluetooth: services.bluetooth, dataFolder: FileManager.default.temporaryDirectory, onShelfRetentionChange: {}, agents: services.agents, updates: UpdateService(), category: .layout))),
+            ("settings-displays", AnyView(SettingsView(weather: services.weather, calendar: services.calendar, buddy: services.buddy, bluetooth: services.bluetooth, dataFolder: FileManager.default.temporaryDirectory, onShelfRetentionChange: {}, agents: services.agents, updates: UpdateService(), category: .displays))),
+            ("settings-agents", AnyView(SettingsView(weather: services.weather, calendar: services.calendar, buddy: services.buddy, bluetooth: services.bluetooth, dataFolder: FileManager.default.temporaryDirectory, onShelfRetentionChange: {}, agents: services.agents, updates: UpdateService(), category: .agents))),
         ]
         for (name, view) in settings {
-            render(view.environment(\.colorScheme, .dark).background(Color(white: 0.13)), size: CGSize(width: 560, height: 760), name: name, into: out, transparent: false)
+            render(view.environment(\.colorScheme, .dark).background(Color(white: 0.13)), size: CGSize(width: 780, height: 640), name: name, into: out, transparent: false)
         }
 
         print("Rendered snapshots to \(out.path)")

@@ -64,7 +64,7 @@ struct SettingsView: View {
     var agents: AgentCenter?
     var updates: UpdateService?
 
-    @State private var settingsTab = SettingsPage.general
+    @State var category = SettingsCategory.general
     @State private var search = ""
     @State private var jumpTo: String?
 
@@ -72,68 +72,90 @@ struct SettingsView: View {
         VStack(spacing: 0) {
             if let updates {
                 UpdateBar(updates: updates)
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, 14)
                     .padding(.top, 12)
+                    .padding(.bottom, 4)
             }
-            SettingsSearchField(text: $search)
-                .padding(.horizontal, 20)
-                .padding(.top, updates == nil ? 12 : 8)
-                .padding(.bottom, 6)
-            if search.trimmingCharacters(in: .whitespaces).isEmpty {
-                tabs
-            } else {
-                SettingsSearchResults(query: search, hasAgents: agents != nil) { item in
-                    search = ""
-                    settingsTab = item.page
-                    jumpTo = item.section
+            HStack(spacing: 0) {
+                sidebar
+                Divider()
+                Group {
+                    if search.trimmingCharacters(in: .whitespaces).isEmpty {
+                        detail
+                    } else {
+                        SettingsSearchResults(query: search, hasAgents: agents != nil) { item in
+                            search = ""
+                            category = SettingsCategory.holding(page: item.page, section: item.section)
+                            jumpTo = item.section
+                        }
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(width: 560, height: 760)
+        .frame(width: 780, height: 640)
     }
 
-    private var tabs: some View {
-        TabView(selection: $settingsTab) {
+    /// Categories down the left, each with its own icon, like System Settings.
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            SettingsSearchField(text: $search)
+                .padding(.bottom, 8)
+            ForEach(SettingsCategory.allCases.filter { $0 != .agents || agents != nil }) { item in
+                SettingsSidebarRow(
+                    item: item,
+                    selected: item == category && search.isEmpty,
+                    badge: item == .general && updates?.readyVersion != nil
+                ) {
+                    search = ""
+                    category = item
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .frame(width: 196)
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        switch category {
+        case .layout: LayoutSettings()
+        case .displays: DisplaySettings()
+        case .agents:
+            if let agents { AgentSettings(agents: agents) }
+        default:
             ScrollViewReader { proxy in
-            Form {
-                Group {
-                    weatherSection.id("weather")
-                    notchSection.id("notch")
-                    musicSection.id("music")
-                    controlsSection.id("controls")
-                    ClipboardSection().id("clipboard")
-                    ScreenshotPrivacySection().id("screenshots")
-                    ProjectionSection().id("projection")
-                    TodoSettings().id("todos")
+                Form {
+                    switch category {
+                    case .general:
+                        generalSection.id("general")
+                        if let updates {
+                            UpdateSection(updates: updates).id("updates")
+                        }
+                        privacySection.id("privacy")
+                    case .notch:
+                        notchSection.id("notch")
+                        FeatureToggles().id("features")
+                    case .weather:
+                        weatherSection.id("weather")
+                    case .sound:
+                        musicSection.id("music")
+                        controlsSection.id("controls")
+                    case .tools:
+                        ClipboardSection().id("clipboard")
+                        ScreenshotPrivacySection().id("screenshots")
+                        ProjectionSection().id("projection")
+                        TodoSettings().id("todos")
+                    default:
+                        buddySection.id("buddy")
+                    }
                 }
-                FeatureToggles().id("features")
-                if let updates {
-                    UpdateSection(updates: updates).id("updates")
-                }
-                buddySection.id("buddy")
-                generalSection.id("general")
-                privacySection.id("privacy")
+                .formStyle(.grouped)
+                .onAppear { scroll(proxy) }
+                .onChange(of: jumpTo) { _ in scroll(proxy) }
             }
-            .formStyle(.grouped)
-            .onAppear { scroll(proxy) }
-            .onChange(of: jumpTo) { _ in scroll(proxy) }
-            }
-            .tabItem { Label(updates?.readyVersion == nil ? "General" : "General •", systemImage: "gearshape") }
-            .tag(SettingsPage.general)
-
-            LayoutSettings()
-                .tabItem { Label("Layout", systemImage: "square.grid.2x2") }
-                .tag(SettingsPage.layout)
-
-            DisplaySettings()
-                .tabItem { Label("Displays", systemImage: "display") }
-                .tag(SettingsPage.displays)
-
-            if let agents {
-                AgentSettings(agents: agents)
-                    .tabItem { Label("Claude Code", systemImage: "chevron.left.forwardslash.chevron.right") }
-                    .tag(SettingsPage.agents)
-            }
+            .id(category)
         }
     }
 

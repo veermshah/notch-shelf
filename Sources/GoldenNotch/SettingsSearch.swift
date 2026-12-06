@@ -87,6 +87,116 @@ struct SettingsSearchItem: Identifiable {
     }
 }
 
+/// The left-hand list in Settings. Each category holds a few of the sections search can jump to.
+enum SettingsCategory: String, CaseIterable, Identifiable {
+    case general, notch, weather, sound, tools, buddy, layout, displays, agents
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .general: return "General"
+        case .notch: return "Notch"
+        case .weather: return "Weather"
+        case .sound: return "Music & Controls"
+        case .tools: return "Tools"
+        case .buddy: return "Buddy"
+        case .layout: return "Layout"
+        case .displays: return "Displays"
+        case .agents: return "Claude Code"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .general: return "gearshape.fill"
+        case .notch: return "rectangle.topthird.inset.filled"
+        case .weather: return "cloud.sun.fill"
+        case .sound: return "slider.horizontal.3"
+        case .tools: return "wrench.and.screwdriver.fill"
+        case .buddy: return "sparkles"
+        case .layout: return "square.grid.2x2.fill"
+        case .displays: return "display"
+        case .agents: return "chevron.left.forwardslash.chevron.right"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .general: return Color(white: 0.5)
+        case .notch: return Color(red: 0.95, green: 0.72, blue: 0.18)
+        case .weather: return Color(red: 0.25, green: 0.62, blue: 0.98)
+        case .sound: return Color(red: 0.96, green: 0.33, blue: 0.42)
+        case .tools: return Color(red: 0.30, green: 0.76, blue: 0.47)
+        case .buddy: return Color(red: 0.85, green: 0.47, blue: 0.34)
+        case .layout: return Color(red: 0.55, green: 0.45, blue: 0.95)
+        case .displays: return Color(red: 0.20, green: 0.70, blue: 0.80)
+        case .agents: return Color(red: 0.40, green: 0.42, blue: 0.50)
+        }
+    }
+
+    /// Section ids (the ones search jumps to) that live in this category.
+    var sections: [String] {
+        switch self {
+        case .general: return ["general", "updates", "privacy"]
+        case .notch: return ["notch", "features"]
+        case .weather: return ["weather"]
+        case .sound: return ["music", "controls"]
+        case .tools: return ["clipboard", "screenshots", "projection", "todos"]
+        case .buddy: return ["buddy"]
+        case .layout, .displays, .agents: return []
+        }
+    }
+
+    static func holding(page: SettingsPage, section: String?) -> SettingsCategory {
+        switch page {
+        case .layout: return .layout
+        case .displays: return .displays
+        case .agents: return .agents
+        case .general:
+            guard let section else { return .general }
+            return allCases.first { $0.sections.contains(section) } ?? .general
+        }
+    }
+}
+
+struct SettingsSidebarRow: View {
+    let item: SettingsCategory
+    let selected: Bool
+    var badge = false
+    var action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: item.symbol)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 22, height: 22)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(item.color.gradient))
+                Text(item.title)
+                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if badge {
+                    Circle().fill(Color.accentColor).frame(width: 7, height: 7)
+                }
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.primary.opacity(selected ? 0.12 : (hovering ? 0.05 : 0)))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: selected)
+    }
+}
+
 struct SettingsSearchField: View {
     @Binding var text: String
 
