@@ -95,7 +95,7 @@ enum SnapshotRenderer {
         model.tabs = NotchTab.allCases.filter { $0 != .agents }
         model.showingSections = true
         render(root(), size: panelSize, name: "open-sections", into: out)
-        render(BuddyCompanion.preview("Asking without the screen. To let Claude see it, turn on GoldenNotch in System Settings, Privacy & Security, Screen & System Audio Recording, then quit and reopen GoldenNotch. After that I can point at things for you."), size: BuddyCompanion.size, name: "buddy-bubble-long", into: out)
+        render(BuddyCompanion.preview("Asking without the screen. To let Claude see it, turn on GoldenNotch in System Settings, then quit and reopen it."), size: BuddyCompanion.size, name: "buddy-bubble-long", into: out)
         render(BuddyCompanion.preview("Click Save."), size: BuddyCompanion.size, name: "buddy-bubble-short", into: out)
         model.showingSections = false
         model.tab = .home

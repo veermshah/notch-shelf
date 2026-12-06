@@ -7,6 +7,44 @@ final class TimerService: ObservableObject {
     @Published private(set) var isRunning = false
     @Published private(set) var isPaused = false
 
+    /// A Pomodoro run: 25 minutes of focus, 5 minute breaks, and a 15 minute break after every fourth focus.
+    struct Pomodoro: Equatable {
+        enum Stage: Equatable { case focus, shortBreak, longBreak }
+        var stage = Stage.focus
+        /// Which focus block this is, counting from 1.
+        var round = 1
+
+        static let roundsPerSet = 4
+
+        var minutes: Double {
+            switch stage {
+            case .focus: return 25
+            case .shortBreak: return 5
+            case .longBreak: return 15
+            }
+        }
+
+        var title: String {
+            switch stage {
+            case .focus: return "Focus \((round - 1) % Self.roundsPerSet + 1) of \(Self.roundsPerSet)"
+            case .shortBreak: return "Short break"
+            case .longBreak: return "Long break"
+            }
+        }
+
+        /// What comes after this stage.
+        var next: Pomodoro {
+            switch stage {
+            case .focus: return Pomodoro(stage: round % Self.roundsPerSet == 0 ? .longBreak : .shortBreak, round: round)
+            case .shortBreak, .longBreak: return Pomodoro(stage: .focus, round: round + 1)
+            }
+        }
+    }
+
+    @Published private(set) var pomodoro: Pomodoro?
+    /// What to say when the countdown that just ended is announced.
+    private(set) var finishedTitle = "Time's up"
+
     var onFinish: (() -> Void)?
 
     private var endDate: Date?
@@ -14,7 +52,23 @@ final class TimerService: ObservableObject {
 
     var displayText: String { Self.format(remaining) }
 
+    func startPomodoro() {
+        begin(Pomodoro())
+    }
+
+    /// Ends the current focus block or break now and starts the next one.
+    func skipStage() {
+        guard let pomodoro else { return }
+        begin(pomodoro.next)
+    }
+
+    private func begin(_ stage: Pomodoro) {
+        start(minutes: stage.minutes)
+        pomodoro = stage
+    }
+
     func start(minutes: Double) {
+        pomodoro = nil
         total = minutes * 60
         remaining = total
         endDate = Date().addingTimeInterval(total)
@@ -52,6 +106,7 @@ final class TimerService: ObservableObject {
         isRunning = false
         isPaused = false
         remaining = 0
+        pomodoro = nil
     }
 
     private func startTicker() {
@@ -72,6 +127,14 @@ final class TimerService: ObservableObject {
             remaining = 0
             isRunning = false
             NSSound(named: "Glass")?.play()
+            if let finished = pomodoro {
+                // Straight on to the break, or back to work.
+                let next = finished.next
+                finishedTitle = next.stage == .focus ? "Break's over: \(next.title.lowercased())" : "\(next.title): \(Int(next.minutes)) minutes"
+                begin(next)
+            } else {
+                finishedTitle = "Time's up"
+            }
             onFinish?()
         } else if Int(left.rounded(.up)) != Int(remaining.rounded(.up)) {
             remaining = left

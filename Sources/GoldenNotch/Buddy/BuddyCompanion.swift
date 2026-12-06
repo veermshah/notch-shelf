@@ -20,7 +20,7 @@ final class BuddyCompanion {
     private var follow: Timer?
     private var watchers: Set<AnyCancellable> = []
     private var hideWork: DispatchWorkItem?
-    static let size = CGSize(width: 340, height: 176)
+    static let size = CGSize(width: 300, height: 120)
 
     init(buddy: BuddyController) {
         self.buddy = buddy
@@ -33,13 +33,18 @@ final class BuddyCompanion {
     }
 
     /// What to show for Buddy's current state; nil when there is nothing to say.
-    static func content(phase: BuddyController.Phase, transcript: String, lastAnswer: String?, notice: String?) -> (State.Mode, String)? {
+    /// The answer itself is never shown here: it is in the notch and read aloud, and a growing block of
+    /// text beside the pointer gets in the way. While Buddy controls the Mac, a few words say what it is doing.
+    static func content(phase: BuddyController.Phase, transcript: String, lastAnswer: String?, notice: String?, controlling: Bool = false) -> (State.Mode, String)? {
         switch phase {
-        case .listening: return (.listening, transcript)
+        case .listening: return (.listening, tail(transcript, limit: 70))
         case .thinking: return (.thinking, "")
-        case .answering: return (.answering, tail(lastAnswer ?? ""))
+        case .answering:
+            guard controlling else { return nil }
+            let status = lastAnswer ?? ""
+            return (.answering, status.count > 70 ? String(status.prefix(69)) + "…" : (status.isEmpty ? "Working" : status))
         case .idle:
-            if let notice, !notice.isEmpty { return (.notice, String(notice.prefix(240))) }
+            if let notice, !notice.isEmpty { return (.notice, String(notice.prefix(160))) }
             return nil
         }
     }
@@ -60,11 +65,10 @@ final class BuddyCompanion {
         let answer = turns.last.flatMap { $0.isUser ? nil : $0.text }
         if phase != .idle { wasBusy = true }
         // A notice only belongs beside the pointer right after something you just did.
-        guard let (mode, text) = Self.content(phase: phase, transcript: transcript, lastAnswer: answer, notice: wasBusy ? notice : nil) else {
+        guard let (mode, text) = Self.content(phase: phase, transcript: transcript, lastAnswer: answer, notice: wasBusy ? notice : nil, controlling: buddy.controlling) else {
             if wasBusy {
-                wasBusy = false
-                // Leave the finished answer up for a moment.
-                scheduleHide(after: state.mode == .answering ? 4 : 0.8)
+                if phase == .idle { wasBusy = false }
+                scheduleHide(after: 0.3)
             }
             return
         }
@@ -184,7 +188,7 @@ struct BuddyCompanionView: View {
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(Color.white.opacity(state.mode == .listening ? 0.8 : 0.96))
                     .lineSpacing(1.5)
-                    .lineLimit(7)
+                    .lineLimit(4)
                     .truncationMode(.head)
                     .fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.leading)

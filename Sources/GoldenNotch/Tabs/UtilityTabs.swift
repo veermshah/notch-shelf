@@ -353,7 +353,7 @@ struct TimerTab: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(timer.isPaused ? "Paused" : "Ends at \(TimeText.shortTime(Date().addingTimeInterval(timer.remaining)))")
                                     .font(.system(size: 15, weight: .semibold))
-                                Text("\(Int((timer.total / 60).rounded())) minute timer")
+                                Text(timer.pomodoro.map { "Pomodoro · \($0.title)" } ?? "\(Int((timer.total / 60).rounded())) minute timer")
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(Theme.secondary)
                             }
@@ -361,9 +361,15 @@ struct TimerTab: View {
                             HStack(spacing: 6) {
                                 Button(timer.isPaused ? "Resume" : "Pause") { timer.togglePause() }
                                     .buttonStyle(PillButtonStyle(prominent: true, tint: Color.white, width: 84))
-                                Button("+1 min") { timer.addMinute() }
-                                    .buttonStyle(PillButtonStyle(width: 84))
-                                Button("Cancel") { timer.cancel() }
+                                if timer.pomodoro != nil {
+                                    Button("Skip") { timer.skipStage() }
+                                        .buttonStyle(PillButtonStyle(width: 84))
+                                        .help("Go to the next break or focus block now")
+                                } else {
+                                    Button("+1 min") { timer.addMinute() }
+                                        .buttonStyle(PillButtonStyle(width: 84))
+                                }
+                                Button(timer.pomodoro != nil ? "Stop" : "Cancel") { timer.cancel() }
                                     .buttonStyle(PillButtonStyle(width: 84))
                             }
                         } else {
@@ -373,10 +379,11 @@ struct TimerTab: View {
                                         .buttonStyle(PillButtonStyle())
                                 }
                             }
-                            Text("Counts down beside the notch and chimes when it's done.")
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(Theme.tertiary)
-                                .fixedSize(horizontal: false, vertical: true)
+                            Button { timer.startPomodoro() } label: {
+                                Label("Pomodoro", systemImage: "leaf.fill")
+                            }
+                            .buttonStyle(PillButtonStyle(prominent: true, tint: Color.white, width: 250))
+                            .help("25 minutes of focus, 5 minute breaks, a 15 minute break after four")
                         }
                     }
                     .padding(.top, 26)

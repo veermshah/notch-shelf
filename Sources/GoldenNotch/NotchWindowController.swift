@@ -457,7 +457,8 @@ final class NotchWindowController: NSObject {
         }
 
         services.timer.onFinish = { [weak self] in
-            self?.showPeek(NotchActivity(symbol: "bell.fill", text: "Done", tint: .needsYou, wide: true, detail: "Time's up", kind: .timer), for: 6)
+            let title = self?.services.timer.finishedTitle ?? "Time's up"
+            self?.showPeek(NotchActivity(symbol: "bell.fill", text: "Done", tint: .needsYou, wide: true, detail: title, kind: .timer), for: 6)
         }
         services.buddy.onShowPanel = { [weak self] in
             self?.show(tab: .buddy, holdFor: 8)

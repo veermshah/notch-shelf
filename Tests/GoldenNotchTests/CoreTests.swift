@@ -388,7 +388,9 @@ final class BuddyCompanionTests: XCTestCase {
     func testWhatShowsBesideThePointer() {
         XCTAssertEqual(BuddyCompanion.content(phase: .listening, transcript: "what is", lastAnswer: nil, notice: nil)?.1, "what is")
         XCTAssertEqual(BuddyCompanion.content(phase: .thinking, transcript: "", lastAnswer: nil, notice: nil)?.0, .thinking)
-        XCTAssertEqual(BuddyCompanion.content(phase: .answering, transcript: "", lastAnswer: "Click Save.", notice: nil)?.1, "Click Save.")
+        // The answer is in the notch, not beside the pointer.
+        XCTAssertNil(BuddyCompanion.content(phase: .answering, transcript: "", lastAnswer: "Click Save.", notice: nil))
+        XCTAssertEqual(BuddyCompanion.content(phase: .answering, transcript: "", lastAnswer: "Clicking", notice: nil, controlling: true)?.1, "Clicking")
         XCTAssertNil(BuddyCompanion.content(phase: .idle, transcript: "", lastAnswer: "old", notice: nil))
         XCTAssertEqual(BuddyCompanion.content(phase: .idle, transcript: "", lastAnswer: nil, notice: "No key")?.0, .notice)
     }
@@ -435,5 +437,36 @@ final class ComputerInputTests: XCTestCase {
         XCTAssertEqual(point.x, 2472)
         XCTAssertEqual(point.y, 540)
         XCTAssertEqual(geometry.pixel(point, primaryHeight: 982), CGPoint(x: 480, y: 270))
+    }
+}
+
+final class PomodoroTests: XCTestCase {
+    func testStagesFollowEachOther() {
+        var stage = TimerService.Pomodoro()
+        XCTAssertEqual(stage.title, "Focus 1 of 4")
+        XCTAssertEqual(stage.minutes, 25)
+        stage = stage.next
+        XCTAssertEqual(stage.stage, .shortBreak)
+        stage = stage.next
+        XCTAssertEqual(stage.title, "Focus 2 of 4")
+        // After the fourth focus block comes the long break, then a new set.
+        let fourth = TimerService.Pomodoro(stage: .focus, round: 4)
+        XCTAssertEqual(fourth.next.stage, .longBreak)
+        XCTAssertEqual(fourth.next.minutes, 15)
+        XCTAssertEqual(fourth.next.next.title, "Focus 1 of 4")
+    }
+
+    func testStartingAndStopping() {
+        let timer = TimerService()
+        timer.startPomodoro()
+        XCTAssertEqual(timer.total, 25 * 60)
+        timer.skipStage()
+        XCTAssertEqual(timer.pomodoro?.stage, .shortBreak)
+        XCTAssertEqual(timer.total, 5 * 60)
+        timer.start(minutes: 3)
+        XCTAssertNil(timer.pomodoro)
+        timer.startPomodoro()
+        timer.cancel()
+        XCTAssertNil(timer.pomodoro)
     }
 }
