@@ -492,7 +492,7 @@ struct TopBar: View {
             // more to its right, before the status icons. The rest are in the grid.
             let split = TopBar.quickSplit(model.pages, side: side - (model.showingSections ? 40 : 0), statusWidth: statusWidth, current: model.tab)
             let quick = split.left
-            HStack(spacing: 5) {
+            HStack(spacing: TopBar.quickGap) {
                 SectionsButton(model: model, showsName: quick.isEmpty)
                 if model.tabs.contains(.search) {
                     Button {
@@ -502,7 +502,7 @@ struct TopBar: View {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(model.tab == .search ? Color.white : Color(white: 0.7))
-                            .frame(width: 32, height: 26)
+                            .frame(width: TopBar.quickWidth, height: 26)
                             .background(Capsule().fill(Color.white.opacity(model.tab == .search ? 0.16 : 0.08)))
                             .contentShape(Capsule())
                     }
@@ -512,7 +512,7 @@ struct TopBar: View {
                 }
                 ForEach(quick) { tab in QuickSectionButton(model: model, tab: tab) }
             }
-            .padding(.leading, 16)
+            .padding(.leading, TopBar.edge)
             .frame(width: side, alignment: .leading)
 
             Spacer(minLength: 0)
@@ -527,7 +527,7 @@ struct TopBar: View {
                     })
             }
             .padding(.leading, TopBar.notchAir)
-            .padding(.trailing, 16)
+            .padding(.trailing, TopBar.edge)
             .frame(width: side, alignment: .trailing)
             .onPreferenceChange(StatusWidthKey.self) { width in
                 if abs(width - statusWidth) > 1 { statusWidth = width }
@@ -537,15 +537,19 @@ struct TopBar: View {
 }
 
 extension TopBar {
-    static let quickWidth: CGFloat = 32
-    static let quickGap: CGFloat = 5
+    // Tight enough that every everyday section, System and Controls included, gets an icon on a
+    // standard panel; the glyphs themselves stay the same size.
+    static let quickWidth: CGFloat = 28
+    static let quickGap: CGFloat = 3
+    /// Space between the panel's edge and the first or last icon.
+    static let edge: CGFloat = 10
 
     /// The sections that get their own icon: as many of the first ones as fit in `side`, the width
     /// between the panel's edge and the notch, after the grid and search buttons.
     /// The open section always has an icon: when it isn't one of the first, it takes the last place.
     static func quickSections(_ pages: [NotchTab], side: CGFloat, current: NotchTab? = nil) -> [NotchTab] {
         // Edge padding, the grid button, the search button and a little air before the notch.
-        let room = side - 16 - 34 - quickGap - quickWidth - quickGap - 10
+        let room = side - edge - 34 - quickGap - quickWidth - quickGap - 4
         let count = max(0, Int((room + quickGap) / (quickWidth + quickGap)))
         guard count > 1 else { return [] }
         var quick = Array(pages.prefix(count))
@@ -556,11 +560,11 @@ extension TopBar {
 
 extension TopBar {
     /// Air between the notch and the first icon on either side.
-    static let notchAir: CGFloat = 10
+    static let notchAir: CGFloat = 6
 
     /// How many section icons fit right of the notch, in front of status icons `statusWidth` wide.
     static func rightCount(side: CGFloat, statusWidth: CGFloat) -> Int {
-        let room = side - notchAir - 16 - statusWidth - 12
+        let room = side - notchAir - edge - statusWidth - 6
         return max(0, Int((room + quickGap) / (quickWidth + quickGap)))
     }
 

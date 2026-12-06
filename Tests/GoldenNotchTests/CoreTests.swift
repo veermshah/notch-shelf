@@ -474,14 +474,14 @@ final class PomodoroTests: XCTestCase {
 final class TopBarTests: XCTestCase {
     func testQuickIconsFillTheRoomBesideTheNotch() {
         let pages = NotchTab.allCases.filter { $0 != .search }
-        XCTAssertEqual(TopBar.quickSections(pages, side: 320).count, 6)
-        XCTAssertGreaterThan(TopBar.quickSections(pages, side: 420).count, 6)
+        XCTAssertEqual(TopBar.quickSections(pages, side: 320).count, 7)
+        XCTAssertGreaterThan(TopBar.quickSections(pages, side: 420).count, 7)
         XCTAssertTrue(TopBar.quickSections(pages, side: 120).isEmpty)
         XCTAssertEqual(TopBar.quickSections(pages, side: 320).first, .home)
         // A section further along still gets an icon, in the last place.
         let last = pages[pages.count - 1]
         XCTAssertEqual(TopBar.quickSections(pages, side: 320, current: last).last, last)
-        XCTAssertEqual(TopBar.quickSections(pages, side: 320, current: last).count, 6)
+        XCTAssertEqual(TopBar.quickSections(pages, side: 320, current: last).count, 7)
     }
 }
 
@@ -576,9 +576,11 @@ final class TopBarSplitTests: XCTestCase {
     func testIconsContinueRightOfTheNotchWhenThereIsRoom() {
         let pages = NotchTab.allCases.filter { $0 != .search }
         let split = TopBar.quickSplit(pages, side: 320, statusWidth: 150)
-        XCTAssertEqual(split.left.count, 6)
-        XCTAssertEqual(split.right.count, 3)
-        XCTAssertEqual(split.left + split.right, Array(pages.prefix(9)))
+        XCTAssertEqual(split.left.count, 7)
+        XCTAssertEqual(split.right.count, 4)
+        XCTAssertEqual(split.left + split.right, Array(pages.prefix(11)))
+        // Controls and System get icons on a standard panel.
+        XCTAssertTrue(split.right.contains(.controls) && split.right.contains(.system))
         // Wide status icons (a running timer, Awake) leave less room.
         XCTAssertEqual(TopBar.quickSplit(pages, side: 320, statusWidth: 250).right.count, 1)
         XCTAssertTrue(TopBar.quickSplit(pages, side: 320, statusWidth: 300).right.isEmpty)

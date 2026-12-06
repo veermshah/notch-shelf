@@ -97,10 +97,12 @@ final class ModifierHold {
         guard !isShortcut else { return }
         if sinceKey < heldFor {
             isShortcut = true
+            Log.info("keys", "Hold ignored: another key was pressed with it")
             return
         }
         if heldFor >= Self.holdDelay {
             isActive = true
+            Log.info("keys", "Held \(keys.contains(.maskCommand) ? "Control-Option-Command" : "Control-Option")")
             onBegin?()
         }
     }
