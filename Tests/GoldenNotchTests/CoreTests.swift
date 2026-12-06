@@ -328,10 +328,11 @@ final class PingTests: XCTestCase {
 }
 
 final class SectionNavigationTests: XCTestCase {
-    func testSteppingStopsAtTheEnds() {
-        XCTAssertEqual(NotchViewModel.steppedIndex(from: 0, by: -1, count: 5), 0)
+    func testSteppingLoopsAround() {
+        XCTAssertEqual(NotchViewModel.steppedIndex(from: 0, by: -1, count: 5), 4)
         XCTAssertEqual(NotchViewModel.steppedIndex(from: 0, by: 1, count: 5), 1)
-        XCTAssertEqual(NotchViewModel.steppedIndex(from: 4, by: 1, count: 5), 4)
+        XCTAssertEqual(NotchViewModel.steppedIndex(from: 4, by: 1, count: 5), 0)
+        XCTAssertEqual(NotchViewModel.steppedIndex(from: 0, by: 1, count: 1), 0)
     }
 
     func testOneStepPerSwipe() {

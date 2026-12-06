@@ -173,7 +173,7 @@ final class NotchViewModel: ObservableObject {
     /// The sections you can move between, in your order. Search has its own button.
     var pages: [NotchTab] { tabs.filter { $0 != .search } }
 
-    /// Moves to the next (1) or previous (-1) section, stopping at the ends.
+    /// Moves to the next (1) or previous (-1) section, looping around at the ends.
     func step(_ direction: Int) {
         let pages = self.pages
         guard let index = pages.firstIndex(of: tab) else {
@@ -186,7 +186,8 @@ final class NotchViewModel: ObservableObject {
 
     static func steppedIndex(from index: Int, by direction: Int, count: Int) -> Int {
         guard count > 0 else { return 0 }
-        return min(max(index + (direction > 0 ? 1 : (direction < 0 ? -1 : 0)), 0), count - 1)
+        // Past the last section comes the first again, and the other way round.
+        return ((index + (direction > 0 ? 1 : (direction < 0 ? -1 : 0))) % count + count) % count
     }
     @Published var activity: NotchActivity?
     /// The tabs shown in the top bar, in order (Settings, Layout).
