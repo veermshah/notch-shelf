@@ -37,6 +37,7 @@ final class ScreenshotStore: ObservableObject {
 
     /// Starts watching, or looks again (the save folder may have changed in the Screenshot app).
     func start() {
+        thumbnails.countLimit = 60
         savesToClipboard = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "target") == "clipboard"
         let current = Self.saveFolder()
         if started, current == folder { scan(); return }

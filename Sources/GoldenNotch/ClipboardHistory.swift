@@ -381,6 +381,16 @@ final class ClipboardHistory: ObservableObject {
         do {
             try fm.createDirectory(at: imagesFolder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             var wanted = Set<String>()
+            var newlySaved: [UUID] = []
+            // Once a picture is on disk, hold the file mapped instead of a second copy in memory.
+            defer {
+                for id in newlySaved {
+                    guard let index = entries.firstIndex(where: { $0.id == id }),
+                          let mapped = try? Data(contentsOf: imageURL(id), options: .alwaysMapped),
+                          mapped.count == entries[index].imageData?.count else { continue }
+                    entries[index].imageData = mapped
+                }
+            }
             let saved: [Saved] = keep.map { entry in
                 var hasImage = false
                 if entry.kind == .image, let data = entry.imageData {
@@ -388,6 +398,7 @@ final class ClipboardHistory: ObservableObject {
                     wanted.insert(file.lastPathComponent)
                     if !fm.fileExists(atPath: file.path) {
                         fm.createFile(atPath: file.path, contents: data, attributes: [.posixPermissions: 0o600])
+                        newlySaved.append(entry.id)
                     }
                     hasImage = true
                 }
@@ -447,7 +458,8 @@ final class ClipboardHistory: ObservableObject {
                 return nil
             }
             if item.hasImage {
-                guard let image = try? Data(contentsOf: imageURL(item.id)) else { return nil }
+                // Mapped, not read: the picture stays on disk and macOS pages it in only when it is shown.
+                guard let image = try? Data(contentsOf: imageURL(item.id), options: .alwaysMapped) else { return nil }
                 entry.imageData = image
             }
             return entry
