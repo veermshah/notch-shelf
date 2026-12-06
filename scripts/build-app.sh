@@ -181,7 +181,9 @@ PLIST
 # self-signed certificate, so macOS keeps Accessibility and Screen Recording permissions across
 # automatic updates. Without them (local builds), an ad hoc signature, which macOS treats as a new app
 # for those permissions each time.
-IDENTITY="-"
+# For local builds, CODESIGN_IDENTITY names a certificate in your own keychain (for example your
+# "Apple Development: ..." one), so a rebuilt app keeps its permissions and Keychain access.
+IDENTITY="${CODESIGN_IDENTITY:--}"
 if [[ -n "${CODESIGN_P12:-}" && -n "${CODESIGN_PASSWORD:-}" ]]; then
     KC="$ROOT/build/signing.keychain-db"
     KCPW="$(uuidgen)"

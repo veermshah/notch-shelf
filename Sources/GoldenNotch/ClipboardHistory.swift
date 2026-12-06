@@ -312,6 +312,9 @@ final class ClipboardHistory: ObservableObject {
 
     // MARK: Saving (on this Mac only)
 
+    /// Saved keys and tokens whose text hasn't been read from the Keychain (yet).
+    private var unreadSecrets: [Saved] = []
+
     private struct Saved: Codable {
         var id: UUID
         var kind: Kind
@@ -400,7 +403,9 @@ final class ClipboardHistory: ObservableObject {
                     keptSecrets.insert(entry.id)
                 }
             }
-            let saved2 = saved.filter { $0.secret != true || keptSecrets.contains($0.id) }
+            // Keys still waiting in the Keychain (not read yet, or macOS wouldn't hand them over) stay saved.
+            let waiting = unreadSecrets.filter { Prefs.clipboardPersist || $0.pinned }
+            let saved2 = saved.filter { $0.secret != true || keptSecrets.contains($0.id) } + waiting
             for id in secretsInKeychain.subtracting(keptSecrets) { Self.keychainDelete(id) }
             secretsInKeychain = keptSecrets
             let encoder = JSONEncoder()
@@ -436,15 +441,10 @@ final class ClipboardHistory: ObservableObject {
             entry.firstDate = item.firstDate
             entry.imageText = item.imageText
             if item.secret == true {
-                guard let text = Self.keychainRead(item.id) else { return nil }
-                var secret = Entry(text: text, date: item.date, sourceApp: item.sourceApp, kind: .text, pinned: item.pinned)
-                secret.id = item.id
-                secret.sourceBundle = item.sourceBundle
-                secret.copies = item.copies ?? 1
-                secret.firstDate = item.firstDate
-                secret.isSecret = true
-                secretsInKeychain.insert(item.id)
-                return secret
+                // Read after launch, off the main thread: macOS can stop to ask before handing a
+                // Keychain item over, and that must never hold up the app.
+                unreadSecrets.append(item)
+                return nil
             }
             if item.hasImage {
                 guard let image = try? Data(contentsOf: imageURL(item.id)) else { return nil }
@@ -452,7 +452,44 @@ final class ClipboardHistory: ObservableObject {
             }
             return entry
         }
+        if !unreadSecrets.isEmpty { loadSecrets(order: saved.map(\.id)) }
         return true
+    }
+
+    /// Fills in the keys and tokens kept in the Keychain. One that can't be read (you said no when
+    /// macOS asked, or the Mac is locked) stays saved and is tried again next launch.
+    private func loadSecrets(order: [UUID]) {
+        let wanted = unreadSecrets
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            var loaded: [Entry] = []
+            for item in wanted {
+                guard let text = Self.keychainRead(item.id) else { continue }
+                var secret = Entry(text: text, date: item.date, sourceApp: item.sourceApp, kind: .text, pinned: item.pinned)
+                secret.id = item.id
+                secret.sourceBundle = item.sourceBundle
+                secret.copies = item.copies ?? 1
+                secret.firstDate = item.firstDate
+                secret.isSecret = true
+                loaded.append(secret)
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let ids = Set(loaded.map(\.id))
+                self.unreadSecrets.removeAll { ids.contains($0.id) }
+                self.secretsInKeychain.formUnion(ids)
+                if !self.unreadSecrets.isEmpty {
+                    Log.warn("clipboard", "\(self.unreadSecrets.count) saved key(s) couldn't be read from the Keychain; kept for next time")
+                }
+                guard !loaded.isEmpty, Prefs.clipboardEnabled || loaded.contains(where: \.pinned) else { return }
+                let place = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+                let merged = self.entries + loaded.filter { Prefs.clipboardEnabled || $0.pinned }
+                // Saved items go back in their saved order; anything copied since launch stays on top.
+                self.entries = merged.enumerated().sorted { a, b in
+                    let pa = place[a.element.id] ?? -1, pb = place[b.element.id] ?? -1
+                    return pa != pb ? pa < pb : a.offset < b.offset
+                }.map(\.element)
+            }
+        }
     }
 
     /// Pins saved by versions before 0.9.1.

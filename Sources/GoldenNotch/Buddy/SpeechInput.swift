@@ -29,6 +29,13 @@ final class SpeechInput {
             && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
     }
 
+    /// You (or a policy) said no, so macOS won't ask again: it has to be turned on in System Settings.
+    static var wasDenied: Bool {
+        let speech = SFSpeechRecognizer.authorizationStatus()
+        let mic = AVCaptureDevice.authorizationStatus(for: .audio)
+        return speech == .denied || speech == .restricted || mic == .denied || mic == .restricted
+    }
+
     static func requestPermissions(_ completion: @escaping @Sendable (Bool) -> Void) {
         SFSpeechRecognizer.requestAuthorization { status in
             guard status == .authorized else {

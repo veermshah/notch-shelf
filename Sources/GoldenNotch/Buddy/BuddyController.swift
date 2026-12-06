@@ -156,15 +156,23 @@ final class BuddyController: NSObject, ObservableObject {
 
     func startListening() {
         guard Prefs.buddyEnabled else { return }
+        hasAPIKey = Keychain.exists(account: Keychain.apiKeyAccount)
         guard hasAPIKey else {
-            notice = "Add your Claude API key in Settings first."
+            Log.warn("buddy", "Not listening: no API key")
+            notice = "Add your Claude API key in Settings, Buddy, first."
             onShowPanel?()
             return
         }
         guard SpeechInput.hasPermissions else {
-            notice = "Allow the microphone and speech recognition when macOS asks, then try again."
+            if SpeechInput.wasDenied {
+                Log.warn("buddy", "Not listening: microphone or speech recognition is turned off for GoldenNotch")
+                notice = "Buddy can't hear you: turn on GoldenNotch under System Settings, Privacy & Security, Microphone and Speech Recognition, then try again."
+            } else {
+                Log.info("buddy", "Asking for microphone and speech recognition")
+                notice = "Allow the microphone and speech recognition when macOS asks, then try again."
+                SpeechInput.requestPermissions { _ in }
+            }
             onShowPanel?()
-            SpeechInput.requestPermissions { _ in }
             return
         }
         cancel()
@@ -177,8 +185,10 @@ final class BuddyController: NSObject, ObservableObject {
             transcript = ""
             notice = nil
             phase = .listening
+            Log.info("buddy", "Listening")
         } catch {
-            notice = error.localizedDescription
+            Log.error("buddy", "Couldn't start listening: \(error.localizedDescription)")
+            notice = "Buddy couldn't start listening: \(error.localizedDescription)"
             onShowPanel?()
         }
     }
@@ -205,7 +215,9 @@ final class BuddyController: NSObject, ObservableObject {
         transcript = ""
         guard !text.isEmpty else {
             phase = .idle
-            notice = "Didn't catch that. Hold Control and Option while you talk."
+            Log.warn("buddy", "Heard nothing")
+            notice = "Didn't hear anything. Keep Control and Option held while you talk, and check the microphone under System Settings, Sound, Input."
+            onShowPanel?()
             return
         }
         phase = .idle
@@ -253,8 +265,11 @@ final class BuddyController: NSObject, ObservableObject {
         let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, Prefs.buddyEnabled else { return }
         guard let apiKey = Keychain.read(account: Keychain.apiKeyAccount) else {
-            hasAPIKey = false
-            notice = "Add your Claude API key in Settings first."
+            hasAPIKey = Keychain.exists(account: Keychain.apiKeyAccount)
+            Log.warn("buddy", hasAPIKey ? "The API key is saved but the Keychain wouldn't hand it over" : "No API key")
+            notice = hasAPIKey
+                ? "Your Claude API key is saved, but macOS didn't let GoldenNotch read it. Try again and choose Always Allow, or paste the key again in Settings, Buddy."
+                : "Add your Claude API key in Settings, Buddy, first."
             onShowPanel?()
             return
         }
@@ -375,6 +390,7 @@ final class BuddyController: NSObject, ObservableObject {
             } else {
                 notice = "Couldn't reach Claude: \(error.localizedDescription)"
             }
+            Log.error("buddy", "Question failed: \(notice ?? "")")
             phase = .idle
             onShowPanel?()
         }
