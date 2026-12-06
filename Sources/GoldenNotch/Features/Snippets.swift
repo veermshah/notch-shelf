@@ -140,6 +140,7 @@ final class SnippetService {
 struct SnippetsSection: View {
     @AppStorage(Prefs.Extra.snippetsEnabled) private var enabled = false
     @ObservedObject private var store = SnippetStore.shared
+    @AppStorage(Prefs.Extra.quitGuard) private var quitGuard = false
 
     var body: some View {
         Section {
@@ -167,6 +168,12 @@ struct SnippetsSection: View {
             Caption("Type the trigger anywhere and it becomes the text. Start triggers with a mark like ; so they never fire by accident. {{date}}, {{time}} and {{clipboard}} are filled in. Snippets also show in Search. Only the last few characters you type are kept, in memory, to spot a trigger.")
         } header: {
             Text("Text snippets")
+        }
+        Section {
+            Toggle("Hold Command-Q to quit an app", isOn: $quitGuard)
+            Caption("A quick tap of Command-Q does nothing, so a slip doesn't close an app; hold it for half a second to quit. Needs Accessibility.")
+        } header: {
+            Text("Keyboard")
         }
     }
 }

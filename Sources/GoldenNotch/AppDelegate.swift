@@ -326,6 +326,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateScreenshotHotKey()
         updatePlainPasteHotKey()
         SnippetService.shared.update()
+        QuitGuard.shared.update()
     }
 
     private static let plainPasteKeyID: UInt32 = 12

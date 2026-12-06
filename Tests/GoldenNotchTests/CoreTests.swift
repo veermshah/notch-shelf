@@ -635,3 +635,13 @@ final class SnippetTests: XCTestCase {
         XCTAssertEqual(SnippetEngine.expand("plain"), "plain")
     }
 }
+
+final class QuitGuardTests: XCTestCase {
+    func testATapDoesNothingAndAHoldQuitsOnce() {
+        XCTAssertEqual(QuitGuard.decide(isRepeat: false, heldFor: 0, alreadyQuit: false), .swallow)
+        XCTAssertEqual(QuitGuard.decide(isRepeat: true, heldFor: 0.2, alreadyQuit: false), .swallow)
+        XCTAssertEqual(QuitGuard.decide(isRepeat: true, heldFor: 0.6, alreadyQuit: false), .quit)
+        // Still holding after the app has quit must not close the next one too.
+        XCTAssertEqual(QuitGuard.decide(isRepeat: true, heldFor: 0.9, alreadyQuit: true), .swallow)
+    }
+}
