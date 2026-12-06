@@ -7,7 +7,10 @@ import CoreGraphics
 /// It reads the modifier-key state that macOS shares with every app, so it needs no Accessibility or
 /// Input Monitoring permission and never sees what you type. Only the timing of the last key press is read,
 /// to tell a hold apart from a Control-Option shortcut: if another key goes down while you hold them
-/// (Control-Option-N, Control-Option-S, the arrow keys), it doesn't start, or it stops without asking.
+/// (Control-Option-N, the arrow keys), it doesn't start, or it stops without asking. Adding another
+/// modifier (Command, for circle to search) also drops it without asking.
+///
+/// The same watcher, given Control, Option and Command, starts circle to search.
 @MainActor
 final class ModifierHold {
     /// Called when the hold has lasted long enough to count.
@@ -19,6 +22,20 @@ final class ModifierHold {
 
     /// How long both keys must be held before listening starts.
     static let holdDelay: TimeInterval = 0.3
+
+    /// The modifier keys that must be held, and only those.
+    private let keys: CGEventFlags
+
+    init(keys: CGEventFlags = [.maskControl, .maskAlternate]) {
+        self.keys = keys
+    }
+
+    /// What letting go means: more modifiers than ours now held is a different shortcut, not the end of the hold.
+    static func isDifferentChord(_ now: CGEventFlags, keys: CGEventFlags) -> Bool {
+        let watched: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand, .maskShift]
+        let held = now.intersection(watched)
+        return held != keys && held.isSuperset(of: keys)
+    }
 
     private var timer: Timer?
     private var downSince: Date?
@@ -53,10 +70,12 @@ final class ModifierHold {
     private func tick() {
         let flags = CGEventSource.flagsState(.combinedSessionState)
         let watched: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand, .maskShift]
-        let held = flags.intersection(watched) == [.maskControl, .maskAlternate]
+        let held = flags.intersection(watched) == keys
 
         guard held else {
-            if isActive { onEnd?() }
+            if isActive {
+                if Self.isDifferentChord(flags, keys: keys) { onCancel?() } else { onEnd?() }
+            }
             reset()
             return
         }

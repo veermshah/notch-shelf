@@ -41,7 +41,7 @@ struct SettingsSearchItem: Identifiable {
         .init(title: "Keep Awake keeps the display on", page: .general, section: "controls", sectionTitle: "Controls", keywords: "caffeinate sleep"),
         .init(title: "Bluetooth quick connect", page: .general, section: "controls", sectionTitle: "Controls", keywords: "airpods headphones"),
         .init(title: "Snap windows with shortcuts", page: .general, section: "controls", sectionTitle: "Controls", keywords: "window tiling gap"),
-        .init(title: "Circle to search", page: .general, section: "controls", sectionTitle: "Controls", keywords: "control option s"),
+        .init(title: "Circle to search", page: .general, section: "controls", sectionTitle: "Controls", keywords: "control option command hold circle"),
         .init(title: "Shortcut to take a screenshot", page: .general, section: "screenshots", sectionTitle: "Screenshots", keywords: "hotkey keybind capture command shift 4"),
         .init(title: "Shortcut to choose Extend or Mirror", page: .general, section: "projection", sectionTitle: "Second display", keywords: "projector project windows p command shift p monitor external display duplicate hotkey"),
         .init(title: "Hide private text in screenshots", page: .general, section: "screenshots", sectionTitle: "Screenshots", keywords: "redact redaction blur censor email phone key card never hide always hide"),

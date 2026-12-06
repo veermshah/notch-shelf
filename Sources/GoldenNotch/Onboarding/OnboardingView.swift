@@ -382,7 +382,7 @@ private struct BuddyStep: View {
                 HStack(spacing: 10) {
                     Image(systemName: "lasso")
                         .foregroundStyle(Color.white.opacity(0.6))
-                    Text("Circle to search: Control-Option-S, then draw around anything").font(.system(size: 13))
+                    Text("Circle to search: hold Control-Option-Command, then draw around anything").font(.system(size: 13))
                     Spacer()
                     Toggle("", isOn: $circleSearch)
                         .toggleStyle(NotchSwitchStyle(size: CGSize(width: 36, height: 22)))

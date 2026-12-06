@@ -2,7 +2,8 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
-/// Circle to search: press Control-Option-S, draw around anything on screen, and Buddy explains it.
+/// Circle to search: hold Control, Option and Command for a moment, draw around anything on screen,
+/// and Buddy explains it.
 /// Only the area you circled is captured, and only after you let go. Needs Buddy and Screen Recording.
 @MainActor
 final class CircleSearchController: NSObject {
@@ -12,6 +13,7 @@ final class CircleSearchController: NSObject {
     private var window: NSWindow?
     private var keyMonitor: Any?
     private var previousApp: NSRunningApplication?
+    private let hold = ModifierHold(keys: [.maskControl, .maskAlternate, .maskCommand])
 
     init(buddy: BuddyController) {
         self.buddy = buddy
@@ -21,11 +23,10 @@ final class CircleSearchController: NSObject {
     }
 
     func updateHotKey() {
-        if Prefs.buddyEnabled && Prefs.circleSearch {
-            HotKeyCenter.shared.register(id: Self.hotKeyID, keyCode: UInt32(kVK_ANSI_S), modifiers: UInt32(controlKey | optionKey))
-        } else {
-            HotKeyCenter.shared.unregister(id: Self.hotKeyID)
-        }
+        // Earlier versions used Control-Option-S; make sure that one is gone.
+        HotKeyCenter.shared.unregister(id: Self.hotKeyID)
+        hold.onBegin = { [weak self] in self?.begin() }
+        if Prefs.buddyEnabled && Prefs.circleSearch, !SnapshotMode.isActive { hold.start() } else { hold.stop() }
     }
 
     @objc private func hotKeyPressed(_ note: Notification) {

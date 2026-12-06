@@ -35,7 +35,7 @@ A macOS app that drops down from the MacBook notch. Hover over the notch, drag a
 - **System:** processor, graphics, memory, network speed, ping and heat, each with the last two minutes as a small graph. Read only while the tab is open. Ping is the time to open a connection to 1.1.1.1; nothing is sent over it.
 - **Mirror:** a quick camera check before a call.
 - **Coding agents (opt-in):** your Claude Code sessions, and Allow Once or Deny for their permission requests without switching to the terminal.
-- **Buddy:** ask Claude about your screen by voice or typing, or circle anything with Control-Option-S (see below).
+- **Buddy:** ask Claude about your screen by voice or typing, or circle anything by holding Control-Option-Command (see below).
 
 While closed, the notch shows live activities beside the camera: album art and an equalizer tinted to match while music plays, the timer, keep-awake, shelf count, a charging flash, low battery, the new song when it changes, volume changes, Bluetooth devices connecting with their battery levels (off unless you turn it on in Settings), a countdown to your next video call, events starting, eye breaks, a dot while the mic or camera is on, coding agents waiting on you, Buddy listening or thinking, and your Claude usage when nothing else is showing. Settings, Layout lets you turn any of these off. Some drop a line below the notch like a notification.
 
@@ -57,7 +57,7 @@ Inspired by [Clicky](https://github.com/farzaa/clicky) (MIT), written from scrat
 
 **Walkthroughs:** for tasks that take several clicks, Buddy can answer with up to five steps. The arrow shows one step at a time and moves on when you click where it points, or press Next in the Buddy tab. Escape or Stop ends it.
 
-**Circle to search:** with Buddy on, press Control-Option-S, drag around anything on screen and let go. Only the area you circled is captured and sent, and Buddy explains it in the notch.
+**Circle to search:** with Buddy on, hold Control, Option and Command for a moment, then drag around anything on screen and let go. Only the area you circled is captured and sent, and Buddy explains it in the notch.
 
 Model: Claude Opus 5.5 by default, with Sonnet 5.5 and Haiku 5.5 in Settings. Requests use low effort for quick answers (medium when a screenshot goes along), and server-side fallback on Opus and Sonnet so a rare safety decline is retried on another model. Each question is billed to your Anthropic API account.
 
@@ -171,7 +171,7 @@ To work on it in Xcode: `open Package.swift`, then Run. Running from Xcode skips
 | --- | --- |
 | Control-Option-N | Open or close the panel (stays open until you press it again) |
 | Control and Option (hold) | Talk to Buddy; let go to ask. Pressing another key during the hold counts as a shortcut instead |
-| Control-Option-S | Circle to search (with Buddy on) |
+| Hold Control-Option-Command | Circle to search (with Buddy on) |
 | Control-Option-P | Start the teleprompter, then play or pause it. While it's showing, Space pauses, ↑ and ↓ move by a few lines, ← and → change the speed, Esc closes |
 | Control-Option-← / → | Snap the front window to the left or right half (snapping on) |
 | Control-Option-↑ / ↓ | Full screen, or centered |

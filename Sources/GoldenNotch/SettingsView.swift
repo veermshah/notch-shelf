@@ -373,7 +373,7 @@ struct SettingsView: View {
                 Button("Manage Guides…") { showGuides = true }
             }
             .sheet(isPresented: $showGuides) { AppGuidesSheet() }
-            Toggle("Circle to search (Control-Option-S)", isOn: $circleSearch)
+            Toggle("Circle to search (hold Control-Option-Command)", isOn: $circleSearch)
             Toggle("Show Buddy beside the pointer while you talk to it", isOn: $buddyCompanion)
             Toggle("Turn the Mac down while Buddy listens", isOn: $buddyQuiet)
             Toggle("Let Buddy use the mouse and keyboard when you ask it to do something", isOn: $buddyControl)

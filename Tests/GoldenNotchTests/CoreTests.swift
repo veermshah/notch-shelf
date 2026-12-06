@@ -857,3 +857,14 @@ final class PointerRingTests: XCTestCase {
         XCTAssertEqual(PointerOverlay.ring(around: CGRect(x: 0, y: 0, width: 1200, height: 800), target: CGPoint(x: 50, y: 60)), spot)
     }
 }
+
+@MainActor
+final class ModifierChordTests: XCTestCase {
+    func testAddingCommandToTheTalkKeysIsADifferentShortcutNotAQuestion() {
+        let talk: CGEventFlags = [.maskControl, .maskAlternate]
+        XCTAssertTrue(ModifierHold.isDifferentChord([.maskControl, .maskAlternate, .maskCommand], keys: talk))
+        XCTAssertFalse(ModifierHold.isDifferentChord([.maskControl], keys: talk))
+        XCTAssertFalse(ModifierHold.isDifferentChord([], keys: talk))
+        XCTAssertFalse(ModifierHold.isDifferentChord(talk, keys: talk))
+    }
+}
