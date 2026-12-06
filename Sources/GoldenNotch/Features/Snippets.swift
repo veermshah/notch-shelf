@@ -141,6 +141,7 @@ struct SnippetsSection: View {
     @AppStorage(Prefs.Extra.snippetsEnabled) private var enabled = false
     @ObservedObject private var store = SnippetStore.shared
     @AppStorage(Prefs.Extra.quitGuard) private var quitGuard = false
+    @AppStorage(Prefs.Extra.typeAhead) private var typeAhead = false
     @AppStorage(Prefs.Extra.graphCalcHotKey) private var calcHotKey = Prefs.graphCalcHotKeyDefault
 
     var body: some View {
@@ -176,6 +177,12 @@ struct SnippetsSection: View {
             Caption("A quick tap of Command-Q does nothing, so a slip doesn't close an app; hold it for half a second to quit. Needs Accessibility.")
         } header: {
             Text("Keyboard")
+        }
+        Section {
+            Toggle("Suggest the next words as you type", isOn: $typeAhead)
+            Caption("When you pause, a grey suggestion appears beside the cursor: Tab takes it, keep typing to ignore it. To make it, the text just before your cursor (up to about 1,500 characters) is sent to Claude with your Buddy key, a small charge each time. Never from password fields or the apps the clipboard ignores; nothing is kept. Needs Accessibility and a Buddy key.")
+        } header: {
+            Text("Autocomplete")
         }
     }
 }

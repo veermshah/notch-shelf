@@ -327,6 +327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updatePlainPasteHotKey()
         SnippetService.shared.update()
         QuitGuard.shared.update()
+        TypeAheadService.shared.update()
         updateGraphCalcHotKey()
     }
 

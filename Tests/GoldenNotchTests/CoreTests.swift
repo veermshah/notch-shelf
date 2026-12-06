@@ -868,3 +868,24 @@ final class ModifierChordTests: XCTestCase {
         XCTAssertFalse(ModifierHold.isDifferentChord(talk, keys: talk))
     }
 }
+
+final class TypeAheadTests: XCTestCase {
+    func testSuggestionsOnlyAtTheEndOfALineWithEnoughToGoOn() {
+        XCTAssertTrue(TypeAheadEngine.shouldSuggest(before: "Thanks for the update, I will", after: ""))
+        XCTAssertTrue(TypeAheadEngine.shouldSuggest(before: "Thanks for the update, I will", after: "\nBest, V"))
+        XCTAssertFalse(TypeAheadEngine.shouldSuggest(before: "Thanks for the", after: " update"))
+        XCTAssertFalse(TypeAheadEngine.shouldSuggest(before: "Hi", after: ""))
+        XCTAssertFalse(TypeAheadEngine.shouldSuggest(before: "Thanks for the update.\n", after: ""))
+    }
+
+    func testRepliesAreTidiedBeforeTheyAreShown() {
+        XCTAssertEqual(TypeAheadEngine.clean(" get back to you tomorrow.\nMore", before: "I will"), " get back to you tomorrow.")
+        XCTAssertEqual(TypeAheadEngine.clean(" get back", before: "I will "), "get back")
+        XCTAssertEqual(TypeAheadEngine.clean("\"see you then\"", before: "Great, "), "see you then")
+        XCTAssertEqual(TypeAheadEngine.clean("I will get back to you", before: "Thanks, I will"), " get back to you")
+        let body = TypeAheadEngine.body(before: "Hello there", app: "Mail")
+        XCTAssertEqual(body["model"] as? String, "claude-haiku-5-5")
+        XCTAssertEqual(TypeAheadEngine.text(fromResponse: Data(#"{"content":[{"type":"text","text":" world"}]}"#.utf8)), " world")
+        XCTAssertEqual(TypeAheadEngine.text(fromResponse: Data(#"{"content":[{"type":"text","text":"-"}]}"#.utf8)), "")
+    }
+}

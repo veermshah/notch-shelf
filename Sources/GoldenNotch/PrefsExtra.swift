@@ -49,6 +49,7 @@ extension Prefs {
         static let cleanLinkExtra = "cleanLinkExtra"
         static let snippetsEnabled = "snippetsEnabled"
         static let quitGuard = "quitGuard"
+        static let typeAhead = "typeAhead"
         static let graphCalcHotKey = "graphCalcHotKey"
         static let clipboardAutoClear = "clipboardAutoClear"
         static let plainPasteHotKey = "plainPasteHotKey"
@@ -271,6 +272,8 @@ extension Prefs {
     static var graphCalcHotKey: HotKeySpec? {
         HotKeySpec(stored: defaults.string(forKey: Extra.graphCalcHotKey) ?? graphCalcHotKeyDefault)
     }
+    /// Suggest the next words as you type; off until you turn it on (it sends what you're typing to Claude).
+    static var typeAhead: Bool { bool(Extra.typeAhead, default: false) }
     /// Command-Q only quits when held; off until you turn it on.
     static var quitGuard: Bool { bool(Extra.quitGuard, default: false) }
     /// Text snippets expand as you type; off until you turn it on.

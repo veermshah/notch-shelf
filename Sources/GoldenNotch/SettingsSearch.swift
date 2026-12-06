@@ -56,6 +56,7 @@ struct SettingsSearchItem: Identifiable {
         .init(title: "Clipboard ignored apps", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "password manager 1password"),
         .init(title: "Hold Command-Q to quit an app", page: .general, section: "snippets", sectionTitle: "Keyboard", keywords: "quit guard protection accident cmd q slow quit"),
         .init(title: "Shortcut for the graphing calculator", page: .general, section: "snippets", sectionTitle: "Keyboard", keywords: "calculator graph ti 84 math hotkey"),
+        .init(title: "Suggest the next words as you type", page: .general, section: "snippets", sectionTitle: "Autocomplete", keywords: "autocomplete copilot cotypist predict tab ghost text completion ai typing"),
         .init(title: "Text snippets", page: .general, section: "snippets", sectionTitle: "Text snippets", keywords: "snippet expand trigger abbreviation text replacement type espanso"),
         .init(title: "To-do list and Apple Reminders", page: .general, section: "todos", sectionTitle: "To-do list", keywords: "todo tasks reminders sync"),
         .init(title: "Count down to video calls", page: .general, section: "features", sectionTitle: "Meetings and devices", keywords: "zoom meet teams meeting"),
