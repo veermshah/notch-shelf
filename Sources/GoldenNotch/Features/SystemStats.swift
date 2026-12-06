@@ -223,9 +223,15 @@ final class SystemStats: ObservableObject {
         String(format: "%.1f GB", Double(bytes) / 1_073_741_824)
     }
 
-    static func thermalWord(_ state: ProcessInfo.ThermalState) -> String {
+    /// macOS only reports heat once it has started slowing the Mac down, so "nominal" doesn't mean
+    /// cool to the touch. Until then the battery's own thermometer says how warm the case is.
+    static func thermalWord(_ state: ProcessInfo.ThermalState, batteryCelsius: Double? = nil) -> String {
         switch state {
-        case .nominal: return "Cool"
+        case .nominal:
+            guard let batteryCelsius else { return "Normal" }
+            if batteryCelsius >= 41 { return "Hot" }
+            if batteryCelsius >= 36 { return "Warm" }
+            return batteryCelsius < 31 ? "Cool" : "Normal"
         case .fair: return "Warm"
         case .serious: return "Hot"
         case .critical: return "Very hot"

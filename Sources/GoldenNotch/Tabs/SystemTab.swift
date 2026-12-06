@@ -44,7 +44,7 @@ struct SystemTab: View {
             StatTile(title: "Network", symbol: "arrow.up.arrow.down", value: "↓ " + SystemStats.speed(stats.now.down),
                      detail: "↑ " + SystemStats.speed(stats.now.up) + (stats.now.ping.map { String(format: " · %.0f ms", $0) } ?? ""),
                      history: stats.downHistory, ceiling: nil, tint: ActivityTint.info.color())
-            StatTile(title: "Heat", symbol: "thermometer.medium", value: SystemStats.thermalWord(stats.now.thermal),
+            StatTile(title: "Heat", symbol: "thermometer.medium", value: SystemStats.thermalWord(stats.now.thermal, batteryCelsius: battery.state.temperatureCelsius),
                      detail: heatDetail, history: [], ceiling: nil, tint: heatTint)
         }
     }
@@ -58,7 +58,12 @@ struct SystemTab: View {
 
     private var heatTint: Color {
         switch stats.now.thermal {
-        case .nominal: return ActivityTint.good.color()
+        case .nominal:
+            switch SystemStats.thermalWord(.nominal, batteryCelsius: battery.state.temperatureCelsius) {
+            case "Hot": return ActivityTint.needsYou.color()
+            case "Warm": return ActivityTint.yellow.color()
+            default: return ActivityTint.good.color()
+            }
         case .fair: return ActivityTint.yellow.color()
         default: return ActivityTint.needsYou.color()
         }

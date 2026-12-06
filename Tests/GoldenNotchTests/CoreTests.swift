@@ -889,3 +889,14 @@ final class TypeAheadTests: XCTestCase {
         XCTAssertEqual(TypeAheadEngine.text(fromResponse: Data(#"{"content":[{"type":"text","text":"-"}]}"#.utf8)), "")
     }
 }
+
+final class HeatWordTests: XCTestCase {
+    func testAWarmCaseIsNotCalledCool() {
+        XCTAssertEqual(SystemStats.thermalWord(.nominal, batteryCelsius: 29), "Cool")
+        XCTAssertEqual(SystemStats.thermalWord(.nominal, batteryCelsius: 33), "Normal")
+        XCTAssertEqual(SystemStats.thermalWord(.nominal, batteryCelsius: 38), "Warm")
+        XCTAssertEqual(SystemStats.thermalWord(.nominal, batteryCelsius: 43), "Hot")
+        XCTAssertEqual(SystemStats.thermalWord(.nominal), "Normal")
+        XCTAssertEqual(SystemStats.thermalWord(.serious, batteryCelsius: 30), "Hot")
+    }
+}

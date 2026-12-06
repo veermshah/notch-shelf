@@ -233,6 +233,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard wanted != escapeRegistered else { return }
         if wanted {
             escapeRegistered = HotKeyCenter.shared.register(id: Self.escapeKeyID, keyCode: UInt32(kVK_Escape), modifiers: 0)
+            if !escapeRegistered { Log.warn("hotkey", "Couldn't claim Escape to stop Buddy") }
         } else {
             HotKeyCenter.shared.unregister(id: Self.escapeKeyID)
             escapeRegistered = false
@@ -253,6 +254,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func handleEscape(inNotch: Bool) -> Bool {
         if buddy.canBeStopped {
+            Log.info("buddy", "Escape: stopped")
             buddy.stopForEscape()
             return true
         }
