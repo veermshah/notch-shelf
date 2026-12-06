@@ -136,6 +136,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setUpStatusItem()
         battery.start()
         if !SnapshotMode.isActive { ClaudeUsage.shared.start() }
+        EnergyLog.shared.context = { [weak self] in self?.notchController?.whatIsShowing ?? "no notch window" }
+        EnergyLog.shared.start()
+        // Which permissions macOS has given this run: the first thing to check when a feature says it lacks one.
+        Log.info("permissions", "Accessibility \(AXIsProcessTrusted() ? "on" : "OFF"), Screen Recording \(CGPreflightScreenCaptureAccess() ? "on" : "OFF"), Buddy control \(Prefs.buddyControl ? "on" : "off")")
         weather.start()
         nowPlaying.start()
         NotificationCenter.default.addObserver(forName: .notchNote, object: nil, queue: .main) { [weak self] note in
@@ -329,10 +333,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updatePlainPasteHotKey()
         SnippetService.shared.update()
         QuitGuard.shared.update()
-        EnergyLog.shared.context = { [weak self] in self?.notchController?.whatIsShowing ?? "no notch window" }
-        EnergyLog.shared.start()
-        // Which permissions macOS has given this run: the first thing to check when a feature says it lacks one.
-        Log.info("permissions", "Accessibility \(AXIsProcessTrusted() ? "on" : "OFF"), Screen Recording \(CGPreflightScreenCaptureAccess() ? "on" : "OFF"), Buddy control \(Prefs.buddyControl ? "on" : "off")")
         TypeAheadService.shared.update()
         updateGraphCalcHotKey()
     }
