@@ -298,7 +298,7 @@ struct BatteryCard: View {
                         Text(battery.state.summary)
                             .font(.system(size: 13, weight: .semibold))
                             .lineLimit(1)
-                        Text(healthLine)
+                        Text(battery.state.milestoneLine() ?? healthLine)
                             .font(.system(size: 11))
                             .foregroundStyle(Theme.secondary)
                             .lineLimit(1)
@@ -307,7 +307,7 @@ struct BatteryCard: View {
                     Spacer(minLength: 0)
                 }
                 .frame(maxHeight: .infinity)
-                .help(battery.state.summary)
+                .help(battery.state.details())
             } else {
                 Label("On power adapter", systemImage: "powerplug.fill")
                     .font(.system(size: 12))

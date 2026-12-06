@@ -282,6 +282,8 @@ final class NotchWindowController: NSObject {
     /// Whether the suppression comes from a full screen app (a Claude Code request still shows then).
     private var suppressedByFullScreen = false
     private var lastSuppressionCheck = Date.distantPast
+    /// Just plugged in: waiting for macOS's charge estimate to announce the milestones.
+    private var pendingChargeNote = false
 
     var screenID: CGDirectDisplayID? {
         screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
@@ -762,9 +764,17 @@ final class NotchWindowController: NSObject {
 
     private func batteryChanged(_ state: BatteryMonitor.State) {
         defer { lastBattery = state }
+        // macOS takes a minute or so to estimate a charge; say when it will hit 80% and full once it knows.
+        if pendingChargeNote, !state.isPluggedIn { pendingChargeNote = false }
+        if pendingChargeNote, Prefs.batteryAlerts, state.isCharging, let line = state.milestoneLine() {
+            pendingChargeNote = false
+            showPeek(NotchActivity(symbol: "bolt.fill", text: "\(state.percent)%", tint: .green, wide: true,
+                                   level: Double(state.percent) / 100, detail: line, kind: .charging), for: 5)
+        }
         guard Prefs.batteryAlerts, state.hasBattery, let previous = lastBattery, previous.hasBattery else { return }
         if state.isPluggedIn && !previous.isPluggedIn {
             showPeek(NotchActivity(symbol: "bolt.fill", text: "\(state.percent)%", tint: .green, wide: true, level: Double(state.percent) / 100, kind: .charging), for: 3)
+            pendingChargeNote = true
         } else if !state.isPluggedIn {
             for threshold in [10, 20] where previous.percent > threshold && state.percent <= threshold {
                 showPeek(NotchActivity(symbol: "battery.25", text: "\(state.percent)%", tint: .red, wide: true, detail: "Low battery. \(state.summary)", kind: .lowBattery), for: 5)
