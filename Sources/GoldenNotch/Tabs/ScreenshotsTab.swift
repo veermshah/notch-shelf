@@ -155,6 +155,12 @@ struct ScreenshotTile: View {
                 Button("Copy Original") { store.copy(shot) }
             }
             Button("Choose What's Hidden…") { RedactionEditor.shared.show(shot, store: store) }
+            if store.hasOriginal(shot) {
+                Button("Restore Original") {
+                    store.restoreOriginal(shot)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { store.thumbnail(for: shot) { image = $0 } }
+                }
+            }
             Divider()
             Button("Quick Look") { ShelfQuickLook.shared.show(urls: [shot.url]) }
             Button("Open") { store.open(shot) }

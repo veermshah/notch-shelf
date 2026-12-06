@@ -300,6 +300,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Control-Option-K opens Search from anywhere.
     private static let searchKeyID: UInt32 = 9
     private var clipboardKey: HotKeySpec?
+    /// Your own shortcut for Take Screenshot (Settings, Screenshots).
+    private static let screenshotKeyID: UInt32 = 10
+    private var screenshotKey: HotKeySpec?
 
     /// The clipboard history shortcut, set in Settings; only while clipboard history is on.
     /// True while a new clipboard shortcut is being recorded, so the old one doesn't fire.
@@ -311,6 +314,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         HotKeyCenter.shared.unregister(id: Self.clipboardKeyID)
         clipboardKey = wanted
         if let wanted { HotKeyCenter.shared.register(id: Self.clipboardKeyID, keyCode: wanted.keyCode, modifiers: wanted.modifiers) }
+        updateScreenshotHotKey()
+    }
+
+    private func updateScreenshotHotKey() {
+        let wanted = recordingHotKey ? nil : Prefs.screenshotHotKey
+        guard wanted != screenshotKey else { return }
+        HotKeyCenter.shared.unregister(id: Self.screenshotKeyID)
+        screenshotKey = wanted
+        if let wanted, !HotKeyCenter.shared.register(id: Self.screenshotKeyID, keyCode: wanted.keyCode, modifiers: wanted.modifiers) {
+            Log.warn("hotkey", "The screenshot shortcut \(wanted.title) is taken by another app")
+        }
     }
 
     private func agentsChanged() {
@@ -337,6 +351,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if id == Self.searchKeyID {
             notchController?.showSearch()
+            return
+        }
+        if id == Self.screenshotKeyID {
+            ScreenshotTaker.take(.area)
             return
         }
         if id == Self.clipboardKeyID {

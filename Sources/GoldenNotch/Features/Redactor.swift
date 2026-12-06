@@ -3,8 +3,9 @@ import ImageIO
 import UniformTypeIdentifiers
 import Vision
 
-/// Hides private text in a screenshot before you share it: email addresses, phone, card and account
-/// numbers, keys and tokens, plus any words you list. The text is found on this Mac (Vision) and
+/// Hides private text in a screenshot before you share it: email addresses, phone, card, account and
+/// Social Security numbers, IBANs, keys and tokens, whatever follows a label like "Password:", plus
+/// any words you list. Money amounts are left alone. The text is found on this Mac (Vision) and
 /// covered with solid black, which can't be undone the way a blur can. Your original file is never changed.
 enum Redactor {
     /// One piece of text found in the picture. `rect` is in 0...1 with the origin at the top left.
@@ -19,6 +20,14 @@ enum Redactor {
     private static let email = try! NSRegularExpression(pattern: "[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", options: [.caseInsensitive])
     /// Phone, card and account numbers: 10 to 19 digits, with the usual separators.
     private static let longNumber = try! NSRegularExpression(pattern: "(?<![\\w.])\\+?\\d(?:[ ().-]{0,2}\\d){9,18}(?![\\w])")
+    /// US Social Security numbers written the usual way.
+    private static let ssn = try! NSRegularExpression(pattern: "(?<![\\w-])\\d{3}[- ]\\d{2}[- ]\\d{4}(?![\\w-])")
+    /// International bank account numbers.
+    private static let iban = try! NSRegularExpression(pattern: "\\b[A-Z]{2}\\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\\b")
+    /// Whatever follows a label like "Password:" or "CVV =" on the same line.
+    private static let labelled = try! NSRegularExpression(
+        pattern: "\\b(?:pass(?:word|code|phrase)?|passwd|pwd|pin|cvv2?|cvc2?|security code|ssn|social security(?: number| no\\.?)?|routing(?: number| no\\.?)?|account(?: number| no\\.?)?|acct(?: no\\.?)?|iban|swift|bic|secret(?: key)?|token|api[ _-]?key|access key|private key|exp(?:iry|ires|iration)?(?: date)?)\\s*[:=]\\s*(\\S+)",
+        options: [.caseInsensitive])
     private static let date = try! NSRegularExpression(pattern: "\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{4}")
 
     /// The parts of one line of text to hide. `keep` wins over everything; `always` adds your own words.
@@ -37,6 +46,15 @@ enum Redactor {
             // Dates and times are long runs of digits too.
             if date.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil { return }
             add(match.range)
+        }
+        ssn.enumerateMatches(in: line, range: whole) { match, _, _ in
+            if let match { add(match.range) }
+        }
+        iban.enumerateMatches(in: line, range: whole) { match, _, _ in
+            if let match { add(match.range) }
+        }
+        labelled.enumerateMatches(in: line, range: whole) { match, _, _ in
+            if let match, match.numberOfRanges > 1 { add(match.range(at: 1)) }
         }
         // Keys and tokens: one unbroken word that looks like a secret.
         var index = line.startIndex
@@ -247,6 +265,84 @@ extension ScreenshotStore {
                 objects.append(result.url as NSURL)
                 board.writeObjects(objects)
                 completion(result.hidden)
+            }
+        }
+    }
+}
+
+// MARK: Covering private text in a new screenshot as it is saved
+
+extension ScreenshotStore {
+    /// Untouched originals of screenshots that were covered, kept for a week.
+    private static var originalsFolder: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+        return base.appendingPathComponent("GoldenNotch/screenshot-originals", isDirectory: true)
+    }
+
+    private static func originalURL(for url: URL) -> URL {
+        originalsFolder.appendingPathComponent(url.lastPathComponent)
+    }
+
+    func hasOriginal(_ shot: Shot) -> Bool {
+        FileManager.default.fileExists(atPath: Self.originalURL(for: shot.url).path)
+    }
+
+    /// Covers private text in the file itself (PNG only, the format macOS saves). The original goes to
+    /// a private folder first; if that copy can't be made, the file is left alone. Calls back on the
+    /// main thread with whether the file changed.
+    func redactOnCapture(_ shot: Shot, completion: @escaping (Bool) -> Void) {
+        guard Prefs.redactOnCapture, shot.url.pathExtension.lowercased() == "png" else { completion(false); return }
+        Self.redactQueue.async {
+            let changed = Self.coverInPlace(shot.url)
+            DispatchQueue.main.async { completion(changed) }
+        }
+    }
+
+    private static func coverInPlace(_ url: URL) -> Bool {
+        guard let analysis = analysis(for: url) else { return false }
+        let hidden = analysis.regions.filter(\.sensitive).map(\.rect)
+        guard !hidden.isEmpty, let image = Redactor.load(url), let covered = Redactor.cover(hidden, in: image) else { return false }
+        let fm = FileManager.default
+        do {
+            try fm.createDirectory(at: originalsFolder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            let keep = originalURL(for: url)
+            try? fm.removeItem(at: keep)
+            try fm.copyItem(at: url, to: keep)
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: keep.path)
+            // Written over the same file (not swapped in), so its dates and screenshot tag stay.
+            let data = NSMutableData()
+            guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return false }
+            CGImageDestinationAddImage(destination, covered, nil)
+            guard CGImageDestinationFinalize(destination) else { return false }
+            try (data as Data).write(to: url)
+        } catch {
+            Log.error("screenshots", "Couldn't cover private text in a new screenshot: \(error.localizedDescription)")
+            return false
+        }
+        analyses[url] = nil
+        Log.info("screenshots", "Covered \(hidden.count) piece(s) of private text in a new screenshot")
+        return true
+    }
+
+    /// Puts the untouched original back.
+    func restoreOriginal(_ shot: Shot) {
+        Self.redactQueue.async { [weak self] in
+            let keep = Self.originalURL(for: shot.url)
+            guard let data = try? Data(contentsOf: keep), (try? data.write(to: shot.url)) != nil else { return }
+            try? FileManager.default.removeItem(at: keep)
+            Self.analyses[shot.url] = nil
+            DispatchQueue.main.async { self?.forgetThumbnail(shot) }
+        }
+    }
+
+    /// Originals older than a week are deleted.
+    static func cleanOriginals() {
+        redactQueue.async {
+            let fm = FileManager.default
+            for url in (try? fm.contentsOfDirectory(at: originalsFolder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+                let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                if Date().timeIntervalSince(date) > 7 * 86_400 { try? fm.removeItem(at: url) }
             }
         }
     }

@@ -188,6 +188,18 @@ final class RedactorTests: XCTestCase {
         XCTAssertEqual(hidden("Project Falcon launch", always: ["falcon"]), ["Falcon"])
     }
 
+    func testFindsFinancialAndLogin() {
+        XCTAssertEqual(hidden("SSN 123-45-6789 on file"), ["123-45-6789"])
+        XCTAssertEqual(hidden("Password: hunter2 saved"), ["hunter2"])
+        XCTAssertEqual(hidden("CVV: 123  Exp: 12/29"), ["123", "12/29"])
+        XCTAssertEqual(hidden("Routing number: 021000021"), ["021000021"])
+        XCTAssertEqual(hidden("Account: 12345678"), ["12345678"])
+        XCTAssertEqual(hidden("IBAN GB29 NWBK 6016 1331 9268 19"), ["GB29 NWBK 6016 1331 9268 19"])
+        XCTAssertEqual(hidden("API_KEY=abc123def"), ["abc123def"])
+        XCTAssertEqual(hidden("Your password must be at least 8 characters"), [])
+        XCTAssertEqual(hidden("Order 123-45 shipped, ref 2026-12"), [])
+    }
+
     func testLeavesOrdinaryTextAlone() {
         XCTAssertEqual(hidden("Meeting at 10:30 on 2026-12-05 19:23:59"), [])
         XCTAssertEqual(hidden("Version 1.2.3 build 4521, 64° and sunny"), [])

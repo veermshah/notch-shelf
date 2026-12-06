@@ -48,6 +48,8 @@ extension Prefs {
         static let cleanLinks = "cleanLinks"
         static let buddyWorkspaceID = "buddyWorkspaceID"
         static let redactShots = "redactShots"
+        static let redactOnCapture = "redactOnCapture"
+        static let screenshotHotKey = "screenshotHotKey"
         static let redactKeep = "redactKeep"
         static let redactAlways = "redactAlways"
     }
@@ -219,6 +221,10 @@ extension Prefs {
     static var shelfShake: Bool { bool(Extra.shelfShake, default: false) }
     /// Copying or dragging a screenshot out of the Shots tab hides private text (the file itself is untouched).
     static var redactShots: Bool { bool(Extra.redactShots, default: true) }
+    /// A new screenshot file has its private text covered as soon as it is saved (the original is kept a week).
+    static var redactOnCapture: Bool { bool(Extra.redactOnCapture, default: true) }
+    /// Your shortcut for Take Screenshot; none until you set one.
+    static var screenshotHotKey: HotKeySpec? { defaults.string(forKey: Extra.screenshotHotKey).flatMap(HotKeySpec.init(stored:)) }
     /// Text that is never hidden, and words that always are.
     static var redactKeep: [String] { list(Extra.redactKeep).map { $0.trimmingCharacters(in: .whitespaces) } }
     static var redactAlways: [String] { list(Extra.redactAlways).map { $0.trimmingCharacters(in: .whitespaces) } }

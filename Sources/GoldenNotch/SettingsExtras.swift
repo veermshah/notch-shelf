@@ -752,21 +752,77 @@ struct TodoSettings: View {
 struct ScreenshotPrivacySection: View {
     @AppStorage(Prefs.Extra.redactShots) private var redact = true
     @AppStorage(Prefs.Extra.redactKeep) private var keep = ""
+    @AppStorage(Prefs.Extra.redactOnCapture) private var onCapture = true
+    @AppStorage(Prefs.Extra.screenshotHotKey) private var hotKey = ""
     @AppStorage(Prefs.Extra.redactAlways) private var always = ""
 
     var body: some View {
         Section {
-            Toggle("Hide private text when you copy or drag a screenshot from the Shots tab", isOn: $redact)
-            Caption("Email addresses, phone, card and account numbers, and keys are covered in the copy you share. The text is found on this Mac and your original file is never changed. Right-click a screenshot for Copy Original or to choose what's hidden by hand.")
+            HotKeyRow(title: "Shortcut to take a screenshot", stored: $hotKey)
+            Toggle("Hide private text in new screenshots as they are saved", isOn: $onCapture)
+            Caption("Email addresses, phone, card, account and Social Security numbers, keys, and whatever follows a label like \"Password:\" are covered with solid black. The text is found on this Mac. The untouched original is kept for a week: right-click the screenshot in the Shots tab and choose Restore Original.")
+            Toggle("Also when you copy or drag an older screenshot from the Shots tab", isOn: $redact)
             TextField("Never hide", text: $keep, prompt: Text("support@example.com, example.com"))
-                .disabled(!redact)
+                .disabled(!redact && !onCapture)
             TextField("Always hide", text: $always, prompt: Text("your name, a project name"))
-                .disabled(!redact)
+                .disabled(!redact && !onCapture)
             Caption("Separate entries with commas.")
         } header: {
             Text("Screenshots")
         }
         .onChange(of: keep) { _ in ScreenshotStore.forgetAnalyses() }
         .onChange(of: always) { _ in ScreenshotStore.forgetAnalyses() }
+    }
+}
+
+/// Click, press keys, done: records one global shortcut. Empty means none.
+struct HotKeyRow: View {
+    let title: String
+    @Binding var stored: String
+    @State private var recording = false
+    @State private var monitor: Any?
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(recording ? "Press the keys you want, or Esc to cancel" : "Click to set it. It needs Control, Option or Command.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button {
+                recording ? stop() : start()
+            } label: {
+                Text(recording ? "Press a shortcut…" : (HotKeySpec(stored: stored)?.title ?? "None"))
+                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    .frame(minWidth: 90)
+            }
+            if !stored.isEmpty {
+                Button("Clear") { stored = "" }
+            }
+        }
+        .onDisappear(perform: stop)
+    }
+
+    private func start() {
+        recording = true
+        NotificationCenter.default.post(name: HotKeySpec.recording, object: true)
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == 53 { stop(); return nil }
+            if let spec = HotKeySpec(event: event) {
+                stored = spec.stored
+                stop()
+                return nil
+            }
+            NSSound.beep()
+            return nil
+        }
+    }
+
+    private func stop() {
+        if recording { NotificationCenter.default.post(name: HotKeySpec.recording, object: false) }
+        recording = false
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
     }
 }

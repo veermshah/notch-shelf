@@ -42,6 +42,7 @@ final class ScreenshotStore: ObservableObject {
         if started, current == folder { scan(); return }
         started = true
         Self.cleanRedactedCopies()
+        Self.cleanOriginals()
         folder = current
         watch(current)
         scan()
@@ -89,6 +90,11 @@ final class ScreenshotStore: ObservableObject {
             if let image { self?.thumbnails.setObject(image, forKey: shot.url as NSURL) }
             DispatchQueue.main.async { completion(image) }
         }
+    }
+
+    func forgetThumbnail(_ shot: Shot) {
+        thumbnails.removeObject(forKey: shot.url as NSURL)
+        objectWillChange.send()
     }
 
     // MARK: Finding them
@@ -162,7 +168,11 @@ final class ScreenshotStore: ObservableObject {
                 // Pop up the newest one if it was just taken (not on the first look at the folder).
                 if let newest = recent.first {
                     if let seen = self.newestSeen, newest.date > seen, Date().timeIntervalSince(newest.date) < 60 {
-                        self.onNewShot?(newest)
+                        // Cover private text in the new file first, so what pops up is already safe.
+                        self.redactOnCapture(newest) { [weak self] changed in
+                            if changed { self?.forgetThumbnail(newest) }
+                            self?.onNewShot?(newest)
+                        }
                     }
                     self.newestSeen = max(self.newestSeen ?? .distantPast, newest.date)
                 } else if self.newestSeen == nil {
