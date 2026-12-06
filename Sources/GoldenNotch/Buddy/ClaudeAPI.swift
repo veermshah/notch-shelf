@@ -45,13 +45,16 @@ enum ClaudeAPI {
 
     static func makeRequest(apiKey: String, model: String, system: String, cachedContext: String? = nil, messages: [[String: Any]],
                             effort: String = "low", tools: [[String: Any]] = []) throws -> URLRequest {
-        var systemValue: Any = system
-        if let cachedContext, !cachedContext.isEmpty {
-            systemValue = [
-                ["type": "text", "text": cachedContext, "cache_control": ["type": "ephemeral"]],
-                ["type": "text", "text": system],
-            ]
+        // The parts that stay the same come first and are marked for caching: GoldenNotch's own guide
+        // (the same for every question), then the guide for the app in front.
+        var blocks: [[String: Any]] = []
+        for context in [SelfGuide.text, cachedContext] {
+            if let context, !context.isEmpty {
+                blocks.append(["type": "text", "text": context, "cache_control": ["type": "ephemeral"]])
+            }
         }
+        var systemValue: Any = system
+        if !blocks.isEmpty { systemValue = blocks + [["type": "text", "text": system]] }
         var body: [String: Any] = [
             "model": model,
             "max_tokens": 16000,

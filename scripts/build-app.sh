@@ -25,6 +25,8 @@ APP="$ROOT/build/$APP_NAME.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/$EXECUTABLE" "$APP/Contents/MacOS/$EXECUTABLE"
+# Buddy answers questions about GoldenNotch from this.
+cp "$ROOT/README.md" "$APP/Contents/Resources/GoldenNotchGuide.md"
 
 # Sparkle (in-app updates) ships as a framework next to the binary; it goes in Contents/Frameworks.
 SPARKLE="$( (find "$BIN_DIR" -maxdepth 2 -name Sparkle.framework -type d 2>/dev/null; find .build/artifacts -path '*macos*' -name Sparkle.framework -type d 2>/dev/null) | head -1 || true)"

@@ -501,3 +501,14 @@ final class KokoroVoiceTests: XCTestCase {
         XCTAssertTrue(args.contains("--sid=3"))
     }
 }
+
+final class SelfGuideTests: XCTestCase {
+    func testOnlyThePartsAboutUsingTheAppAreKept() {
+        let readme = "# GoldenNotch\nIntro\n## Buddy (Claude)\nHold keys\n## Making a release\nSecret steps\n## Shortcuts\nControl-Option-N"
+        let kept = SelfGuide.trim(readme)
+        XCTAssertTrue(kept.contains("Hold keys"))
+        XCTAssertTrue(kept.contains("Control-Option-N"))
+        XCTAssertFalse(kept.contains("Secret steps"))
+        XCTAssertEqual(SelfGuide.trim(readme, limit: 5).count, 5)
+    }
+}
