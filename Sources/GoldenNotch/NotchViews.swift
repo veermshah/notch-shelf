@@ -486,33 +486,27 @@ struct TopBar: View {
         let side: CGFloat = max(free / 2, 0)
         HStack(spacing: 0) {
             // One button opens every section as a grid; Search sits beside it (Control-Option-K).
-            HStack(spacing: 6) {
-                SectionsButton(model: model)
+            // The first sections, one click away, for as many as fit beside the notch; the rest are in the grid.
+            let quick = TopBar.quickSections(model.pages, side: side - (model.showingSections ? 40 : 0), current: model.tab)
+            HStack(spacing: 5) {
+                SectionsButton(model: model, showsName: quick.isEmpty)
                 if model.tabs.contains(.search) {
                     Button {
                         withAnimation(Motion.spring(response: 0.35, dampingFraction: 0.82)) { model.tab = .search }
                         model.searchFocusRequest += 1
                     } label: {
                         Image(systemName: "magnifyingglass")
-                            .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(model.tab == .search ? Color.white : Color(white: 0.7))
-                        .frame(width: 26, height: 22)
-                        .background(Capsule().fill(Color.white.opacity(model.tab == .search ? 0.16 : 0.08)))
-                        .contentShape(Capsule())
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(model.tab == .search ? Color.white : Color(white: 0.7))
+                            .frame(width: 32, height: 26)
+                            .background(Capsule().fill(Color.white.opacity(model.tab == .search ? 0.16 : 0.08)))
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .help("Search apps, files, commands and every part of GoldenNotch (Control-Option-K)")
                     .accessibilityLabel("Search")
                 }
-                // The first few sections, one click away, for as many as fit beside the notch.
-                let room = side - 16 - 150
-                let quick = Array(model.pages.prefix(max(0, min(5, Int(room / 27)))))
-                if quick.count > 1 {
-                    HStack(spacing: 1) {
-                        ForEach(quick) { tab in QuickSectionButton(model: model, tab: tab) }
-                    }
-                    .padding(.leading, 2)
-                }
+                ForEach(quick) { tab in QuickSectionButton(model: model, tab: tab) }
             }
             .padding(.leading, 16)
             .frame(width: side, alignment: .leading)
@@ -526,7 +520,25 @@ struct TopBar: View {
     }
 }
 
-/// A small icon in the top bar that jumps straight to one of the first sections.
+extension TopBar {
+    static let quickWidth: CGFloat = 32
+    static let quickGap: CGFloat = 5
+
+    /// The sections that get their own icon: as many of the first ones as fit in `side`, the width
+    /// between the panel's edge and the notch, after the grid and search buttons.
+    /// The open section always has an icon: when it isn't one of the first, it takes the last place.
+    static func quickSections(_ pages: [NotchTab], side: CGFloat, current: NotchTab? = nil) -> [NotchTab] {
+        // Edge padding, the grid button, the search button and a little air before the notch.
+        let room = side - 16 - 34 - quickGap - quickWidth - quickGap - 10
+        let count = max(0, Int((room + quickGap) / (quickWidth + quickGap)))
+        guard count > 1 else { return [] }
+        var quick = Array(pages.prefix(count))
+        if let current, pages.contains(current), !quick.contains(current) { quick[quick.count - 1] = current }
+        return quick
+    }
+}
+
+/// An icon in the top bar that jumps straight to one of the first sections.
 struct QuickSectionButton: View {
     @ObservedObject var model: NotchViewModel
     let tab: NotchTab
@@ -541,9 +553,9 @@ struct QuickSectionButton: View {
             }
         } label: {
             Image(systemName: tab.symbol)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(Color.white.opacity(current ? 1 : (hovering ? 0.9 : 0.5)))
-                .frame(width: 26, height: 22)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Color.white.opacity(current ? 1 : (hovering ? 0.95 : 0.6)))
+                .frame(width: TopBar.quickWidth, height: 26)
                 .background(Capsule().fill(Color.white.opacity(current ? 0.16 : (hovering ? 0.09 : 0))))
                 .contentShape(Rectangle())
         }
@@ -557,6 +569,8 @@ struct QuickSectionButton: View {
 /// The open section's name; a click swaps the section for a grid of all of them.
 struct SectionsButton: View {
     @ObservedObject var model: NotchViewModel
+    /// False when the open section is already lit among the quick icons.
+    var showsName = true
     @State private var hovering = false
 
     var body: some View {
@@ -565,15 +579,18 @@ struct SectionsButton: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: model.showingSections ? "chevron.left" : "square.grid.2x2.fill")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .frame(width: 12)
-                Text(model.showingSections ? "Back" : model.tab.shortTitle)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .lineLimit(1)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .frame(width: 14)
+                // The name only when the open section has no icon of its own in the bar.
+                if model.showingSections || showsName {
+                    Text(model.showingSections ? "Back" : model.tab.shortTitle)
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                }
             }
             .foregroundStyle(Color.white.opacity(hovering || model.showingSections ? 1 : 0.85))
             .padding(.horizontal, 10)
-            .frame(height: 22)
+            .frame(height: 26)
             .background(Capsule().fill(Color.white.opacity(model.showingSections ? 0.18 : (hovering ? 0.13 : 0.08))))
             .contentShape(Capsule())
         }
@@ -745,7 +762,7 @@ private struct StatusCluster: View {
     }
 
     var body: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 4) {
             if Prefs.privacyDot, model.micInUse || model.cameraInUse {
                 PrivacyDot()
                     .help(model.cameraInUse ? "The camera is on" : "The microphone is on")
@@ -762,7 +779,7 @@ private struct StatusCluster: View {
                     .help("Timer, \(timer.displayText) left")
             }
             Button { ScreenshotTaker.take(.area) } label: {
-                Image(systemName: "camera.viewfinder").foregroundStyle(Color(white: 0.55))
+                Image(systemName: "camera.viewfinder").foregroundStyle(Color(white: 0.6)).barIcon()
             }
             .buttonStyle(.plain)
             .help("Take a screenshot of an area")
@@ -774,9 +791,9 @@ private struct StatusCluster: View {
             }
             Button { caffeinate.toggle() } label: {
                 if caffeinate.isActive {
-                    Label("Awake", systemImage: "mug.fill")
+                    Label("Awake", systemImage: "mug.fill").font(.system(size: 12, weight: .medium)).frame(height: 26).contentShape(Rectangle())
                 } else {
-                    Image(systemName: "mug").foregroundStyle(Color(white: 0.55))
+                    Image(systemName: "mug").foregroundStyle(Color(white: 0.6)).barIcon()
                 }
             }
             .buttonStyle(.plain)
@@ -790,14 +807,16 @@ private struct StatusCluster: View {
             Button(action: { model.isPinned.toggle() }) {
                 Image(systemName: "pin.fill")
                     .rotationEffect(.degrees(model.isPinned ? 0 : 45))
-                    .foregroundStyle(model.isPinned ? Color.white : Color(white: 0.55))
+                    .foregroundStyle(model.isPinned ? Color.white : Color(white: 0.6))
+                    .barIcon()
             }
             .buttonStyle(.plain)
             .help(model.isPinned ? "Unpin panel" : "Keep panel open")
             .accessibilityLabel(model.isPinned ? "Unpin panel" : "Keep panel open")
             Button(action: openSettings) {
                 Image(systemName: "gearshape.fill")
-                    .foregroundStyle(Color(white: 0.55))
+                    .foregroundStyle(Color(white: 0.6))
+                    .barIcon()
             }
             .buttonStyle(.plain)
             .help("Settings")
@@ -809,7 +828,8 @@ private struct StatusCluster: View {
             }
             Button(action: { NSApp.terminate(nil) }) {
                 Image(systemName: "power")
-                    .foregroundStyle(Color(white: 0.55))
+                    .foregroundStyle(Color(white: 0.6))
+                    .barIcon()
             }
             .buttonStyle(.plain)
             .help("Quit GoldenNotch (Command-Q)")
@@ -822,6 +842,15 @@ private struct StatusCluster: View {
 }
 
 /// A small battery icon with the percent, green while charging.
+extension View {
+    /// A top bar icon big enough to hit without aiming: the whole 28 by 26 point box takes the click.
+    func barIcon() -> some View {
+        font(.system(size: 14, weight: .regular))
+            .frame(width: 28, height: 26)
+            .contentShape(Rectangle())
+    }
+}
+
 struct BatteryGlyph: View {
     let state: BatteryMonitor.State
 

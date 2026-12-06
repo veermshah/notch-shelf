@@ -470,3 +470,17 @@ final class PomodoroTests: XCTestCase {
         XCTAssertNil(timer.pomodoro)
     }
 }
+
+final class TopBarTests: XCTestCase {
+    func testQuickIconsFillTheRoomBesideTheNotch() {
+        let pages = NotchTab.allCases.filter { $0 != .search }
+        XCTAssertEqual(TopBar.quickSections(pages, side: 320).count, 6)
+        XCTAssertGreaterThan(TopBar.quickSections(pages, side: 420).count, 6)
+        XCTAssertTrue(TopBar.quickSections(pages, side: 120).isEmpty)
+        XCTAssertEqual(TopBar.quickSections(pages, side: 320).first, .home)
+        // A section further along still gets an icon, in the last place.
+        let last = pages[pages.count - 1]
+        XCTAssertEqual(TopBar.quickSections(pages, side: 320, current: last).last, last)
+        XCTAssertEqual(TopBar.quickSections(pages, side: 320, current: last).count, 6)
+    }
+}
