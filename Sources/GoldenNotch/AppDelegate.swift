@@ -436,6 +436,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         agents.requests.forEach { agents.askInTerminal($0) }
     }
 
+    @objc private func takeScreenshot() { ScreenshotTaker.take(.area) }
+
     @objc private func openSearch() { notchController?.showSearch() }
 
     /// Puts the app's log and macOS's crash reports for it in a folder on the Desktop.
@@ -466,6 +468,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let pin = addItem(to: menu, title: "Keep Panel Open", action: #selector(togglePinned), key: "")
         pinItem = pin
         addItem(to: menu, title: "Search…  ⌃⌥K", action: #selector(openSearch), key: "")
+        addItem(to: menu, title: "Take Screenshot", action: #selector(takeScreenshot), key: "")
         addItem(to: menu, title: "Add Files to Shelf…", action: #selector(addFiles), key: "")
         addItem(to: menu, title: "Paste to Shelf", action: #selector(pasteToShelf), key: "")
         addItem(to: menu, title: "Clear Shelf", action: #selector(clearShelf), key: "")

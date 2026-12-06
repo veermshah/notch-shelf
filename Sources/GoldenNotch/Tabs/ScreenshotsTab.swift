@@ -14,6 +14,25 @@ struct ScreenshotsTab: View {
                     CardTitle(text: store.shots.isEmpty ? "Screenshots" : "Screenshots · \(store.shots.count)", symbol: "camera.viewfinder")
                     Spacer()
                     Button {
+                        ScreenshotTaker.take(.area)
+                    } label: {
+                        Label("Take Screenshot", systemImage: "camera.viewfinder")
+                    }
+                    .buttonStyle(PillButtonStyle(prominent: true))
+                    .help("Drag over the part of the screen you want. Same as Command-Shift-4.")
+                    Menu {
+                        Button("Area to Clipboard") { ScreenshotTaker.take(.areaToClipboard) }
+                        Button("A Window") { ScreenshotTaker.take(.window) }
+                        Button("Recording and More Options…") { ScreenshotTaker.take(.options) }
+                    } label: {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 9, weight: .bold))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Other ways to capture")
+                    Button {
                         store.openFolder()
                     } label: {
                         Label(store.folder.lastPathComponent, systemImage: "folder")

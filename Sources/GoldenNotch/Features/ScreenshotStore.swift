@@ -192,3 +192,43 @@ final class ScreenshotStore: ObservableObject {
         return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
 }
+
+// MARK: Taking a screenshot
+
+/// One-click screenshots with macOS's own tool, so there's no shortcut to remember.
+enum ScreenshotTaker {
+    enum Mode { case area, areaToClipboard, window, options }
+
+    /// Starts macOS's capture. The picture is saved where your screenshots normally go
+    /// (or copied, for the clipboard mode), exactly as with Command-Shift-4.
+    static func take(_ mode: Mode) {
+        // Let the notch close first, so it isn't in the way of the crosshair.
+        NotificationCenter.default.post(name: .notchDismiss, object: nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            if mode == .options {
+                // The Screenshot toolbar (Command-Shift-5): record, timer, where to save.
+                NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Screenshot.app"))
+                return
+            }
+            var arguments = ["-i"]
+            if mode == .window { arguments.append("-W") }
+            if mode == .areaToClipboard {
+                arguments.append("-c")
+            } else {
+                let stamp = Date().formatted(.iso8601.year().month().day().dateSeparator(.dash))
+                    + " at " + Date().formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits)).replacingOccurrences(of: ":", with: ".")
+                let file = ScreenshotStore.saveFolder().appendingPathComponent("Screenshot \(stamp).png")
+                arguments.append(file.path)
+            }
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            process.arguments = arguments
+            do {
+                try process.run()
+                Log.info("screenshot", "Capture started")
+            } catch {
+                Log.error("screenshot", "Couldn't start screencapture: \(error.localizedDescription)")
+            }
+        }
+    }
+}

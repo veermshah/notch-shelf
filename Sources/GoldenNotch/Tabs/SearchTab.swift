@@ -126,6 +126,18 @@ struct SearchTab: View {
         case "timerStop":
             services.timer.cancel()
             finish()
+        case "shot":
+            launcher.reset()
+            ScreenshotTaker.take(.area)
+        case "shotCopy":
+            launcher.reset()
+            ScreenshotTaker.take(.areaToClipboard)
+        case "shotWindow":
+            launcher.reset()
+            ScreenshotTaker.take(.window)
+        case "shotOptions":
+            launcher.reset()
+            ScreenshotTaker.take(.options)
         case "settings":
             finish()
             openSettings()
