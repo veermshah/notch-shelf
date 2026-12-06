@@ -64,7 +64,7 @@ final class BuddyController: NSObject, ObservableObject {
 
     /// Talking, working on an answer, or walking you through steps: what Escape stops.
     var canBeStopped: Bool {
-        synthesizer.isSpeaking || ElevenLabsVoice.shared.isSpeaking || phase == .thinking || phase == .answering || walkthrough != nil
+        synthesizer.isSpeaking || ElevenLabsVoice.shared.isSpeaking || phase == .thinking || phase == .answering || walkthrough != nil || controlling
     }
 
     /// Escape: stops the voice, any answer still coming and the pointer on screen.
@@ -85,11 +85,11 @@ final class BuddyController: NSObject, ObservableObject {
     private var lastExchange = Date.distantPast
     private var waitingForFinalTranscript = false
 
-    private struct CaptureTarget {
-        let displayID: CGDirectDisplayID
-        let frame: CGRect
-        let pixelSize: CGSize
-    }
+    private typealias CaptureTarget = ComputerInput.Geometry
+
+    /// Buddy is using the mouse and keyboard for you right now.
+    @Published private(set) var controlling = false
+    private var controlSession: ComputerSession?
 
     override init() {
         let config = URLSessionConfiguration.ephemeral
@@ -255,6 +255,8 @@ final class BuddyController: NSObject, ObservableObject {
         }
         speech.stop()
         transcript = ""
+        if controlling { Log.info("buddy", "Control stopped") }
+        controlling = false
         isCapturingScreen = false
         isReadingWindow = false
         synthesizer.stopSpeaking(at: .immediate)
@@ -294,7 +296,17 @@ final class BuddyController: NSObject, ObservableObject {
         phase = .thinking
         notice = nil
 
-        let target = (Prefs.buddyIncludeScreen && attachedImage == nil) ? captureTarget() : nil
+        // It asked "shall I send it?" a moment ago: this is the answer.
+        if Prefs.buddyControl, attachedImage == nil, let waiting = controlSession, waiting.awaitingReply,
+           Date().timeIntervalSince(waiting.lastActivity) < 180 {
+            turns.append(Turn(isUser: false, text: ""))
+            phase = .answering
+            task = Task { [weak self] in await self?.control(waiting, text: text, isReply: true) }
+            return
+        }
+        controlSession = nil
+
+        let target = (Prefs.buddyIncludeScreen && attachedImage == nil) ? captureTarget(sharp: true) : nil
         let app = Prefs.buddyAppContext ? AppContext.current(includeTitle: Prefs.buddyWindowTitle) : nil
         if let index = turns.indices.last {
             turns[index].appName = app?.name
@@ -338,8 +350,12 @@ final class BuddyController: NSObject, ObservableObject {
         if #available(macOS 14.0, *) {
             if let target, attachedImage == nil {
                 isCapturingScreen = true
-                if let image = try? await ScreenCapture.capture(displayID: target.displayID, size: target.pixelSize) {
-                    imageData = ScreenCapture.jpegData(image)
+                do {
+                    let image = try await ScreenCapture.capture(displayID: target.displayID, size: target.pixelSize)
+                    imageData = ScreenCapture.jpegData(image, quality: 0.8)
+                    Log.info("buddy", "Screenshot attached, \(Int(target.pixelSize.width)) by \(Int(target.pixelSize.height)), \((imageData?.count ?? 0) / 1024) KB")
+                } catch {
+                    Log.warn("buddy", "Couldn't capture the screen: \(error.localizedDescription)")
                 }
                 isCapturingScreen = false
             }
@@ -357,13 +373,25 @@ final class BuddyController: NSObject, ObservableObject {
         content.append(["type": "text", "text": question])
         let messages = history + [["role": "user", "content": content]]
         let usedTarget = (imageData != nil && attachedImage == nil) ? target : nil
-        let system = Self.systemPrompt(imageSize: usedTarget?.pixelSize, circled: attachedImage != nil, app: app, window: snapshot)
+        var system = Self.systemPrompt(imageSize: usedTarget?.pixelSize, circled: attachedImage != nil, app: app, window: snapshot)
+        if let usedTarget {
+            let spot = usedTarget.pixel(CGEvent(source: nil)?.location ?? .zero, primaryHeight: ComputerInput.primaryHeight)
+            system += "\n\nTheir pointer is at \(Int(spot.x)), \(Int(spot.y)) in the screenshot. When they say \"this\" or \"here\", they usually mean what is under or next to the pointer. Read the screenshot closely, small text included, before you answer, and name the exact things you see."
+        }
+        // Offered only when you turned it on and macOS lets GoldenNotch send input.
+        let canControl = Prefs.buddyControl && attachedImage == nil && AXIsProcessTrusted()
+        if canControl {
+            system += "\n\nIf they ask you to do something on their Mac for them, call use_computer and say nothing else. If they ask a question or how to do something, answer as usual."
+        }
 
         do {
             let guideContext = guide.map {
                 "Guide to this app, kept on their Mac by GoldenNotch: its menus, its bundled help, and recipes (steps that worked for them before). Use it when it fits; it may be out of date, and the screen wins when they disagree.\n\n" + $0
             }
-            let request = try ClaudeAPI.makeRequest(apiKey: apiKey, model: model, system: system, cachedContext: guideContext, messages: messages)
+            let request = try ClaudeAPI.makeRequest(
+                apiKey: apiKey, model: model, system: system, cachedContext: guideContext, messages: messages,
+                effort: imageData != nil ? "medium" : "low", tools: canControl ? [ClaudeAPI.useComputerTool] : []
+            )
             let (bytes, response) = try await session.bytes(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if status != 200 {
@@ -379,6 +407,7 @@ final class BuddyController: NSObject, ObservableObject {
             phase = .answering
             var full = ""
             var stopReason: String?
+            var wantsControl = false
             for try await line in bytes.lines {
                 if Task.isCancelled { return }
                 switch ClaudeAPI.parse(line: line) {
@@ -387,11 +416,22 @@ final class BuddyController: NSObject, ObservableObject {
                     setLastAnswer(Self.visibleText(full))
                 case .stop(let reason)?:
                     stopReason = reason
+                case .toolUse(let name)?:
+                    if name == "use_computer" { wantsControl = true }
                 case .error(let message)?:
                     throw BuddyError.api(message)
                 case nil:
                     break
                 }
+            }
+            if wantsControl, full.isEmpty, captureTarget(sharp: false) == nil {
+                full = "I can't see your screen yet, so I can't do that for you."
+            }
+            if wantsControl, canControl, let geometry = captureTarget(sharp: false) {
+                let job = ComputerSession(apiKey: apiKey, model: model, geometry: geometry, urlSession: session)
+                controlSession = job
+                await control(job, text: question, isReply: false)
+                return
             }
             finish(full: full, stopReason: stopReason, target: usedTarget, snapshot: snapshot)
         } catch {
@@ -405,6 +445,36 @@ final class BuddyController: NSObject, ObservableObject {
                 notice = "Couldn't reach Claude: \(error.localizedDescription)"
             }
             Log.error("buddy", "Question failed: \(notice ?? "")")
+            phase = .idle
+            onShowPanel?()
+        }
+    }
+
+    /// Runs a "do it for me" job and reports what happened.
+    private func control(_ job: ComputerSession, text: String, isReply: Bool) async {
+        controlling = true
+        Log.info("buddy", isReply ? "Control: carrying on after your answer" : "Control: started")
+        job.onStatus = { [weak self] status in self?.setLastAnswer(status) }
+        do {
+            let said = isReply ? try await job.reply(text) : try await job.run(text)
+            guard !Task.isCancelled else { return }
+            controlling = false
+            lastExchange = Date()
+            setLastAnswer(said)
+            phase = .idle
+            Log.info("buddy", "Control: finished (\(said.count) characters)")
+            onAnswered?()
+            if Prefs.buddySpeak { speak(said) }
+        } catch {
+            controlling = false
+            guard !Task.isCancelled, !(error is CancellationError) else { return }
+            if let last = turns.last, !last.isUser { turns.removeLast() }
+            if case ComputerSession.Failure.api(let message) = error {
+                notice = message
+            } else {
+                notice = "Couldn't reach Claude: \(error.localizedDescription)"
+            }
+            Log.error("buddy", "Control failed: \(notice ?? "")")
             phase = .idle
             onShowPanel?()
         }
@@ -568,7 +638,9 @@ final class BuddyController: NSObject, ObservableObject {
         return Array(result.suffix(12))
     }
 
-    private func captureTarget() -> CaptureTarget? {
+    /// `sharp` sends as much detail as Claude takes (for reading small text); otherwise about one pixel
+    /// per point, which is plenty for clicking and costs less over many screenshots.
+    private func captureTarget(sharp: Bool = false) -> CaptureTarget? {
         guard #available(macOS 14.0, *) else { return nil }
         guard ScreenAccess.allowed() else {
             notice = "Asking without the screen. To let Claude see it, \(ScreenAccess.howToAllow)."
@@ -580,12 +652,16 @@ final class BuddyController: NSObject, ObservableObject {
             return nil
         }
         let frame = screen.frame
-        let scale = min(1, 1568 / max(frame.width, frame.height))
-        return CaptureTarget(
-            displayID: CGDirectDisplayID(number.uint32Value),
-            frame: frame,
-            pixelSize: CGSize(width: (frame.width * scale).rounded(), height: (frame.height * scale).rounded())
-        )
+        var pixelSize: CGSize
+        if sharp {
+            let native = screen.backingScaleFactor
+            let fitted = ComputerInput.fittedSize(width: Int(frame.width * native), height: Int(frame.height * native))
+            pixelSize = CGSize(width: fitted.width, height: fitted.height)
+        } else {
+            let scale = min(1, 1568 / max(frame.width, frame.height))
+            pixelSize = CGSize(width: (frame.width * scale).rounded(), height: (frame.height * scale).rounded())
+        }
+        return CaptureTarget(displayID: CGDirectDisplayID(number.uint32Value), frame: frame, pixelSize: pixelSize)
     }
 
     // MARK: Speech output (on-device)

@@ -61,6 +61,7 @@ struct SettingsSearchItem: Identifiable {
         .init(title: "Claude API key", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "key anthropic"),
         .init(title: "Buddy model", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "opus sonnet haiku"),
         .init(title: "Buddy voice", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "read aloud speech premium zoe ava samantha elevenlabs clicky natural"),
+        .init(title: "Let Buddy use the mouse and keyboard", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "computer use control click type do it for me agent operator"),
         .init(title: "Show Buddy beside the pointer", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "clicky cursor companion bubble follow pointer"),
         .init(title: "Workspace ID", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "api key organization workspace claude max credits anthropic"),
         .init(title: "Let Claude see the screen", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "screenshot pointer"),

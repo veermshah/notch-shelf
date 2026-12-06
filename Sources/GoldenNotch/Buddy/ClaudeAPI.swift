@@ -25,7 +25,26 @@ enum ClaudeAPI {
 
     /// `cachedContext` (an app guide) goes first in the system prompt and is marked for prompt caching,
     /// so repeat questions about the same app cost less.
-    static func makeRequest(apiKey: String, model: String, system: String, cachedContext: String? = nil, messages: [[String: Any]]) throws -> URLRequest {
+    /// The headers every request needs.
+    static func baseRequest(apiKey: String) -> URLRequest {
+        var request = baseRequest(apiKey: apiKey)
+        return request
+    }
+
+    /// Offered to Claude when you let Buddy control this Mac: calling it hands the job to the computer tools.
+    static let useComputerTool: [String: Any] = [
+        "name": "use_computer",
+        "description": "Take over this Mac's mouse and keyboard and do the task for them. Call it only when they ask you to do something on their Mac (open, click, type, fill in, move, change a setting). Don't call it when they ask a question or ask how to do something.",
+        "input_schema": [
+            "type": "object",
+            "properties": ["task": ["type": "string", "description": "The task, in their words."]],
+            "required": ["task"],
+            "additionalProperties": false,
+        ] as [String: Any],
+    ]
+
+    static func makeRequest(apiKey: String, model: String, system: String, cachedContext: String? = nil, messages: [[String: Any]],
+                            effort: String = "low", tools: [[String: Any]] = []) throws -> URLRequest {
         var systemValue: Any = system
         if let cachedContext, !cachedContext.isEmpty {
             systemValue = [
@@ -39,9 +58,9 @@ enum ClaudeAPI {
             "stream": true,
             "system": systemValue,
             "messages": messages,
-            // A quick, conversational helper: low effort keeps answers fast.
-            "output_config": ["effort": "low"],
+            "output_config": ["effort": effort],
         ]
+        if !tools.isEmpty { body["tools"] = tools }
 
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
@@ -62,6 +81,8 @@ enum ClaudeAPI {
 
     enum Event {
         case text(String)
+        /// Claude called a tool with this name.
+        case toolUse(String)
         case stop(String)
         case error(String)
     }
@@ -80,6 +101,11 @@ enum ClaudeAPI {
                delta["type"] as? String == "text_delta",
                let text = delta["text"] as? String {
                 return .text(text)
+            }
+        case "content_block_start":
+            if let block = object["content_block"] as? [String: Any], block["type"] as? String == "tool_use",
+               let name = block["name"] as? String {
+                return .toolUse(name)
             }
         case "message_delta":
             if let delta = object["delta"] as? [String: Any],

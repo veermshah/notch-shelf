@@ -719,7 +719,9 @@ final class NotchWindowController: NSObject {
         // With Buddy shown beside the pointer, "Listening" and "Thinking" appear there, not at the notch.
         // What Buddy can see (the screen, a window) is always shown here.
         let beside = Prefs.buddyCompanion
-        if buddy.phase == .listening, !beside {
+        if buddy.controlling {
+            candidates.append(NotchActivity(symbol: "cursorarrow.motionlines", text: "Buddy is in control · Esc stops", tint: .privacy, wide: true, kind: .buddy))
+        } else if buddy.phase == .listening, !beside {
             candidates.append(NotchActivity(symbol: "mic.fill", text: "Listening", tint: .privacy, wide: true, kind: .buddy))
         } else if buddy.isReadingWindow {
             candidates.append(NotchActivity(symbol: "macwindow", text: "Reading this window", tint: .privacy, wide: true, kind: .buddy))

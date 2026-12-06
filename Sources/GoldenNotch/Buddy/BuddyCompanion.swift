@@ -20,7 +20,7 @@ final class BuddyCompanion {
     private var follow: Timer?
     private var watchers: Set<AnyCancellable> = []
     private var hideWork: DispatchWorkItem?
-    static let size = CGSize(width: 340, height: 150)
+    static let size = CGSize(width: 340, height: 176)
 
     init(buddy: BuddyController) {
         self.buddy = buddy
@@ -39,7 +39,7 @@ final class BuddyCompanion {
         case .thinking: return (.thinking, "")
         case .answering: return (.answering, tail(lastAnswer ?? ""))
         case .idle:
-            if let notice, !notice.isEmpty { return (.notice, notice) }
+            if let notice, !notice.isEmpty { return (.notice, String(notice.prefix(240))) }
             return nil
         }
     }
@@ -124,6 +124,15 @@ final class BuddyCompanion {
         }
     }
 
+    /// For rendered screenshots: the bubble with a long answer in it.
+    static func preview(_ text: String) -> some View {
+        let state = State()
+        state.mode = .answering
+        state.text = tail(text)
+        state.shown = true
+        return BuddyCompanionView(state: state).frame(width: size.width, height: size.height)
+    }
+
     private func makePanel() -> NSPanel {
         let panel = NSPanel(contentRect: CGRect(origin: .zero, size: Self.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .screenSaver
@@ -140,7 +149,7 @@ final class BuddyCompanion {
     }
 }
 
-private struct BuddyCompanionView: View {
+struct BuddyCompanionView: View {
     @ObservedObject var state: BuddyCompanion.State
 
     private var tint: Color { Color(red: 1.0, green: 0.78, blue: 0.22) }
@@ -175,14 +184,14 @@ private struct BuddyCompanionView: View {
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(Color.white.opacity(state.mode == .listening ? 0.8 : 0.96))
                     .lineSpacing(1.5)
+                    .lineLimit(7)
+                    .truncationMode(.head)
                     .fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.leading)
             }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .frame(maxWidth: 300, alignment: .leading)
-        .fixedSize(horizontal: true, vertical: false)
         .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.black.opacity(0.9)))
         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(tint.opacity(0.35), lineWidth: 1))
         .shadow(color: .black.opacity(0.35), radius: 8, y: 3)

@@ -402,3 +402,38 @@ final class BuddyCompanionTests: XCTestCase {
         XCTAssertEqual(BuddyCompanion.tail("short"), "short")
     }
 }
+
+final class ComputerInputTests: XCTestCase {
+    func testScreenshotSizesMatchClaudesLimits() {
+        // Within the limits: unchanged.
+        XCTAssertTrue(ComputerInput.fittedSize(width: 1512, height: 982) == (1512, 982))
+        // The documented example on the standard tier.
+        XCTAssertTrue(ComputerInput.fittedSize(width: 1920, height: 1080, maxEdge: 1568, maxTokens: 1568) == (1456, 819))
+        XCTAssertTrue(ComputerInput.fittedSize(width: 1075, height: 1520, maxEdge: 1568, maxTokens: 1568) == (924, 1307))
+        // A Retina MacBook screen is shrunk to fit the high-resolution limits.
+        let big = ComputerInput.fittedSize(width: 3024, height: 1964)
+        XCTAssertLessThanOrEqual(big.width, 2576)
+        XCTAssertLessThanOrEqual(((big.width + 27) / 28) * ((big.height + 27) / 28), 4784)
+        XCTAssertGreaterThan(big.width, 2300)
+    }
+
+    func testKeyNames() {
+        XCTAssertEqual(ComputerInput.keyPress("Return")?.code, 36)
+        let save = ComputerInput.keyPress("cmd+s")
+        XCTAssertEqual(save?.code, 1)
+        XCTAssertEqual(save?.flags, .maskCommand)
+        XCTAssertEqual(ComputerInput.keyPress("super+shift+Tab")?.flags, [.maskCommand, .maskShift])
+        XCTAssertEqual(ComputerInput.keyPress("ctrl+Up")?.code, 126)
+        XCTAssertEqual(ComputerInput.keyPress("A")?.flags, .maskShift)
+        XCTAssertNil(ComputerInput.keyPress("cmd+nonsense"))
+    }
+
+    func testScreenshotPixelsMapToTheScreen() {
+        // A second display to the right of a 1512 by 982 main one, shown at half size in the screenshot.
+        let geometry = ComputerInput.Geometry(displayID: 1, frame: CGRect(x: 1512, y: -98, width: 1920, height: 1080), pixelSize: CGSize(width: 960, height: 540))
+        let point = geometry.eventPoint(CGPoint(x: 480, y: 270), primaryHeight: 982)
+        XCTAssertEqual(point.x, 2472)
+        XCTAssertEqual(point.y, 540)
+        XCTAssertEqual(geometry.pixel(point, primaryHeight: 982), CGPoint(x: 480, y: 270))
+    }
+}

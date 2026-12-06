@@ -47,6 +47,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.Key.buddyModel) private var buddyModel = ClaudeAPI.defaultModel
     @AppStorage(Prefs.Key.buddySpeak) private var buddySpeak = true
     @AppStorage(Prefs.Extra.buddyCompanion) private var buddyCompanion = true
+    @AppStorage(Prefs.Extra.buddyControl) private var buddyControl = false
     @AppStorage(Prefs.Key.buddyIncludeScreen) private var buddyIncludeScreen = true
     @AppStorage(Prefs.Key.buddyAppContext) private var buddyAppContext = true
     @AppStorage(Prefs.Key.buddyWindowTitle) private var buddyWindowTitle = true
@@ -363,6 +364,15 @@ struct SettingsView: View {
             .sheet(isPresented: $showGuides) { AppGuidesSheet() }
             Toggle("Circle to search (Control-Option-S)", isOn: $circleSearch)
             Toggle("Show Buddy beside the pointer while you talk to it", isOn: $buddyCompanion)
+            Toggle("Let Buddy use the mouse and keyboard when you ask it to do something", isOn: $buddyControl)
+            if buddyControl {
+                Text(AXIsProcessTrusted()
+                     ? "Say what you want done (\"open Notes and start a list\"). Buddy works on your real Mac, with a screenshot sent to Claude after each step. It asks before sending, buying or deleting. Press Escape to stop it at any moment."
+                     : "This needs Accessibility: turn on GoldenNotch in System Settings, Privacy & Security, Accessibility.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Toggle("Read answers aloud (on-device voice)", isOn: $buddySpeak)
             if buddySpeak { BuddyVoiceSettings() }
             Text("Hold Control and Option to talk, let go to ask. Or type in the Buddy tab. Each question is billed to your Anthropic API account. Reading buttons and menus sends their names and shortcuts, never what you typed, and skips password fields. The app and version make answers match what's on your screen; a window title can name a document or website, so turn that off if you'd rather not send it. Apps on the clipboard's ignore list never send a title.")

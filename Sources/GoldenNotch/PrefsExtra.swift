@@ -52,6 +52,7 @@ extension Prefs {
         static let screenshotHotKey = "screenshotHotKey"
         static let projectionHotKey = "projectionHotKey"
         static let buddyCompanion = "buddyCompanion"
+        static let buddyControl = "buddyControl"
         static let redactKeep = "redactKeep"
         static let redactAlways = "redactAlways"
     }
@@ -229,6 +230,8 @@ extension Prefs {
     static var screenshotHotKey: HotKeySpec? { defaults.string(forKey: Extra.screenshotHotKey).flatMap(HotKeySpec.init(stored:)) }
     /// Buddy shows beside the pointer while you talk to it (what it hears, thinking, the answer).
     static var buddyCompanion: Bool { bool(Extra.buddyCompanion, default: true) }
+    /// Buddy may use the mouse and keyboard when you ask it to do something. Off until you turn it on.
+    static var buddyControl: Bool { bool(Extra.buddyControl, default: false) }
     /// Command-Shift-P unless you change it. Kept in step with the Settings row's starting value.
     static let projectionHotKeyDefault = "35:768"
     /// Your shortcut for the Extend / Mirror picker. Only registered while a second display is connected.
