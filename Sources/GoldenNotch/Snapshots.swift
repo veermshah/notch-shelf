@@ -347,6 +347,15 @@ enum SnapshotRenderer {
             day.cacheRead = k * 30_000
             return day
         }, limits: .init(session: 0.42, sessionResets: now.addingTimeInterval(7200), week: 0.18, weekResets: now.addingTimeInterval(4 * 86400), fetchedAt: now))
+        CodexUsage.shared.preview([40, 0, 95, 130, 20, 0, 75].enumerated().map { offset, k in
+            var day = CodexUsage.Day(date: Calendar.current.date(byAdding: .day, value: offset - 6, to: startOfToday) ?? startOfToday)
+            day.replies = k / 4
+            day.tokens = k * 2_600
+            return day
+        }, limits: .init(list: [
+            .init(used: 0.31, windowMinutes: 300, resets: now.addingTimeInterval(3 * 3600 + 900)),
+            .init(used: 0.78, windowMinutes: 10080, resets: now.addingTimeInterval(2 * 86400 + 5 * 3600)),
+        ], plan: "plus", asOf: now.addingTimeInterval(-240)))
         TodoStore.shared.preview([
             .init(title: "Send the demo video to the team"),
             .init(title: "Book a dentist appointment"),

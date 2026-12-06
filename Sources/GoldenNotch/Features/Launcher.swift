@@ -369,6 +369,7 @@ extension NotchTab {
         case .agents: return "claude code permission agents"
         case .mirror: return "camera webcam check"
         case .buddy: return "ask claude ai assistant question"
+        case .usage: return "claude openai codex chatgpt limits tokens plan quota session week"
         case .search: return "find launch"
         }
     }
@@ -390,6 +391,7 @@ extension NotchTab {
         case .agents: return "Claude Code sessions and requests"
         case .mirror: return "Check your camera before a call"
         case .buddy: return "Ask Claude about your screen"
+        case .usage: return "Claude and OpenAI plan limits and the week's tokens"
         case .search: return "Apps, files, sums and commands"
         }
     }

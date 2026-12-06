@@ -45,8 +45,11 @@ struct NotchRootView: View {
         .shadow(color: .black.opacity(model.isExpanded ? 0.55 : 0), radius: 16, y: 8)
         .contentShape(Rectangle())
         .onTapGesture {
-            // With hover-to-open turned off, a click opens it.
-            if !model.isExpanded { model.requestExpand?() }
+            // With hover-to-open turned off, a click opens it. A click on your Claude usage opens Usage.
+            if !model.isExpanded {
+                if model.activity?.kind == .claude, model.tabs.contains(.usage) { model.tab = .usage }
+                model.requestExpand?()
+            }
         }
         .onDrop(of: [UTType.fileURL], isTargeted: $model.isDropTargeted) { providers in
             services.shelf.add(providers: providers)
@@ -496,6 +499,8 @@ struct ExpandedView: View {
             MirrorTab()
         case .buddy:
             BuddyTab(buddy: services.buddy, model: model, openSettings: openSettings)
+        case .usage:
+            UsageTab(claude: ClaudeUsage.shared, codex: CodexUsage.shared)
         }
     }
 
@@ -523,7 +528,7 @@ struct TopBar: View {
             // Then the sections in your order, one click away: as many as fit left of the notch, and
             // more to its right, before the status icons. The rest are in the grid.
             let room = side - (model.showingSections ? 40 : 0)
-            let fit = TopBar.fit(model.pages, side: room, statusWidth: statusWidth)
+            let fit = TopBar.fit(model.pages, side: room, statusWidth: statusWidth, current: model.tab)
             let split = TopBar.quickSplit(model.pages, side: room, statusWidth: statusWidth, current: model.tab, width: fit.width, gap: fit.gap)
             let quick = split.left
             HStack(spacing: fit.gap) {
@@ -605,8 +610,10 @@ extension TopBar {
     /// The icon width and gap to use: the roomiest that still gives Controls and System an icon,
     /// down to a floor where icons would get hard to hit. Wide status icons (a running timer, Awake)
     /// squeeze the icons instead of pushing those two into the grid.
-    static func fit(_ pages: [NotchTab], side: CGFloat, statusWidth: CGFloat) -> (width: CGFloat, gap: CGFloat) {
-        let wanted = (pages.lastIndex { $0 == .controls || $0 == .system } ?? -1) + 1
+    static func fit(_ pages: [NotchTab], side: CGFloat, statusWidth: CGFloat, current: NotchTab? = nil) -> (width: CGFloat, gap: CGFloat) {
+        var wanted = (pages.lastIndex { $0 == .controls || $0 == .system } ?? -1) + 1
+        // A later section that is open takes a place of its own, not System's.
+        if let current, let index = pages.firstIndex(of: current), index >= wanted { wanted += 1 }
         var width = quickWidth
         while true {
             let gap: CGFloat = width >= 26 ? quickGap : (width >= 22 ? 2 : 1)

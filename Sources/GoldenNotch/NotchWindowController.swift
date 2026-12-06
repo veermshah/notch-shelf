@@ -21,6 +21,8 @@ enum NotchTab: String, CaseIterable, Identifiable {
     case system
     case mirror
     case buddy
+    /// Claude and OpenAI plan limits and the week's use.
+    case usage
     // Last, so turning it on adds an icon at the end instead of shifting the others.
     case agents
 
@@ -43,6 +45,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .agents: return "chevron.left.forwardslash.chevron.right"
         case .mirror: return "web.camera"
         case .buddy: return "sparkles"
+        case .usage: return "chart.bar.xaxis"
         }
     }
 
@@ -64,6 +67,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .agents: return "Claude"
         case .mirror: return "Mirror"
         case .buddy: return "Buddy"
+        case .usage: return "Usage"
         }
     }
 
@@ -84,6 +88,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
         case .agents: return "Claude Code"
         case .mirror: return "Camera check"
         case .buddy: return "Buddy (Claude)"
+        case .usage: return "Claude and OpenAI usage"
         }
     }
 }
@@ -249,6 +254,8 @@ final class NotchViewModel: ObservableObject {
     /// Sections with more to read than fits the usual panel get a taller one, and only while they
     /// need it: Buddy once there is a conversation, Agents while Claude is waiting on an answer.
     static func contentHeight(for tab: NotchTab, roomy: Set<NotchTab>) -> CGFloat {
+        // Usage always has two rings, a chart and totals to fit.
+        if tab == .usage { return 268 }
         guard roomy.contains(tab) else { return contentHeight }
         switch tab {
         case .buddy: return 320

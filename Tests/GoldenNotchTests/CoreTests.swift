@@ -962,3 +962,52 @@ final class EnergyLogTests: XCTestCase {
         XCTAssertGreaterThan(reading?.memoryMB ?? 0, 1)
     }
 }
+
+final class CodexUsageTests: XCTestCase {
+    private func line(_ time: String, input: Int, cached: Int, output: Int, used: Double? = nil, resets: Double = 4_000_000_000) -> String {
+        let rates = used.map { "{\"primary\":{\"used_percent\":\($0),\"window_minutes\":10080,\"resets_at\":\(resets)},\"secondary\":null,\"plan_type\":\"plus\"}" } ?? "null"
+        return "{\"timestamp\":\"\(time)\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":\(input),\"cached_input_tokens\":\(cached),\"output_tokens\":\(output)}},\"rate_limits\":\(rates)}}"
+    }
+
+    func testReadsTokenCountsAndLimitsAndSkipsOtherLines() {
+        let text = ["{\"type\":\"message\",\"payload\":{\"text\":\"token_count is a word here\"}}",
+                    line("2026-12-06T00:07:18.328Z", input: 1000, cached: 400, output: 61, used: 4.0)].joined(separator: "\n")
+        let events = CodexUsage.events(in: text)
+        XCTAssertEqual(events.count, 1)
+        XCTAssertEqual(events.first?.total, 661)
+        XCTAssertEqual(events.first?.limits?.list.first?.used ?? 0, 0.04, accuracy: 0.0001)
+        XCTAssertEqual(events.first?.limits?.list.first?.label, "Week")
+        XCTAssertEqual(events.first?.limits?.plan, "plus")
+    }
+
+    func testRunningTotalsBecomeDailyAmounts() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = ISO8601DateFormatter().date(from: "2026-12-06T12:00:00Z")!
+        let session = CodexUsage.events(in: [
+            line("2026-12-05T10:00:00.000Z", input: 100, cached: 0, output: 50),
+            line("2026-12-05T10:05:00.000Z", input: 100, cached: 0, output: 50),
+            line("2026-12-06T09:00:00.000Z", input: 300, cached: 0, output: 150, used: 12),
+        ].joined(separator: "\n"))
+        let summary = CodexUsage.summarize([session], now: now, calendar: calendar)
+        XCTAssertEqual(summary.days.count, 7)
+        XCTAssertEqual(summary.days[5].tokens, 150)
+        XCTAssertEqual(summary.days[5].replies, 1, "A repeated total adds nothing")
+        XCTAssertEqual(summary.days[6].tokens, 300)
+        XCTAssertEqual(summary.limits?.list.first?.used ?? 0, 0.12, accuracy: 0.0001)
+    }
+
+    func testALimitPastItsResetIsEmptyAgain() {
+        let now = ISO8601DateFormatter().date(from: "2026-12-06T12:00:00Z")!
+        let session = CodexUsage.events(in: line("2026-12-01T09:00:00.000Z", input: 10, cached: 0, output: 5, used: 80, resets: now.timeIntervalSince1970 - 60))
+        XCTAssertEqual(CodexUsage.summarize([session], now: now).limits?.list.first?.used, 0)
+    }
+
+    func testResetWording() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertEqual(UsageSummary.resetText(now.addingTimeInterval(2 * 3600 + 14 * 60), now: now), "resets in 2h 14m")
+        XCTAssertEqual(UsageSummary.resetText(now.addingTimeInterval(3 * 86400 + 4 * 3600), now: now), "resets in 3d 4h")
+        XCTAssertEqual(UsageSummary.resetText(now.addingTimeInterval(12 * 60), now: now), "resets in 12m")
+        XCTAssertNil(UsageSummary.resetText(nil, now: now))
+    }
+}
