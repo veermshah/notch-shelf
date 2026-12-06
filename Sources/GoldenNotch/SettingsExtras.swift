@@ -454,6 +454,9 @@ struct ClipboardSection: View {
     @AppStorage(Prefs.Extra.clipboardInNotch) private var inNotch = false
     @AppStorage(Prefs.Extra.clipboardKeepDays) private var keepDays = 0
     @AppStorage(Prefs.Extra.cleanLinks) private var cleanLinks = false
+    @AppStorage(Prefs.Extra.cleanLinkExtra) private var cleanExtra = ""
+    @AppStorage(Prefs.Extra.clipboardAutoClear) private var autoClear = 0.0
+    @AppStorage(Prefs.Extra.plainPasteHotKey) private var plainHotKey = ""
     @AppStorage(Prefs.Extra.clipboardIgnoredApps) private var ignoredStored: String = ClipboardHistory.defaultIgnoredApps.joined(separator: ",")
     @State private var recording = false
     @State private var monitor: Any?
@@ -464,6 +467,18 @@ struct ClipboardSection: View {
     var body: some View {
         Section {
             Toggle("Clean copied links (removes tracking tags like utm_source and fbclid)", isOn: $cleanLinks)
+            if cleanLinks {
+                TextField("Also remove these tags", text: $cleanExtra, prompt: Text("ref, source"))
+                    .padding(.leading, 18)
+            }
+            HotKeyRow(title: "Shortcut to paste as plain text", stored: $plainHotKey)
+            Picker("Empty the clipboard", selection: $autoClear) {
+                Text("Never").tag(0.0)
+                Text("30 seconds after copying").tag(30.0)
+                Text("2 minutes after copying").tag(120.0)
+                Text("10 minutes after copying").tag(600.0)
+            }
+            if autoClear > 0 { Caption("Also emptied when the screen locks. Your clipboard history is kept.") }
             Toggle("Keep clipboard history", isOn: $enabled)
             Toggle("Keep history after quitting, restarts and updates", isOn: $persist)
                 .disabled(!enabled)

@@ -176,6 +176,10 @@ final class ClipboardHistory: ObservableObject {
         RunLoop.main.add(poll, forMode: .common)
         timer = poll
         pruneOld()
+        // With "Empty the clipboard" on, locking the screen empties it too.
+        DistributedNotificationCenter.default().addObserver(forName: NSNotification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+            if Prefs.clipboardAutoClear > 0 { self?.clearSystemClipboard() }
+        }
         let hourly = Timer(timeInterval: 3600, repeats: true) { [weak self] _ in self?.pruneOld() }
         hourly.tolerance = 300
         RunLoop.main.add(hourly, forMode: .common)
@@ -555,10 +559,33 @@ final class ClipboardHistory: ObservableObject {
     /// A copied link was just cleaned (the notch shows a small note).
     var onLinkCleaned: (() -> Void)?
 
+    private var autoClear: DispatchWorkItem?
+
+    /// "Empty the clipboard" setting: clears it a while after a copy, unless something newer was copied.
+    private func scheduleAutoClear(after count: Int) {
+        autoClear?.cancel()
+        autoClear = nil
+        let delay = Prefs.clipboardAutoClear
+        guard delay > 0 else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard NSPasteboard.general.changeCount == count else { return }
+            self?.clearSystemClipboard()
+        }
+        autoClear = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// Empties the system clipboard without recording that as a new copy.
+    func clearSystemClipboard() {
+        NSPasteboard.general.clearContents()
+        lastChangeCount = NSPasteboard.general.changeCount
+    }
+
     private func poll() {
         let count = pasteboard.changeCount
         guard count != lastChangeCount else { return }
         lastChangeCount = count
+        scheduleAutoClear(after: count)
 
         // "Clean copied links": a link you just copied loses its tracking tags before you paste it.
         // Skips password managers and anything they mark as concealed, like the history does.

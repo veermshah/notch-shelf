@@ -56,6 +56,14 @@ final class Launcher: ObservableObject {
         .init(id: "trash", title: "Open Trash", subtitle: "Finder", symbol: "trash", words: "bin deleted"),
         .init(id: "downloads", title: "Open Downloads", subtitle: "Finder", symbol: "arrow.down.circle", words: "folder files"),
         .init(id: "systemSettings", title: "System Settings", subtitle: "macOS", symbol: "gear", words: "preferences control panel"),
+        .init(id: "cleanLink", title: "Clean Copied Link", subtitle: "Removes tracking tags from the link on the clipboard", symbol: "link", words: "url utm tracking strip clean"),
+        .init(id: "pastePlain", title: "Paste as Plain Text", subtitle: "Pastes the clipboard without formatting", symbol: "textformat", words: "paste plain unformatted match style"),
+        .init(id: "darkMode", title: "Switch Dark or Light Mode", subtitle: "macOS appearance", symbol: "circle.lefthalf.filled", words: "dark light appearance theme night"),
+        .init(id: "desktopIcons", title: "Hide or Show Desktop Icons", subtitle: "Finder", symbol: "menubar.dock.rectangle", words: "desktop icons clean screen share presentation"),
+        .init(id: "hiddenFiles", title: "Show or Hide Hidden Files", subtitle: "Finder", symbol: "eye", words: "hidden dotfiles invisible finder"),
+        .init(id: "emptyTrash", title: "Empty Trash", subtitle: "Asks first", symbol: "trash.slash", words: "bin delete empty"),
+        .init(id: "lock", title: "Lock Screen", subtitle: "System", symbol: "lock", words: "lock away password"),
+        .init(id: "quitAll", title: "Quit All Apps", subtitle: "Asks first; Finder and GoldenNotch stay", symbol: "xmark.circle", words: "close everything quit apps"),
         .init(id: "diagnostics", title: "Export Diagnostics", subtitle: "Logs and crash reports to the Desktop", symbol: "stethoscope", words: "log bug crash report"),
     ]
 

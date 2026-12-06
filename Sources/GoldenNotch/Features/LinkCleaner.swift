@@ -3,6 +3,11 @@ import Foundation
 /// Strips tracking tags (utm_source, fbclid and friends) from a copied link, so what you paste is
 /// just the address. Works on this Mac; nothing is looked up.
 enum LinkCleaner {
+    /// Your own tag names from Settings ("ref, source"), lowercased.
+    static func names(from stored: String) -> Set<String> {
+        Set(stored.split(whereSeparator: { ",; \n".contains($0) }).map { $0.lowercased() }.filter { !$0.isEmpty })
+    }
+
     /// Removed on every site.
     private static let trackers: Set<String> = [
         "fbclid", "gclid", "gclsrc", "dclid", "gbraid", "wbraid", "msclkid", "yclid", "twclid", "ttclid",
@@ -39,8 +44,11 @@ enum LinkCleaner {
         let shareSites = ["youtube.com", "youtu.be", "spotify.com", "music.apple.com"]
         let isShareSite = shareSites.contains { host == $0 || host.hasSuffix("." + $0) }
 
+        let own = Prefs.cleanLinkExtraNames
         let kept = items.filter { item in
             let name = item.name.lowercased()
+            if own.contains(name) { return false }
+            if name == "kw", isShareSite { return false }
             if hostRules.contains(name) { return false }
             if siteOnly.contains(name) { return !isShareSite }
             if trackers.contains(name) { return false }

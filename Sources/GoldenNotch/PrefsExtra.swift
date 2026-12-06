@@ -46,6 +46,9 @@ extension Prefs {
         static let shelfShake = "shelfShake"
         static let shakeSquare = "shakeSquare"
         static let cleanLinks = "cleanLinks"
+        static let cleanLinkExtra = "cleanLinkExtra"
+        static let clipboardAutoClear = "clipboardAutoClear"
+        static let plainPasteHotKey = "plainPasteHotKey"
         static let buddyWorkspaceID = "buddyWorkspaceID"
         static let redactShots = "redactShots"
         static let redactOnCapture = "redactOnCapture"
@@ -258,6 +261,12 @@ extension Prefs {
     }
     /// Remove tracking tags from links as you copy them (off by default: it changes what's on the clipboard).
     static var cleanLinks: Bool { bool(Extra.cleanLinks, default: false) }
+    /// Extra tag names of your own to remove from links.
+    static var cleanLinkExtraNames: Set<String> { LinkCleaner.names(from: defaults.string(forKey: Extra.cleanLinkExtra) ?? "") }
+    /// Seconds after a copy before the clipboard is emptied; 0 is never.
+    static var clipboardAutoClear: Double { defaults.double(forKey: Extra.clipboardAutoClear) }
+    /// Your shortcut for Paste as Plain Text; none until you set one.
+    static var plainPasteHotKey: HotKeySpec? { defaults.string(forKey: Extra.plainPasteHotKey).flatMap(HotKeySpec.init(stored:)) }
     /// A shake opens a small drop square beside the pointer instead of the shelf in the notch.
     static var shakeSquare: Bool { bool(Extra.shakeSquare, default: true) }
     static var lowDeviceBattery: Double { defaults.object(forKey: Extra.lowDeviceBattery) as? Double ?? 20 }

@@ -324,6 +324,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         clipboardKey = wanted
         if let wanted { HotKeyCenter.shared.register(id: Self.clipboardKeyID, keyCode: wanted.keyCode, modifiers: wanted.modifiers) }
         updateScreenshotHotKey()
+        updatePlainPasteHotKey()
+    }
+
+    private static let plainPasteKeyID: UInt32 = 12
+    private var plainPasteKey: HotKeySpec?
+
+    private func updatePlainPasteHotKey() {
+        let wanted = recordingHotKey ? nil : Prefs.plainPasteHotKey
+        guard wanted != plainPasteKey else { return }
+        HotKeyCenter.shared.unregister(id: Self.plainPasteKeyID)
+        plainPasteKey = wanted
+        if let wanted { HotKeyCenter.shared.register(id: Self.plainPasteKeyID, keyCode: wanted.keyCode, modifiers: wanted.modifiers) }
     }
 
     private static let projectionKeyID: UInt32 = 11
@@ -376,6 +388,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if id == Self.searchKeyID {
             notchController?.showSearch()
+            return
+        }
+        if id == Self.plainPasteKeyID {
+            // A moment for the shortcut's own keys to come up, so they don't mix into the paste.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { QuickToggles.pastePlain() }
             return
         }
         if id == Self.projectionKeyID {

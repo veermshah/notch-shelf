@@ -46,6 +46,8 @@ struct SettingsSearchItem: Identifiable {
         .init(title: "Shortcut to choose Extend or Mirror", page: .general, section: "projection", sectionTitle: "Second display", keywords: "projector project windows p command shift p monitor external display duplicate hotkey"),
         .init(title: "Hide private text in screenshots", page: .general, section: "screenshots", sectionTitle: "Screenshots", keywords: "redact redaction blur censor email phone key card never hide always hide"),
         .init(title: "Clean copied links", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "url tracking utm fbclid link clean strip"),
+        .init(title: "Shortcut to paste as plain text", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "paste plain unformatted match style hotkey"),
+        .init(title: "Empty the clipboard after a while", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "auto clear clipboard lock privacy timeout"),
         .init(title: "Keep clipboard history", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "copy paste history"),
         .init(title: "Keep history after quitting", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "clipboard restart update save"),
         .init(title: "Clipboard shortcut", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "hotkey keybind keyboard change record control option v window middle notch raycast"),

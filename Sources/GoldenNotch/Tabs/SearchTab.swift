@@ -176,6 +176,31 @@ struct SearchTab: View {
         case "diagnostics":
             finish()
             Log.exportDiagnostics()
+        case "cleanLink":
+            finish()
+            QuickToggles.cleanCopiedLink()
+        case "pastePlain":
+            finish()
+            // After the panel has closed and the app you were in is in front again.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { QuickToggles.pastePlain() }
+        case "darkMode":
+            finish()
+            QuickToggles.toggleDarkMode()
+        case "desktopIcons":
+            finish()
+            QuickToggles.toggleDesktopIcons()
+        case "hiddenFiles":
+            finish()
+            QuickToggles.toggleHiddenFiles()
+        case "emptyTrash":
+            finish()
+            QuickToggles.emptyTrash()
+        case "lock":
+            finish()
+            QuickToggles.lockScreen()
+        case "quitAll":
+            finish()
+            QuickToggles.quitAllApps()
         default:
             break
         }

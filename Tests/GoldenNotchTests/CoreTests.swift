@@ -588,3 +588,23 @@ final class TopBarSplitTests: XCTestCase {
         XCTAssertEqual((withCurrent.left + withCurrent.right).last, last)
     }
 }
+
+final class QuickToggleTests: XCTestCase {
+    func testQuitAllLeavesFinderGoldenNotchAndBackgroundApps() {
+        let apps: [(bundleID: String?, regular: Bool, isSelf: Bool)] = [
+            ("com.apple.finder", true, false), ("com.apple.Safari", true, false),
+            ("com.veermshah.brimstash", true, true), ("com.example.helper", false, false),
+        ]
+        XCTAssertEqual(QuickToggles.quittable(apps), [1])
+    }
+
+    func testYourOwnLinkTagsAreParsed() {
+        XCTAssertEqual(LinkCleaner.names(from: "Ref, source;campaign  x"), ["ref", "source", "campaign", "x"])
+        XCTAssertTrue(LinkCleaner.names(from: "  ").isEmpty)
+    }
+
+    func testYouTubeKeywordTagIsRemoved() {
+        XCTAssertEqual(LinkCleaner.clean("https://www.youtube.com/watch?v=abc&kw=shoes"), "https://www.youtube.com/watch?v=abc")
+        XCTAssertNil(LinkCleaner.clean("https://example.com/search?kw=shoes"))
+    }
+}
