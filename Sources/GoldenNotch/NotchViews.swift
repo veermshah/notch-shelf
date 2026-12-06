@@ -504,6 +504,15 @@ struct TopBar: View {
                     .help("Search apps, files, commands and every part of GoldenNotch (Control-Option-K)")
                     .accessibilityLabel("Search")
                 }
+                // The first few sections, one click away, for as many as fit beside the notch.
+                let room = side - 16 - 150
+                let quick = Array(model.pages.prefix(max(0, min(5, Int(room / 27)))))
+                if quick.count > 1 {
+                    HStack(spacing: 1) {
+                        ForEach(quick) { tab in QuickSectionButton(model: model, tab: tab) }
+                    }
+                    .padding(.leading, 2)
+                }
             }
             .padding(.leading, 16)
             .frame(width: side, alignment: .leading)
@@ -514,6 +523,34 @@ struct TopBar: View {
                 .padding(.trailing, 16)
                 .frame(width: side, alignment: .trailing)
         }
+    }
+}
+
+/// A small icon in the top bar that jumps straight to one of the first sections.
+struct QuickSectionButton: View {
+    @ObservedObject var model: NotchViewModel
+    let tab: NotchTab
+    @State private var hovering = false
+
+    var body: some View {
+        let current = model.tab == tab && !model.showingSections
+        Button {
+            withAnimation(Motion.spring(response: 0.35, dampingFraction: 0.85)) {
+                model.tab = tab
+                model.showingSections = false
+            }
+        } label: {
+            Image(systemName: tab.symbol)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(Color.white.opacity(current ? 1 : (hovering ? 0.9 : 0.5)))
+                .frame(width: 26, height: 22)
+                .background(Capsule().fill(Color.white.opacity(current ? 0.16 : (hovering ? 0.09 : 0))))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(tab.title)
+        .accessibilityLabel(tab.title)
     }
 }
 
@@ -724,13 +761,27 @@ private struct StatusCluster: View {
                 Label("\(timer.displayText) left", systemImage: "timer")
                     .help("Timer, \(timer.displayText) left")
             }
-            if caffeinate.isActive {
-                Button { withAnimation(Motion.spring(response: 0.35, dampingFraction: 0.85)) { model.tab = .controls } } label: {
-                    Label("Awake", systemImage: "mug")
-                }
-                .buttonStyle(.plain)
-                .help("Keeping your Mac awake. Click for Keep Awake.")
+            Button { ScreenshotTaker.take(.area) } label: {
+                Image(systemName: "camera.viewfinder").foregroundStyle(Color(white: 0.55))
             }
+            .buttonStyle(.plain)
+            .help("Take a screenshot of an area")
+            .accessibilityLabel("Take a screenshot")
+            .contextMenu {
+                Button("Area to Clipboard") { ScreenshotTaker.take(.areaToClipboard) }
+                Button("A Window") { ScreenshotTaker.take(.window) }
+                Button("Recording and More Options…") { ScreenshotTaker.take(.options) }
+            }
+            Button { caffeinate.toggle() } label: {
+                if caffeinate.isActive {
+                    Label("Awake", systemImage: "mug.fill")
+                } else {
+                    Image(systemName: "mug").foregroundStyle(Color(white: 0.55))
+                }
+            }
+            .buttonStyle(.plain)
+            .help(caffeinate.isActive ? "Keeping your Mac awake. Click to stop." : "Keep the Mac awake")
+            .accessibilityLabel(caffeinate.isActive ? "Stop keeping the Mac awake" : "Keep the Mac awake")
             // macOS already shows the battery in the menu bar; here it only appears when it's low.
             if battery.state.hasBattery, battery.state.percent <= 20, !(battery.state.isCharging || battery.state.isPluggedIn) {
                 BatteryGlyph(state: battery.state)
