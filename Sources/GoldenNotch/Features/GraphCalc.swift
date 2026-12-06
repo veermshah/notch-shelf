@@ -628,6 +628,54 @@ final class GraphCalcModel: ObservableObject {
         recall = 0
     }
 
+    /// An answer as other apps expect it: a plain minus sign and "e" for the exponent.
+    static func plain(_ text: String) -> String {
+        text.replacingOccurrences(of: "−", with: "-").replacingOccurrences(of: "ᴇ", with: "e")
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Text copied elsewhere, rewritten the way this calculator types it: "1,234.50" is 1234.50,
+    /// "×" and "÷" are its own signs, "sqrt(" is "√(", "pi" is "π", and a minus that starts a
+    /// number is the negative sign. Spaces, currency signs and line breaks are dropped.
+    static func fromClipboard(_ text: String) -> String {
+        var work = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let line = work.split(whereSeparator: \.isNewline).first { work = String(line) }
+        // A comma between a digit and exactly three digits is a thousands separator.
+        work = work.replacingOccurrences(of: #"(?<=\d),(?=\d{3}(?!\d))"#, with: "", options: .regularExpression)
+        for (from, to) in [("**", "^"), ("×", "*"), ("·", "*"), ("•", "*"), ("÷", "/"), ("–", "-"), ("—", "-"), ("−", "-"),
+                           ("sqrt(", "√("), ("SQRT(", "√("), ("pi", "π"), ("PI", "π"), ("Pi", "π"), ("²", "²")] {
+            work = work.replacingOccurrences(of: from, with: to)
+        }
+        // A number written with an exponent: 1.5e-3.
+        work = work.replacingOccurrences(of: #"(?<=\d)[eE](?=[-+]?\d)"#, with: "ᴇ", options: .regularExpression)
+        var out = ""
+        for character in work where !character.isWhitespace && !"$€£¥=".contains(character) {
+            if character == "-" {
+                // After a number, a closing bracket or a letter it subtracts; anywhere else it negates.
+                let subtracts = out.last.map { $0 != "ᴇ" && ($0.isNumber || $0.isLetter || ")π²³!.".contains($0)) } ?? false
+                out.append(subtracts ? "−" : "-")
+            } else {
+                out.append(character)
+            }
+        }
+        return String(out.prefix(80))
+    }
+
+    /// Copies an answer for use in another app.
+    func copy(_ text: String) {
+        guard !text.isEmpty, !text.hasSuffix("Error") else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(Self.plain(text), forType: .string)
+    }
+
+    /// Command-V: whatever is on the clipboard goes into the line being typed.
+    func pasteClipboard() {
+        guard let text = NSPasteboard.general.string(forType: .string) else { return }
+        let cleaned = Self.fromClipboard(text)
+        guard !cleaned.isEmpty else { return }
+        paste(cleaned)
+    }
+
     /// Puts an earlier answer or entry into the line being typed, where the cursor is.
     func paste(_ text: String) {
         guard !text.hasSuffix("Error") else { return }
@@ -708,7 +756,10 @@ final class GraphCalcModel: ObservableObject {
             screen = .home
             let line = entry.isEmpty ? (history.last?.entry ?? "") : entry.text
             guard !line.isEmpty else { return }
-            history.append(Line(entry: line, result: work(out: line)))
+            let result = work(out: line)
+            history.append(Line(entry: line, result: result))
+            // The answer is ready to paste into whatever you were working on.
+            copy(result)
             if history.count > 40 { history.removeFirst(history.count - 40) }
             entry.clear()
             recall = 0
@@ -914,7 +965,20 @@ final class GraphCalcModel: ObservableObject {
     // MARK: Keyboard
 
     func type(_ event: NSEvent) -> Bool {
-        if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control) { return false }
+        if event.modifierFlags.contains(.command), !event.modifierFlags.contains(.control) {
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "v":
+                pasteClipboard()
+                return true
+            case "c":
+                // The line being typed, or the last answer when it is empty.
+                copy(entry.isEmpty ? (history.last?.result ?? "") : entry.text)
+                return true
+            default:
+                return false
+            }
+        }
+        if event.modifierFlags.contains(.control) { return false }
         switch event.keyCode {
         case 36, 76: press("enter")
         case 51: press("del")
@@ -1011,12 +1075,12 @@ private struct GraphScreen: View {
             ForEach(model.history.suffix(3)) { line in
                 Text(Self.shown(line.entry)).frame(maxWidth: .infinity, alignment: .leading).lineLimit(1).minimumScaleFactor(0.6)
                     .contentShape(Rectangle())
-                    .onTapGesture(count: 2) { model.paste(line.entry) }
-                    .help("Double-click to put this into the current line")
+                    .onTapGesture(count: 2) { model.paste(line.entry); model.copy(line.entry) }
+                    .help("Double-click to copy this and put it into the current line")
                 Text(line.result).frame(maxWidth: .infinity, alignment: .trailing).lineLimit(1)
                     .contentShape(Rectangle())
-                    .onTapGesture(count: 2) { model.paste(line.result) }
-                    .help("Double-click to put this into the current line")
+                    .onTapGesture(count: 2) { model.paste(line.result); model.copy(line.result) }
+                    .help("Double-click to copy this and put it into the current line")
                 Rectangle().fill(Color.black.opacity(0.07)).frame(height: 1)
             }
             typed(model.entry, active: true).italic(model.entry.isEmpty).frame(maxWidth: .infinity, alignment: .leading).lineLimit(2).minimumScaleFactor(0.6)

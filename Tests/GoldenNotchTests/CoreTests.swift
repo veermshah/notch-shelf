@@ -1057,3 +1057,26 @@ final class ModelPickTests: XCTestCase {
         XCTAssertNil(ClaudeAPI.usage(line: #"data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"usage"}}"#))
     }
 }
+
+@MainActor
+final class CalcClipboardTests: XCTestCase {
+    func testPastedNumbersAndExpressionsAreRewrittenForTheCalculator() {
+        XCTAssertEqual(GraphCalcModel.fromClipboard(" $1,234.50 "), "1234.50")
+        XCTAssertEqual(GraphCalcModel.fromClipboard("3 × (4 - 1) ÷ 2"), "3*(4−1)/2")
+        XCTAssertEqual(GraphCalcModel.fromClipboard("-5 + 2**3"), "-5+2^3")
+        XCTAssertEqual(GraphCalcModel.fromClipboard("sqrt(16) * pi"), "√(16)*π")
+        XCTAssertEqual(GraphCalcModel.fromClipboard("1.5e-3"), "1.5ᴇ-3")
+        XCTAssertEqual(GraphCalcModel.fromClipboard("max(1,2)"), "max(1,2)")
+        XCTAssertEqual(GraphCalcModel.fromClipboard("12\n34"), "12")
+    }
+
+    func testPastedExpressionWorksOut() {
+        let pasted = GraphCalcModel.fromClipboard("3 × (4 - 1) ÷ 2")
+        XCTAssertEqual(GraphMath.evaluate(pasted, x: 0, ans: 0, degrees: false, vars: [:]) ?? .nan, 4.5, accuracy: 1e-9)
+        XCTAssertEqual(GraphMath.evaluate(GraphCalcModel.fromClipboard("-5 + 2**3"), x: 0, ans: 0, degrees: false, vars: [:]) ?? .nan, 3, accuracy: 1e-9)
+    }
+
+    func testCopiedAnswersUseAPlainMinusAndExponent() {
+        XCTAssertEqual(GraphCalcModel.plain("−2.5ᴇ−7"), "-2.5e-7")
+    }
+}
