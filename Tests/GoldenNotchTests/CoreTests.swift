@@ -525,7 +525,7 @@ final class AgentAnswerTests: XCTestCase {
 
     func testAShortRequestCountsAsReadWithoutScrolling() {
         XCTAssertTrue(RequestCard.endIsVisible(31))
-        XCTAssertTrue(RequestCard.endIsVisible(66))
+        XCTAssertTrue(RequestCard.endIsVisible(162))
         // The end of a long request is below the box until you scroll to it.
         XCTAssertFalse(RequestCard.endIsVisible(240))
         XCTAssertFalse(RequestCard.endIsVisible(0))
@@ -918,5 +918,21 @@ final class TopBarFitTests: XCTestCase {
 
     func testRoomyBarKeepsFullSizeIcons() {
         XCTAssertEqual(TopBar.fit(pages, side: 400, statusWidth: 120).width, TopBar.quickWidth)
+    }
+}
+
+final class RoomyPanelTests: XCTestCase {
+    func testOnlySectionsWithMoreToShowGrow() {
+        let usual = NotchViewModel.contentHeight
+        XCTAssertEqual(NotchViewModel.contentHeight(for: .buddy, roomy: []), usual)
+        XCTAssertGreaterThan(NotchViewModel.contentHeight(for: .buddy, roomy: [.buddy]), usual)
+        XCTAssertGreaterThan(NotchViewModel.contentHeight(for: .agents, roomy: [.agents]), usual)
+        XCTAssertEqual(NotchViewModel.contentHeight(for: .home, roomy: [.buddy, .agents]), usual)
+    }
+
+    func testSpokenAnswersLeaveTheNotchClosed() {
+        XCTAssertTrue(NotchViewModel.answerStaysQuiet(speaks: true, beside: false))
+        XCTAssertTrue(NotchViewModel.answerStaysQuiet(speaks: false, beside: true))
+        XCTAssertFalse(NotchViewModel.answerStaysQuiet(speaks: false, beside: false))
     }
 }

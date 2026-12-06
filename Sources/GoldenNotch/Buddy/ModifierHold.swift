@@ -37,6 +37,12 @@ final class ModifierHold {
         return held != keys && held.isSuperset(of: keys)
     }
 
+    /// The keys by name, for the log.
+    private var name: String {
+        [(CGEventFlags.maskControl, "Control"), (.maskAlternate, "Option"), (.maskCommand, "Command"), (.maskShift, "Shift")]
+            .filter { keys.contains($0.0) }.map { $0.1 }.joined(separator: "-")
+    }
+
     private var timer: Timer?
     private var downSince: Date?
     private var isShortcut = false
@@ -44,12 +50,25 @@ final class ModifierHold {
 
     var isRunning: Bool { timer != nil }
 
+    /// Checks ten times a second while no modifier key is down, thirty while one is: the fast rate
+    /// is only needed to time a hold, and the slow one lets the processor sleep the rest of the day.
+    static let idleInterval: TimeInterval = 0.1
+    static let activeInterval: TimeInterval = 1.0 / 30.0
+    private var interval: TimeInterval = 0
+
     func start() {
         guard timer == nil else { return }
-        let poll = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+        schedule(Self.idleInterval)
+    }
+
+    private func schedule(_ seconds: TimeInterval) {
+        guard seconds != interval || timer == nil else { return }
+        timer?.invalidate()
+        interval = seconds
+        let poll = Timer(timeInterval: seconds, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
-        poll.tolerance = 0.01
+        poll.tolerance = seconds * 0.3
         RunLoop.main.add(poll, forMode: .common)
         timer = poll
     }
@@ -71,6 +90,8 @@ final class ModifierHold {
         let flags = CGEventSource.flagsState(.combinedSessionState)
         let watched: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand, .maskShift]
         let held = flags.intersection(watched) == keys
+        let wasIdle = interval == Self.idleInterval
+        schedule(flags.intersection(watched).isEmpty ? Self.idleInterval : Self.activeInterval)
 
         guard held else {
             if isActive {
@@ -81,7 +102,8 @@ final class ModifierHold {
         }
 
         let now = Date()
-        if downSince == nil { downSince = now }
+        // Noticed on a slow check: the keys went down up to one check ago, so count from the middle.
+        if downSince == nil { downSince = wasIdle ? now.addingTimeInterval(-Self.idleInterval / 2) : now }
         let heldFor = now.timeIntervalSince(downSince ?? now)
         // Seconds since any key went down; less than the hold time means a key was pressed during the hold.
         let sinceKey = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
@@ -102,7 +124,7 @@ final class ModifierHold {
         }
         if heldFor >= Self.holdDelay {
             isActive = true
-            Log.info("keys", "Held \(keys.contains(.maskCommand) ? "Control-Option-Command" : "Control-Option")")
+            Log.info("keys", "Held \(name)")
             onBegin?()
         }
     }

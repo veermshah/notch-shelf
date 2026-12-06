@@ -83,7 +83,11 @@ enum SnapshotRenderer {
             // The Coding agents tab only appears once it's turned on, so show it as it looks then.
             model.tabs = tab == .agents ? NotchTab.allCases : NotchTab.allCases.filter { $0 != .agents }
             model.tab = tab
-            render(root(), size: panelSize, name: "open-\(tab.rawValue)", into: out)
+            // Buddy with a conversation and Agents with a request waiting get the taller panel.
+            model.roomyTabs = [.buddy, .agents]
+            let size = CGSize(width: panelSize.width, height: model.expandedSize.height + pad)
+            render(root(), size: size, name: "open-\(tab.rawValue)", into: out)
+            model.roomyTabs = []
         }
         // The shelf's Recently Removed list.
         model.tab = .shelf

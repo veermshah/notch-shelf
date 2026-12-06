@@ -184,6 +184,9 @@ final class NotchViewModel: ObservableObject {
         if next != index { tab = pages[next] }
     }
 
+    /// An answer you hear, or see beside the pointer, leaves the notch closed.
+    static func answerStaysQuiet(speaks: Bool, beside: Bool) -> Bool { speaks || beside }
+
     static func steppedIndex(from index: Int, by direction: Int, count: Int) -> Int {
         guard count > 0 else { return 0 }
         // Past the last section comes the first again, and the other way round.
@@ -201,6 +204,8 @@ final class NotchViewModel: ObservableObject {
     @Published var expandSuppressed = false
 
     static let contentHeight: CGFloat = 184
+    /// The sections that have enough to show right now to deserve a taller panel.
+    @Published var roomyTabs: Set<NotchTab> = []
     /// A little air between the top bar and the open section.
     static let contentTopGap: CGFloat = 6
     static let expandedWidth: CGFloat = 800
@@ -234,8 +239,22 @@ final class NotchViewModel: ObservableObject {
         return hasNotch ? (inner - notchSize.width) / 2 : inner / 2
     }
 
-    var expandedSize: CGSize {
-        CGSize(width: max(panelWidth, notchSize.width + 500), height: topInset + Self.contentTopGap + Self.contentHeight)
+    var expandedSize: CGSize { expandedSize(for: tab) }
+
+    func expandedSize(for tab: NotchTab) -> CGSize {
+        CGSize(width: max(panelWidth, notchSize.width + 500),
+               height: topInset + Self.contentTopGap + Self.contentHeight(for: tab, roomy: roomyTabs))
+    }
+
+    /// Sections with more to read than fits the usual panel get a taller one, and only while they
+    /// need it: Buddy once there is a conversation, Agents while Claude is waiting on an answer.
+    static func contentHeight(for tab: NotchTab, roomy: Set<NotchTab>) -> CGFloat {
+        guard roomy.contains(tab) else { return contentHeight }
+        switch tab {
+        case .buddy: return 320
+        case .agents: return 290
+        default: return contentHeight
+        }
     }
 }
 
@@ -464,8 +483,22 @@ final class NotchWindowController: NSObject {
             self?.show(tab: .buddy, holdFor: 8)
         }
         services.buddy.onAnswered = { [weak self] in
-            self?.show(tab: .buddy, holdFor: 12)
+            // A spoken answer, or one shown beside the pointer, doesn't need the notch open too.
+            // Opening the notch while Buddy is at it shows the text (see `expand`).
+            guard let self, !NotchViewModel.answerStaysQuiet(speaks: Prefs.buddySpeak, beside: Prefs.buddyCompanion) else { return }
+            self.show(tab: .buddy, holdFor: 12)
         }
+        services.buddy.$turns.map { !$0.isEmpty }.removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] has in self?.setRoomy(.buddy, has) }
+            .store(in: &cancellables)
+        services.agents.$requests.map { !$0.isEmpty }.removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] has in self?.setRoomy(.agents, has) }
+            .store(in: &cancellables)
+        model.$tab.removeDuplicates()
+            .sink { [weak self] tab in self?.resizeOpenPanel(for: tab) }
+            .store(in: &cancellables)
 
         NotificationCenter.default.addObserver(
             self,
@@ -652,6 +685,7 @@ final class NotchWindowController: NSObject {
 
     /// Opens the panel on a tab, and keeps it open for a while even if the pointer is elsewhere.
     func show(tab: NotchTab, holdFor seconds: TimeInterval = 0) {
+        tabChosen = true
         model.tab = tab
         if seconds > 0 { holdOpenUntil = Date().addingTimeInterval(seconds) }
         expand()
@@ -949,7 +983,40 @@ final class NotchWindowController: NSObject {
 
     // MARK: Expand and collapse
 
+    private func setRoomy(_ tab: NotchTab, _ roomy: Bool) {
+        guard model.roomyTabs.contains(tab) != roomy else { return }
+        var next = model.roomyTabs
+        if roomy { next.insert(tab) } else { next.remove(tab) }
+        growOpenPanel(to: NotchViewModel.contentHeight(for: model.tab, roomy: next))
+        withAnimation(Motion.spring(response: 0.38, dampingFraction: 0.86)) { model.roomyTabs = next }
+        settleOpenPanel()
+    }
+
+    /// The open panel is about to show `tab`: make the window tall enough first, trim it afterwards.
+    private func resizeOpenPanel(for tab: NotchTab) {
+        growOpenPanel(to: NotchViewModel.contentHeight(for: tab, roomy: model.roomyTabs))
+        settleOpenPanel()
+    }
+
+    private func growOpenPanel(to contentHeight: CGFloat) {
+        guard model.isExpanded, let panel else { return }
+        var size = model.expandedSize
+        size.height = max(size.height, model.topInset + NotchViewModel.contentTopGap + contentHeight)
+        let pad = NotchViewModel.shadowPad
+        let target = frame(for: CGSize(width: size.width + pad * 2, height: size.height + pad))
+        if target.height > panel.frame.height { resizeWithoutAnimation(panel, to: target) }
+    }
+
+    /// Once the shape has finished changing height, the window shrinks back to fit it.
+    private func settleOpenPanel() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, self.model.isExpanded else { return }
+            self.applyFrame()
+        }
+    }
+
     @objc private func expandForDrop() {
+        tabChosen = true
         model.tab = .shelf
         expand()
     }
@@ -968,7 +1035,14 @@ final class NotchWindowController: NSObject {
     /// The panel window, so Escape pressed in it can be told apart from Escape in other apps.
     var panelWindow: NSWindow? { panel }
 
+    /// True when whoever is opening the panel already picked the section to show.
+    private var tabChosen = false
+
     private func expand() {
+        let chosen = tabChosen
+        tabChosen = false
+        // Opened by hand while Buddy is talking or working: show what it is saying.
+        if !chosen, !model.isExpanded, services.buddy.canBeStopped, model.tabs.contains(.buddy) { model.tab = .buddy }
         waitForLeave = false
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(finishCollapse), object: nil)
         outsideSince = nil

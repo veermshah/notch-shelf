@@ -79,6 +79,8 @@ final class BuddyController: NSObject, ObservableObject {
 
     private let speech = SpeechInput()
     private let hold = ModifierHold()
+    /// Command and Option work as talk keys too: both pairs sit under the same two fingers.
+    private let commandHold = ModifierHold(keys: [.maskCommand, .maskAlternate])
     private let synthesizer = AVSpeechSynthesizer()
     private let overlay = PointerOverlay()
     private var walkMonitors: [Any] = []
@@ -105,14 +107,16 @@ final class BuddyController: NSObject, ObservableObject {
         AppContext.startTracking()
         NotificationCenter.default.addObserver(self, selector: #selector(hotKeyPressed(_:)), name: HotKeyCenter.pressed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(hotKeyReleased(_:)), name: HotKeyCenter.released, object: nil)
-        hold.onBegin = { [weak self] in self?.startListening() }
-        hold.onEnd = { [weak self] in
-            guard let self, self.phase == .listening else { return }
-            self.finishListening()
-        }
-        hold.onCancel = { [weak self] in
-            guard let self, self.phase == .listening else { return }
-            self.cancel()
+        for keys in [hold, commandHold] {
+            keys.onBegin = { [weak self] in self?.startListening() }
+            keys.onEnd = { [weak self] in
+                guard let self, self.phase == .listening else { return }
+                self.finishListening()
+            }
+            keys.onCancel = { [weak self] in
+                guard let self, self.phase == .listening else { return }
+                self.cancel()
+            }
         }
         updateHotKey()
     }
@@ -125,8 +129,10 @@ final class BuddyController: NSObject, ObservableObject {
         HotKeyCenter.shared.unregister(id: Self.pushToTalkHotKeyID)
         if Prefs.buddyEnabled {
             hold.start()
+            commandHold.start()
         } else {
             hold.stop()
+            commandHold.stop()
             cancel()
         }
     }
@@ -238,7 +244,7 @@ final class BuddyController: NSObject, ObservableObject {
         guard !text.isEmpty else {
             phase = .idle
             Log.warn("buddy", "Heard nothing")
-            notice = "Didn't hear anything. Keep Control and Option held while you talk, and check the microphone under System Settings, Sound, Input."
+            notice = "Didn't hear anything. Keep Control and Option (or Command and Option) held while you talk, and check the microphone under System Settings, Sound, Input."
             onShowPanel?()
             return
         }

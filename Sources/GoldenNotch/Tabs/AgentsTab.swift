@@ -139,7 +139,7 @@ struct RequestCard: View {
     private var deadline: Date { request.receivedAt.addingTimeInterval(Prefs.agentsTimeout) }
 
     static let boxSpace = "request-box"
-    static let boxHeight: CGFloat = 64
+    static let boxHeight: CGFloat = 160
     /// The end of the text counts as seen once it is inside the box (a few points of slack for rounding).
     static func endIsVisible(_ end: CGFloat, boxHeight: CGFloat = RequestCard.boxHeight) -> Bool {
         end > 0 && end <= boxHeight + 4
@@ -163,7 +163,7 @@ struct RequestCard: View {
                         .foregroundStyle(Theme.secondary)
                 }
             }
-            // The whole command or path, scrollable past 64 points, never cut short.
+            // The whole command or path, scrollable past 160 points, never cut short.
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(request.detail.isEmpty ? request.tool : request.detail)

@@ -37,6 +37,7 @@ struct NotchRootView: View {
         }
         // Top-aligned, so a tab that's a little too tall can never push the tab row up.
         .frame(width: size.width, height: size.height, alignment: .top)
+        .animation(Motion.spring(response: 0.38, dampingFraction: 0.86), value: model.isExpanded ? size.height : 0)
         .clipShape(shape)
         .overlay(
             shape.stroke(Color.white.opacity(model.isDropTargeted ? 0.35 : 0), lineWidth: 1.5)
@@ -372,19 +373,50 @@ struct EqualizerBars: View {
         }
     }
 
+    // The bars move in Core Animation, which runs in the window server: the app itself does no work
+    // per frame. (Redrawing them in SwiftUI kept a core busy for as long as music played.)
     private var animated: some View {
-        TimelineView(.periodic(from: .now, by: 0.16)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            HStack(alignment: .center, spacing: 2) {
-                ForEach(0..<barCount, id: \.self) { index in
-                    Capsule()
-                        .fill(color)
-                        .frame(width: 2.5, height: 3 + (maxHeight - 3) * abs(sin(t * 2.7 + Double(index) * 1.7) * cos(t * 1.3 + Double(index))))
-                }
+        BarsLayerView(color: NSColor(color), barCount: barCount, maxHeight: maxHeight)
+            .frame(width: CGFloat(barCount) * 2.5 + CGFloat(barCount - 1) * 2, height: maxHeight + 2)
+    }
+}
+
+private struct BarsLayerView: NSViewRepresentable {
+    let color: NSColor
+    let barCount: Int
+    let maxHeight: CGFloat
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.wantsLayer = true
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        guard let root = view.layer else { return }
+        if root.sublayers?.count != barCount {
+            root.sublayers?.forEach { $0.removeFromSuperlayer() }
+            for index in 0..<barCount {
+                let bar = CALayer()
+                bar.cornerRadius = 1.25
+                bar.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+                bar.bounds = CGRect(x: 0, y: 0, width: 2.5, height: maxHeight)
+                bar.position = CGPoint(x: 1.25 + CGFloat(index) * 4.5, y: (maxHeight + 2) / 2)
+                let grow = CABasicAnimation(keyPath: "transform.scale.y")
+                grow.fromValue = 0.25
+                grow.toValue = 1
+                // Different speeds and starting points, so the bars never move in step.
+                grow.duration = [0.46, 0.62, 0.38, 0.54][index % 4]
+                grow.timeOffset = [0.1, 0.4, 0.2, 0.3][index % 4]
+                grow.autoreverses = true
+                grow.repeatCount = .infinity
+                grow.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                grow.isRemovedOnCompletion = false
+                bar.add(grow, forKey: "grow")
+                root.addSublayer(bar)
             }
-            .animation(.easeInOut(duration: 0.16), value: t)
         }
-        .frame(height: maxHeight + 2)
+        root.sublayers?.forEach { $0.backgroundColor = color.cgColor }
     }
 }
 

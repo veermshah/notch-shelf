@@ -40,7 +40,7 @@ struct BuddyTab: View {
                 FadingScroll(top: 16) {
                     VStack(alignment: .leading, spacing: 6) {
                         if buddy.turns.isEmpty {
-                            HintText(text: "Hold Control and Option and ask out loud, or type below. Claude sees the screen under your pointer and can point at things for you.")
+                            HintText(text: "Hold Control and Option (or Command and Option) and ask out loud, or type below. Claude sees the screen under your pointer and can point at things for you.")
                         }
                         ForEach(buddy.turns.suffix(8)) { turn in
                             TurnBubble(turn: turn, onWorked: buddy.canSaveRecipe(turn) ? { buddy.markWorked(turn.id) } : nil)
