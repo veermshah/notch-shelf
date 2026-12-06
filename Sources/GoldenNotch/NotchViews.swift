@@ -401,25 +401,32 @@ struct ExpandedView: View {
                 .zIndex(2)
                 .frame(height: model.topInset)
 
-            TabRow(model: model)
-                .zIndex(1)
-                .frame(height: NotchViewModel.tabRowHeight)
-
             ZStack(alignment: .topLeading) {
-                content
-                    .id(model.tab)
-                    .transition(.asymmetric(
-                        insertion: Motion.reduced ? .opacity : .opacity.combined(with: .offset(y: 6)),
-                        removal: .opacity
-                    ))
+                if model.showingSections {
+                    SectionsGallery(model: model, pick: show)
+                        .transition(Motion.reduced ? .opacity : .opacity.combined(with: .scale(scale: 0.97)))
+                } else {
+                    content
+                        .id(model.tab)
+                        .transition(.asymmetric(
+                            insertion: Motion.reduced ? .opacity : .opacity.combined(with: .offset(y: 6)),
+                            removal: .opacity
+                        ))
+                }
             }
             .padding(.horizontal, 18)
-            .padding(.top, 4)
+            .padding(.top, NotchViewModel.contentTopGap + 4)
             .padding(.bottom, 18)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .foregroundStyle(Color.white)
+        .onChange(of: model.isExpanded) { open in if !open { model.showingSections = false } }
+        .onChange(of: model.tab) { _ in model.showingSections = false }
+        .onAppear { swipes.start(model: model) }
+        .onDisappear { swipes.stop() }
     }
+
+    @StateObject private var swipes = SectionSwipes()
 
     @ViewBuilder
     private var content: some View {
@@ -461,7 +468,10 @@ struct ExpandedView: View {
     }
 
     private func show(_ tab: NotchTab) {
-        withAnimation(Motion.spring(response: 0.35, dampingFraction: 0.85)) { model.tab = tab }
+        withAnimation(Motion.spring(response: 0.35, dampingFraction: 0.85)) {
+            model.tab = tab
+            model.showingSections = false
+        }
     }
 }
 
@@ -475,30 +485,23 @@ struct TopBar: View {
         let free: CGFloat = model.expandedSize.width - model.earRadius * 2 - model.notchSize.width
         let side: CGFloat = max(free / 2, 0)
         HStack(spacing: 0) {
-            // Search lives here instead of in the tab row: one click or Control-Option-K.
-            Group {
+            // One button opens every section as a grid; Search sits beside it (Control-Option-K).
+            HStack(spacing: 6) {
+                SectionsButton(model: model)
                 if model.tabs.contains(.search) {
                     Button {
                         withAnimation(Motion.spring(response: 0.35, dampingFraction: 0.82)) { model.tab = .search }
                         model.searchFocusRequest += 1
                     } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "magnifyingglass")
-                                .font(.system(size: 11, weight: .semibold))
-                            Text("Search")
-                                .font(.system(size: 11.5, weight: .medium))
-                            Text("⌃⌥K")
-                                .font(.system(size: 10, weight: .medium, design: .rounded))
-                                .foregroundStyle(Color(white: 0.5))
-                        }
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(model.tab == .search ? Color.white : Color(white: 0.7))
-                        .padding(.horizontal, 10)
-                        .frame(height: 22)
+                        .frame(width: 26, height: 22)
                         .background(Capsule().fill(Color.white.opacity(model.tab == .search ? 0.16 : 0.08)))
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .help("Search apps, files, commands and every part of GoldenNotch")
+                    .help("Search apps, files, commands and every part of GoldenNotch (Control-Option-K)")
                     .accessibilityLabel("Search")
                 }
             }
@@ -514,69 +517,133 @@ struct TopBar: View {
     }
 }
 
-/// Every tab as an icon with its name, spread across the full width under the notch.
-struct TabRow: View {
+/// The open section's name; a click swaps the section for a grid of all of them.
+struct SectionsButton: View {
     @ObservedObject var model: NotchViewModel
-    @Namespace private var tabSpace
+    @State private var hovering = false
 
     var body: some View {
-        // Search has its own button beside the notch.
-        let tabs = model.tabs.filter { $0 != .search }
-        let count = CGFloat(max(tabs.count, 1))
-        let room: CGFloat = model.expandedSize.width - 28
-        let tabWidth: CGFloat = min(84, room / count)
-        // Names need about 52 points; with many tabs on a compact panel only the open tab keeps its name.
-        let showNames = tabWidth >= 46
-        HStack(spacing: 0) {
-            ForEach(tabs) { tab in
-                let selected = model.tab == tab
-                let hovered = model.hoveredTab == tab
-                Button {
-                    withAnimation(Motion.spring(response: 0.35, dampingFraction: 0.82)) { model.tab = tab }
-                } label: {
-                    VStack(spacing: 2) {
-                        Image(systemName: tab.symbol)
-                            .font(.system(size: 15, weight: .medium))
-                            .frame(height: 17)
-                        if showNames {
-                            Text(tab.shortTitle)
-                                .font(.system(size: 9.5, weight: selected ? .semibold : .medium))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                        }
-                    }
-                    .frame(width: tabWidth - 4, height: 34)
-                    .background {
-                        if selected {
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill(Color.white.opacity(0.16))
-                                .matchedGeometryEffect(id: "tab", in: tabSpace)
-                        } else if hovered {
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(Color.white.opacity(0.07))
-                        }
-                    }
-                    .foregroundStyle(selected ? Color.white : Color(white: hovered ? 0.85 : 0.62))
-                    .frame(width: tabWidth, height: NotchViewModel.tabRowHeight)
-                    .contentShape(Rectangle())
+        Button {
+            withAnimation(Motion.spring(response: 0.32, dampingFraction: 0.86)) { model.showingSections.toggle() }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: model.showingSections ? "chevron.left" : "square.grid.2x2.fill")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .frame(width: 12)
+                Text(model.showingSections ? "Back" : model.tab.shortTitle)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(Color.white.opacity(hovering || model.showingSections ? 1 : 0.85))
+            .padding(.horizontal, 10)
+            .frame(height: 22)
+            .background(Capsule().fill(Color.white.opacity(model.showingSections ? 0.18 : (hovering ? 0.13 : 0.08))))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(model.showingSections ? "Back to \(model.tab.title)" : "Show every section. Swipe sideways up here to move between them.")
+        .accessibilityLabel(model.showingSections ? "Back" : "All sections")
+    }
+}
+
+/// Every section as a large tile with its name, shown in place of the open section.
+struct SectionsGallery: View {
+    @ObservedObject var model: NotchViewModel
+    var pick: (NotchTab) -> Void
+    @State private var hovered: NotchTab?
+
+    var body: some View {
+        let pages = model.pages
+        let columns = SectionsGallery.columns(for: pages.count)
+        let rows = stride(from: 0, to: pages.count, by: columns).map { Array(pages[$0..<min($0 + columns, pages.count)]) }
+        VStack(spacing: 8) {
+            ForEach(rows.indices, id: \.self) { row in
+                HStack(spacing: 8) {
+                    ForEach(rows[row]) { tab in tile(tab) }
+                    // A short last row keeps its tiles the same width as the rows above.
+                    ForEach(0..<(columns - rows[row].count), id: \.self) { _ in Color.clear }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(tab.title)
-                .onHover { inside in
-                    if inside { model.hoveredTab = tab } else if model.hoveredTab == tab { model.hoveredTab = nil }
-                }
-                .overlay(alignment: .top) {
-                    if hovered, !showNames {
-                        TabNameTag(title: tab.title)
-                            .offset(y: 38)
-                            .transition(.opacity)
-                    }
-                }
-                .zIndex(hovered ? 1 : 0)
             }
         }
-        .animation(.easeOut(duration: 0.12), value: model.hoveredTab)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Two rows whenever there are enough sections to need them.
+    static func columns(for count: Int) -> Int {
+        count <= 5 ? max(count, 1) : (count + 1) / 2
+    }
+
+    private func tile(_ tab: NotchTab) -> some View {
+        let current = model.tab == tab
+        let lit = hovered == tab
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        return Button { pick(tab) } label: {
+            VStack(spacing: 7) {
+                Image(systemName: tab.symbol)
+                    .font(.system(size: 21, weight: .medium))
+                    .frame(height: 24)
+                Text(tab.shortTitle)
+                    .font(.system(size: 12, weight: current ? .semibold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(Color.white.opacity(current || lit ? 1 : 0.8))
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(shape.fill(Color.white.opacity(lit ? 0.14 : (current ? 0.10 : 0.05))))
+            .overlay(shape.strokeBorder(Color.white.opacity(current ? 0.45 : (lit ? 0.2 : 0.05)), lineWidth: 1))
+            .scaleEffect(lit && !Motion.reduced ? 1.025 : 1)
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            withAnimation(.easeOut(duration: 0.12)) {
+                if inside { hovered = tab } else if hovered == tab { hovered = nil }
+            }
+        }
+        .accessibilityLabel(tab.title)
+        .accessibilityAddTraits(current ? .isSelected : [])
+    }
+}
+
+/// A two-finger sideways swipe over the top bar moves to the next or previous section.
+/// Only the top bar listens, so lists and rows that scroll sideways keep their own scrolling.
+final class SectionSwipes: ObservableObject {
+    private var monitor: Any?
+    private var travelled: CGFloat = 0
+    private var fired = false
+    static let threshold: CGFloat = 36
+
+    func start(model: NotchViewModel) {
+        guard monitor == nil, !SnapshotMode.isActive else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self, weak model] event in
+            guard let self, let model, model.isExpanded, let window = event.window, window is NotchPanel,
+                  event.momentumPhase.isEmpty,
+                  window.frame.height - event.locationInWindow.y <= model.topInset + 6 else { return event }
+            if event.phase.contains(.began) { self.travelled = 0; self.fired = false }
+            guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return event }
+            self.travelled += event.scrollingDeltaX
+            if let direction = Self.direction(travelled: self.travelled, alreadyFired: self.fired) {
+                self.fired = true
+                withAnimation(Motion.spring(response: 0.35, dampingFraction: 0.85)) {
+                    if model.showingSections { model.showingSections = false } else { model.step(direction) }
+                }
+            }
+            if event.phase.contains(.ended) || event.phase.contains(.cancelled) { self.travelled = 0; self.fired = false }
+            return nil
+        }
+    }
+
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+
+    /// One step per swipe: fingers moving left (negative travel) go to the next section.
+    static func direction(travelled: CGFloat, alreadyFired: Bool) -> Int? {
+        guard !alreadyFired, abs(travelled) >= threshold else { return nil }
+        return travelled < 0 ? 1 : -1
     }
 }
 

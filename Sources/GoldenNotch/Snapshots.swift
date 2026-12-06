@@ -91,12 +91,12 @@ enum SnapshotRenderer {
         render(root(), size: panelSize, name: "open-shelf-recent", into: out)
         model.shelfShowsRecent = false
 
-        // A tab's name showing under its icon on hover.
+        // Every section as a grid, in place of the open one.
         model.tabs = NotchTab.allCases.filter { $0 != .agents }
+        model.showingSections = true
+        render(root(), size: panelSize, name: "open-sections", into: out)
+        model.showingSections = false
         model.tab = .home
-        model.hoveredTab = .controls
-        render(root(), size: panelSize, name: "open-tabhover", into: out)
-        model.hoveredTab = nil
 
         // Buddy walking through steps: the bar replaces the text field.
         let savedTurns = services.buddy.turns

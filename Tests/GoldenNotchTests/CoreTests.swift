@@ -326,3 +326,24 @@ final class PingTests: XCTestCase {
         wait(for: [done], timeout: 4)
     }
 }
+
+final class SectionNavigationTests: XCTestCase {
+    func testSteppingStopsAtTheEnds() {
+        XCTAssertEqual(NotchViewModel.steppedIndex(from: 0, by: -1, count: 5), 0)
+        XCTAssertEqual(NotchViewModel.steppedIndex(from: 0, by: 1, count: 5), 1)
+        XCTAssertEqual(NotchViewModel.steppedIndex(from: 4, by: 1, count: 5), 4)
+    }
+
+    func testOneStepPerSwipe() {
+        XCTAssertNil(SectionSwipes.direction(travelled: -10, alreadyFired: false))
+        XCTAssertEqual(SectionSwipes.direction(travelled: -40, alreadyFired: false), 1)
+        XCTAssertEqual(SectionSwipes.direction(travelled: 40, alreadyFired: false), -1)
+        XCTAssertNil(SectionSwipes.direction(travelled: -400, alreadyFired: true))
+    }
+
+    func testGridUsesTwoRows() {
+        XCTAssertEqual(SectionsGallery.columns(for: 13), 7)
+        XCTAssertEqual(SectionsGallery.columns(for: 12), 6)
+        XCTAssertEqual(SectionsGallery.columns(for: 4), 4)
+    }
+}

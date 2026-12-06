@@ -166,8 +166,27 @@ final class NotchViewModel: ObservableObject {
     @Published var searchFocusRequest = 0
     /// The shelf shows Recently Removed instead of the files.
     @Published var shelfShowsRecent = false
-    /// The tab icon under the pointer, whose name shows below it.
-    @Published var hoveredTab: NotchTab?
+    /// The grid of every section is showing in place of the open one.
+    @Published var showingSections = false
+
+    /// The sections you can move between, in your order. Search has its own button.
+    var pages: [NotchTab] { tabs.filter { $0 != .search } }
+
+    /// Moves to the next (1) or previous (-1) section, stopping at the ends.
+    func step(_ direction: Int) {
+        let pages = self.pages
+        guard let index = pages.firstIndex(of: tab) else {
+            if let first = pages.first { tab = first }
+            return
+        }
+        let next = Self.steppedIndex(from: index, by: direction, count: pages.count)
+        if next != index { tab = pages[next] }
+    }
+
+    static func steppedIndex(from index: Int, by direction: Int, count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        return min(max(index + (direction > 0 ? 1 : (direction < 0 ? -1 : 0)), 0), count - 1)
+    }
     @Published var activity: NotchActivity?
     /// The tabs shown in the top bar, in order (Settings, Layout).
     @Published var tabs: [NotchTab] = Prefs.visibleTabs
@@ -180,8 +199,8 @@ final class NotchViewModel: ObservableObject {
     @Published var expandSuppressed = false
 
     static let contentHeight: CGFloat = 184
-    /// The row of named tabs under the notch.
-    static let tabRowHeight: CGFloat = 38
+    /// A little air between the top bar and the open section.
+    static let contentTopGap: CGFloat = 6
     static let expandedWidth: CGFloat = 800
     /// Room around the open panel for its shadow.
     static let shadowPad: CGFloat = 26
@@ -214,7 +233,7 @@ final class NotchViewModel: ObservableObject {
     }
 
     var expandedSize: CGSize {
-        CGSize(width: max(panelWidth, notchSize.width + 500), height: topInset + Self.tabRowHeight + Self.contentHeight)
+        CGSize(width: max(panelWidth, notchSize.width + 500), height: topInset + Self.contentTopGap + Self.contentHeight)
     }
 }
 
