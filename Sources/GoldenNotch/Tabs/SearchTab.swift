@@ -181,6 +181,9 @@ struct SearchTab: View {
         case "diagnostics":
             finish()
             Log.exportDiagnostics()
+        case "cleanup":
+            finish()
+            CleanupWindow.show()
         case "cleanLink":
             finish()
             QuickToggles.cleanCopiedLink()

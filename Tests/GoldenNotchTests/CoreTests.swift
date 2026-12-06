@@ -645,3 +645,40 @@ final class QuitGuardTests: XCTestCase {
         XCTAssertEqual(QuitGuard.decide(isRepeat: true, heldFor: 0.9, alreadyQuit: true), .swallow)
     }
 }
+
+final class CleanupTests: XCTestCase {
+    func testOnlyExactlyNamedFilesAreLeftovers() throws {
+        let library = FileManager.default.temporaryDirectory.appendingPathComponent("gn-lib-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: library) }
+        let fm = FileManager.default
+        for folder in ["Application Support/com.example.app", "Application Support/com.example.app2", "Application Support/Example", "Caches/com.example.app", "Caches/com.example", "Preferences", "Logs/Exam"] {
+            try fm.createDirectory(at: library.appendingPathComponent(folder), withIntermediateDirectories: true)
+        }
+        try Data().write(to: library.appendingPathComponent("Preferences/com.example.app.plist"))
+        try Data().write(to: library.appendingPathComponent("Preferences/com.example.app.helper.plist"))
+        let found = Set(Cleanup.leftovers(bundleID: "com.example.app", appName: "Example", library: library).map { $0.url.path.replacingOccurrences(of: library.path + "/", with: "") })
+        XCTAssertEqual(found, ["Application Support/com.example.app", "Application Support/Example", "Caches/com.example.app", "Preferences/com.example.app.plist"])
+        // A very short app name is never used to match folders.
+        XCTAssertFalse(Cleanup.leftovers(bundleID: "com.x.y", appName: "Exa", library: library).contains { $0.url.lastPathComponent == "Exa" })
+    }
+
+    func testSystemAppleAndOwnAppsAreRefused() {
+        XCTAssertNotNil(Cleanup.refusal(appURL: URL(fileURLWithPath: "/System/Applications/Mail.app"), bundleID: "com.apple.mail"))
+        XCTAssertNotNil(Cleanup.refusal(appURL: URL(fileURLWithPath: "/Applications/Safari.app"), bundleID: "com.apple.Safari"))
+        XCTAssertNotNil(Cleanup.refusal(appURL: URL(fileURLWithPath: "/Applications/X.app"), bundleID: nil))
+        XCTAssertNotNil(Cleanup.refusal(appURL: URL(fileURLWithPath: "/Applications/GoldenNotch.app"), bundleID: "com.me.notch", ownBundleID: "com.me.notch"))
+        XCTAssertNil(Cleanup.refusal(appURL: URL(fileURLWithPath: "/Applications/Example.app"), bundleID: "com.example.app", ownBundleID: "com.me.notch"))
+    }
+
+    func testJunkLeavesAppleAndGoldenNotchAlone() throws {
+        let library = FileManager.default.temporaryDirectory.appendingPathComponent("gn-lib-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: library) }
+        for folder in ["Caches/com.apple.Safari", "Caches/com.example.app", "Logs/GoldenNotch", "Logs/Example"] {
+            try FileManager.default.createDirectory(at: library.appendingPathComponent(folder), withIntermediateDirectories: true)
+        }
+        try Data(count: 5000).write(to: library.appendingPathComponent("Caches/com.example.app/blob"))
+        let names = Set(Cleanup.junk(library: library).map { $0.url.lastPathComponent })
+        XCTAssertEqual(names, ["com.example.app", "Example"])
+        XCTAssertGreaterThan(Cleanup.size(of: library.appendingPathComponent("Caches/com.example.app")), 0)
+    }
+}
