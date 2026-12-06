@@ -8,6 +8,8 @@ import Carbon.HIToolbox
 extension Notification.Name {
     /// Escape pressed while a text field in the notch is being edited. Each field clears or cancels itself.
     static let notchFieldEscape = Notification.Name("GoldenNotchFieldEscape")
+    /// Search opened something; the panel can close.
+    static let notchDismiss = Notification.Name("GoldenNotchDismiss")
 }
 
 @MainActor

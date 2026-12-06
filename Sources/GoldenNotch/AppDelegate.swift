@@ -145,6 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         bluetooth.start()
         snapper.updateHotKeys()
         updateClipboardHotKey()
+        HotKeyCenter.shared.register(id: Self.searchKeyID, keyCode: UInt32(kVK_ANSI_K), modifiers: UInt32(controlKey | optionKey))
         shake.onShake = { [weak self] in self?.notchController?.show(tab: .shelf, holdFor: 6) }
         shake.update()
         snapper.onSnap = { [weak self] layout in
@@ -285,6 +286,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let allowKeyID: UInt32 = 5
     private static let denyKeyID: UInt32 = 6
     private static let clipboardKeyID: UInt32 = 7
+    /// Control-Option-K opens Search from anywhere.
+    private static let searchKeyID: UInt32 = 9
     private var clipboardKey: HotKeySpec?
 
     /// The clipboard history shortcut, set in Settings; only while clipboard history is on.
@@ -319,6 +322,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let id = note.userInfo?["id"] as? UInt32 else { return }
         if id == Self.escapeKeyID {
             escapeHotKeyPressed()
+            return
+        }
+        if id == Self.searchKeyID {
+            notchController?.showSearch()
             return
         }
         if id == Self.clipboardKeyID {
@@ -416,6 +423,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         agents.requests.forEach { agents.askInTerminal($0) }
     }
 
+    @objc private func openSearch() { notchController?.showSearch() }
+
     /// Puts the app's log and macOS's crash reports for it in a folder on the Desktop.
     @objc private func exportDiagnostics() {
         Log.info("log", "Diagnostics exported")
@@ -443,6 +452,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let pin = addItem(to: menu, title: "Keep Panel Open", action: #selector(togglePinned), key: "")
         pinItem = pin
+        addItem(to: menu, title: "Search…  ⌃⌥K", action: #selector(openSearch), key: "")
         addItem(to: menu, title: "Add Files to Shelf…", action: #selector(addFiles), key: "")
         addItem(to: menu, title: "Paste to Shelf", action: #selector(pasteToShelf), key: "")
         addItem(to: menu, title: "Clear Shelf", action: #selector(clearShelf), key: "")

@@ -426,6 +426,9 @@ struct ExpandedView: View {
         switch model.tab {
         case .home:
             HomeTab(services: services, openSettings: openSettings, showTab: show)
+        case .search:
+            SearchTab(launcher: services.launcher, model: model, services: services, openSettings: openSettings,
+                      showTab: show, close: { NotificationCenter.default.post(name: .notchDismiss, object: nil) })
         case .music:
             MusicTab(nowPlaying: services.nowPlaying, audio: services.audio)
         case .shelf:

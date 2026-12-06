@@ -127,12 +127,16 @@ extension Prefs {
 
     /// Tabs added in later versions go next to a related tab for people who already arranged theirs.
     private static let newTabAnchors: [NotchTab: NotchTab] = [.screenshots: .shelf, .todos: .notes]
+    /// Search sits right after Home unless you move it.
+    private static let leadingTabs: [NotchTab] = [.search]
 
     /// The saved order plus any tab it doesn't have yet.
     static func completeTabOrder(_ stored: [NotchTab]) -> [NotchTab] {
         var order = stored.filter { $0 != .home }
         for tab in NotchTab.allCases where tab != .home && !order.contains(tab) {
-            if let anchor = newTabAnchors[tab], let index = order.firstIndex(of: anchor) {
+            if leadingTabs.contains(tab) {
+                order.insert(tab, at: 0)
+            } else if let anchor = newTabAnchors[tab], let index = order.firstIndex(of: anchor) {
                 order.insert(tab, at: index + 1)
             } else if let agents = order.firstIndex(of: .agents) {
                 order.insert(tab, at: agents)

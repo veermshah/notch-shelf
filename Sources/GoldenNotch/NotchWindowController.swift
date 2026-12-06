@@ -7,6 +7,7 @@ import SwiftUI
 
 enum NotchTab: String, CaseIterable, Identifiable {
     case home
+    case search
     case music
     case shelf
     case screenshots
@@ -26,6 +27,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .home: return "house"
+        case .search: return "magnifyingglass"
         case .music: return "music.note"
         case .shelf: return "tray.full"
         case .screenshots: return "camera.viewfinder"
@@ -45,6 +47,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
     var shortTitle: String {
         switch self {
         case .home: return "Home"
+        case .search: return "Search"
         case .music: return "Music"
         case .shelf: return "Shelf"
         case .screenshots: return "Shots"
@@ -63,6 +66,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .home: return "Home"
+        case .search: return "Search"
         case .music: return "Music"
         case .shelf: return "File shelf"
         case .screenshots: return "Recent screenshots"
@@ -154,6 +158,8 @@ final class NotchViewModel: ObservableObject {
     var requestCollapse: (() -> Void)?
     /// Bumped when the clipboard shortcut opens the panel, so the search field takes focus.
     @Published var clipboardFocusRequest = 0
+    /// Bumped by the Search shortcut, so the field takes the keyboard.
+    @Published var searchFocusRequest = 0
     /// The shelf shows Recently Removed instead of the files.
     @Published var shelfShowsRecent = false
     /// The tab icon under the pointer, whose name shows below it.
@@ -228,6 +234,8 @@ struct NotchServices {
     let meeting: MeetingService
     let devices: DeviceBatteryService
     let prompter: TeleprompterController
+    /// Search: apps, files, commands and sums.
+    let launcher = Launcher()
 }
 
 // MARK: Window controller
@@ -482,7 +490,10 @@ final class NotchWindowController: NSObject {
         pollTimer = timer
     }
 
+    @objc private func dismissRequested() { dismiss() }
+
     private func observeSystem() {
+        NotificationCenter.default.addObserver(self, selector: #selector(dismissRequested), name: .notchDismiss, object: nil)
         let workspace = NSWorkspace.shared.notificationCenter
         workspace.addObserver(self, selector: #selector(frontAppChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
         workspace.addObserver(self, selector: #selector(frontAppChanged), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
@@ -622,6 +633,26 @@ final class NotchWindowController: NSObject {
         show(tab: .clipboard, holdFor: 30)
         panel?.makeKey()
         model.clipboardFocusRequest += 1
+    }
+
+    /// The Search shortcut: open on Search, ready for typing. Pressing it again closes the panel.
+    func showSearch() {
+        if model.isExpanded, model.tab == .search {
+            model.isPinned = false
+            holdOpenUntil = nil
+            collapse()
+            return
+        }
+        show(tab: .search, holdFor: 30)
+        panel?.makeKey()
+        model.searchFocusRequest += 1
+    }
+
+    /// Closes the panel after Search opened something.
+    func dismiss() {
+        model.isPinned = false
+        holdOpenUntil = nil
+        collapse()
     }
 
     func showPeek(_ activity: NotchActivity, for seconds: TimeInterval = 2.5) {
