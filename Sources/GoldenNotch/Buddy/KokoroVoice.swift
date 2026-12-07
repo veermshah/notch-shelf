@@ -50,7 +50,16 @@ final class KokoroVoice: NSObject, ObservableObject, AVAudioPlayerDelegate {
             && FileManager.default.fileExists(atPath: model.appendingPathComponent("model.onnx").path)
     }
 
-    static var isOn: Bool { Prefs.buddyVoiceEngine == "kokoro" && isInstalled }
+    /// The Kokoro runtime is built for Apple silicon only; an Intel Mac uses the Mac's own voice.
+    static var runsOnThisMac: Bool {
+        #if arch(arm64)
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    static var isOn: Bool { runsOnThisMac && Prefs.buddyVoiceEngine == "kokoro" && isInstalled }
 
     /// The runtime's program files and what each must hash to. They are checked again before the first use
     /// in each run of the app and whenever a file changes, so a file swapped after the download is never run.

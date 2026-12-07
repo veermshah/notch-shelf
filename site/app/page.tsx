@@ -110,10 +110,11 @@ const features: Feature[] = [
     badges: ["Free", BYOK],
     title: "Ask Claude about your screen.",
     sub: "Hold a shortcut, say what you need, see where to click.",
-    body: `Hold Control and Option and ask out loud, like "where do I turn on dark mode?" Buddy answers in the notch for the app and version you're using, reads the answer aloud, and a cursor flies to the button you need. For longer tasks it walks you through each click.`,
+    body: `Hold Control and Option (or Command and Option) and ask out loud, like "where do I turn on dark mode?" Buddy reads the answer aloud for the app and version you're using, and a cursor flies to the button you need and circles it. The notch stays closed while it talks; open it to read along. For longer tasks it walks you through each click, or does them for you with a pointer of its own.`,
     points: [
       "Off until you turn it on",
-      "Walks you through steps, one click at a time",
+      "Walks you through steps, or does them for you if you allow it",
+      "Picks the cheapest Claude model that fits each question",
       "Uses your own Anthropic API key, stored in your Keychain",
       "Your voice is transcribed on your Mac",
     ],
@@ -126,7 +127,7 @@ const features: Feature[] = [
     badges: ["Free", BYOK],
     title: "Circle it. Get it explained.",
     sub: "Draw a loop around anything on screen.",
-    body: "Press Control, Option and S, then drag around anything you see: a chart, an error message, a word you don't know. Buddy explains what you circled, right in the notch.",
+    body: "Hold Control, Option and Command, then drag around anything you see: a chart, an error message, a word you don't know. Buddy explains what you circled, right in the notch.",
     points: ["Works anywhere on screen", "Uses the same Buddy setup and your own key"],
     visual: <CircleVisual />,
     accent: ["#d24cff", "#ff7a45"],
@@ -186,6 +187,8 @@ const moreRowA = [
   { icon: "bluetooth", label: "Bluetooth connect" },
   { icon: "bell", label: "Notch alerts" },
   { icon: "command", label: "Shortcuts" },
+  { icon: "grid", label: "Graphing calculator" },
+  { icon: "pulse", label: "Claude and OpenAI usage" },
 ];
 
 const moreRowB = [
@@ -197,6 +200,10 @@ const moreRowB = [
   { icon: "columns", label: "Window snapping" },
   { icon: "airdrop", label: "AirDrop" },
   { icon: "power", label: "Launch at login" },
+  { icon: "key", label: "Text snippets" },
+  { icon: "cursor", label: "Autocomplete as you type" },
+  { icon: "bolt", label: "System monitor" },
+  { icon: "check", label: "App uninstaller" },
 ];
 
 const steps = [
@@ -221,6 +228,10 @@ const faqs = [
   {
     q: "What leaves my Mac?",
     a: "Only two things, and only when the feature is on. Weather sends a forecast request with your location rounded to about 1 km to Open-Meteo. Buddy, if you turn it on, sends your question, a screenshot and which app you're using to Anthropic with your own API key when you ask. There are no accounts, analytics or tracking.",
+  },
+  {
+    q: "Which Macs does it work on?",
+    a: "Any Mac on macOS 13 or later: Apple silicon or Intel, with a notch or without one. The download is one app for both kinds of processor. A few extras need newer hardware or software: Buddy's natural Kokoro voice needs Apple silicon (Intel Macs use the Mac's own voice or ElevenLabs), Buddy's screenshots need macOS 14, and per-app volume needs macOS 14.2.",
   },
   {
     q: "What if my Mac doesn't have a notch?",
