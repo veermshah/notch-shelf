@@ -1,5 +1,9 @@
 # GoldenNotch
 
+[![GoldenNotch demo](media/demo.gif)](media/demo.mp4)
+
+[Watch the 21-second demo](media/demo.mp4)
+
 A macOS app that drops down from the MacBook notch. Hover over the notch, drag a file onto it, or press Control-Option-N and it springs open into a panel with up to fourteen sections (reorder or hide them in Settings, Layout):
 
 - **Home:** what's playing (album art, a progress bar you can drag, controls), the weather, and today: the next event plus battery percent and time left.
