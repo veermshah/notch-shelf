@@ -148,6 +148,70 @@ final class QuickCommandTests: XCTestCase {
     }
 }
 
+final class AlwaysOnTests: XCTestCase {
+    func testAnswersToItsName() {
+        XCTAssertEqual(WakeWord.request(in: "Buddy, open Notes"), "open Notes")
+        XCTAssertEqual(WakeWord.request(in: "Hey Buddy what's on my screen?"), "what's on my screen?")
+        XCTAssertEqual(WakeWord.request(in: "Um, okay buddy. Type Hello, Sam"), "Type Hello, Sam", "in the words it was said in")
+        XCTAssertEqual(WakeWord.request(in: "Buddy"), "", "only the name")
+        XCTAssertEqual(WakeWord.request(in: "Hey, Buddy!"), "")
+        XCTAssertEqual(WakeWord.request(in: "I'll be there at six. Buddy, set a timer."), "set a timer.")
+        XCTAssertEqual(WakeWord.request(in: "he went home hey buddy scroll down"), "scroll down")
+    }
+
+    func testOtherTalkIsNotForIt() {
+        XCTAssertNil(WakeWord.request(in: "My buddy Sam is coming over"))
+        XCTAssertNil(WakeWord.request(in: "Can you open the window please"))
+        XCTAssertNil(WakeWord.request(in: "Buddy's here"))
+        XCTAssertNil(WakeWord.request(in: "They were study buddies"))
+        XCTAssertNil(WakeWord.request(in: ""))
+    }
+
+    /// Feeds the gate `level` for a while; what it said and after how long.
+    private func feed(_ gate: inout VoiceGate, _ level: Float, for seconds: TimeInterval) -> [(VoiceGate.Event, TimeInterval)] {
+        var events: [(VoiceGate.Event, TimeInterval)] = []
+        var time: TimeInterval = 0
+        while time < seconds {
+            time += 0.05
+            if let event = gate.hear(level, for: 0.05) { events.append((event, time)) }
+        }
+        return events
+    }
+
+    func testNoticesTalking() {
+        var gate = VoiceGate()
+        XCTAssertTrue(feed(&gate, 0.0008, for: 10).isEmpty, "a quiet room")
+        let start = feed(&gate, 0.04, for: 2)
+        XCTAssertEqual(start.map(\.0), [.began])
+        XCTAssertLessThan(start.first?.1 ?? 9, 0.2)
+        XCTAssertTrue(feed(&gate, 0.0008, for: 0.6).isEmpty, "a breath")
+        XCTAssertTrue(feed(&gate, 0.04, for: 1).isEmpty, "still the same sentence")
+        let end = feed(&gate, 0.0008, for: 3)
+        XCTAssertEqual(end.map(\.0), [.ended])
+        XCTAssertEqual(end.first?.1 ?? 0, 1.3, accuracy: 0.11)
+        XCTAssertTrue(gate.hear(0.04, for: 0.05) == nil, "one click of a key isn't a voice")
+    }
+
+    func testAFanIsNotAVoice() {
+        var gate = VoiceGate()
+        _ = feed(&gate, 0.012, for: 90)
+        XCTAssertFalse(gate.isOpen)
+        XCTAssertTrue(feed(&gate, 0.012, for: 30).isEmpty, "it got used to it")
+        XCTAssertEqual(feed(&gate, 0.09, for: 1).map(\.0), [.began], "and still hears you over it")
+    }
+
+    func testNobodyTalksForever() {
+        var gate = VoiceGate()
+        _ = feed(&gate, 0.0008, for: 5)
+        let events = feed(&gate, 0.05, for: 31)
+        XCTAssertEqual(events.map(\.0).prefix(2), [.began, .ended])
+    }
+
+    func testAlwaysOnWaitsForYouToTurnItOn() {
+        XCTAssertFalse(Prefs.buddyAlwaysOn)
+    }
+}
+
 final class ScreenMarkTests: XCTestCase {
     private let display = ComputerInput.Geometry(displayID: 1, frame: CGRect(x: 0, y: 0, width: 1500, height: 1000), pixelSize: CGSize(width: 3000, height: 2000))
 

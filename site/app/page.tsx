@@ -28,6 +28,7 @@ const lists: { title: string; items: string[] }[] = [
     title: "Around the Mac",
     items: [
       "One field for apps, files, commands and sums",
+      "“Buddy, open Notes”, with no keys held",
       "A volume slider for each app that’s making sound",
       "Bluetooth devices with their battery",
       "Processor, memory, network and heat",

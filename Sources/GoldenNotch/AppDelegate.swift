@@ -48,6 +48,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private var pinItem: NSMenuItem?
+    private var alwaysOnItem: NSMenuItem?
+    private var onCallWatch: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Log.start()
@@ -133,6 +135,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controller.recomputeActivity()
         }
         privacy.update()
+        // Buddy waiting for its name keeps the microphone on all day; the dot is for everybody else.
+        onCallWatch = buddy.$isOnCall.removeDuplicates().sink { [weak self] on in self?.privacy.buddyIsOnCall = on }
         updateMirrors()
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
 
@@ -324,6 +328,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         snapper.updateHotKeys()
         circleSearch.updateHotKey()
         buddy.updateHotKey()
+        alwaysOnItem?.state = Prefs.buddyAlwaysOn ? .on : .off
         updateClipboardHotKey()
         shake.update()
         if Prefs.bluetoothEnabled { bluetooth.start() } else { bluetooth.stop() }
@@ -602,6 +607,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         addItem(to: menu, title: "Ask Buddy…", action: #selector(openBuddy), key: "")
         addItem(to: menu, title: "Talk to Buddy Hands-Free", action: #selector(toggleHandsFree), key: "")
+        alwaysOnItem = addItem(to: menu, title: "Always Listen for “Buddy”", action: #selector(toggleAlwaysOn), key: "")
+        alwaysOnItem?.state = Prefs.buddyAlwaysOn ? .on : .off
         addItem(to: menu, title: "Circle to Search", action: #selector(startCircleSearch), key: "")
         addItem(to: menu, title: "Start 25-Minute Timer", action: #selector(startFocusTimer), key: "")
         addItem(to: menu, title: "Teleprompter from Notes", action: #selector(prompterFromNotes), key: "")
@@ -674,6 +681,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func toggleHandsFree() {
         guard Prefs.buddyEnabled else { return openBuddy() }
         buddy.toggleHandsFree()
+    }
+
+    @objc private func toggleAlwaysOn() {
+        guard Prefs.buddyEnabled else { return openBuddy() }
+        buddy.setAlwaysOn(!Prefs.buddyAlwaysOn)
     }
 
     /// What Buddy does by itself when you say "next song" or "turn it down".

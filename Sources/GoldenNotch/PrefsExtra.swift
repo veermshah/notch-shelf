@@ -63,6 +63,7 @@ extension Prefs {
         static let buddyQuietWhileListening = "buddyQuietWhileListening"
         static let buddyControl = "buddyControl"
         static let buddyPace = "buddyPace"
+        static let buddyAlwaysOn = "buddyAlwaysOn"
         static let buddyInstructions = "buddyInstructions"
         static let buddyQuickCommands = "buddyQuickCommands"
         static let kokoroVoice = "kokoroVoice"
@@ -265,6 +266,8 @@ extension Prefs {
     static var buddyQuietWhileListening: Bool { bool(Extra.buddyQuietWhileListening, default: true) }
     /// Buddy may use the mouse and keyboard when you ask it to do something. Off until you turn it on.
     static var buddyControl: Bool { bool(Extra.buddyControl, default: false) }
+    /// Buddy waits for its name without any keys held. Off until you turn it on: it keeps the microphone on.
+    static var buddyAlwaysOn: Bool { bool(Extra.buddyAlwaysOn, default: false) }
     static var buddyPace: BuddyPace { defaults.string(forKey: Extra.buddyPace).flatMap(BuddyPace.init(rawValue:)) ?? .balanced }
     /// What Buddy should always know or do ("Use Apple Mail for email"). Sent with each question.
     static var buddyInstructions: String {
