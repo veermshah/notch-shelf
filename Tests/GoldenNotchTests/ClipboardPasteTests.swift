@@ -127,9 +127,25 @@ final class PasteEndToEndTests: XCTestCase {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end, !done() {
             if let event = NSApp.nextEvent(matching: .any, until: Date().addingTimeInterval(0.02), inMode: .default, dequeue: true) {
+                if [.leftMouseDown, .leftMouseUp].contains(event.type) {
+                    seen.append("\(event.type == .leftMouseDown ? "down" : "up") at \(event.locationInWindow) clicks \(event.clickCount) in \(event.window.map { String(describing: type(of: $0)) } ?? "no window")")
+                }
                 NSApp.sendEvent(event)
             }
         }
+    }
+
+    /// The clicks this process received, for the message when a test fails.
+    private var seen: [String] = []
+
+    /// A picture of the whole screen, kept with the run's other pictures (see the Build workflow).
+    private func keepPicture(_ name: String) {
+        guard let folder = ProcessInfo.processInfo.environment["GOLDENNOTCH_PICTURES"] else { return }
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        task.arguments = ["-x", "\(folder)/\(name).png"]
+        try? task.run()
+        task.waitUntilExit()
     }
 
     private func openTextEdit() throws {
@@ -157,7 +173,10 @@ final class PasteEndToEndTests: XCTestCase {
 
     private func click(at point: CGPoint) {
         for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
-            CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+            let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+            // One click, as a mouse reports it. Without this the event says "zero clicks".
+            if type != .mouseMoved { event?.setIntegerValueField(.mouseEventClickState, value: 1) }
+            event?.post(tap: .cghidEventTap)
             spin(0.08)
         }
     }
@@ -209,10 +228,13 @@ final class PasteEndToEndTests: XCTestCase {
         let panel = try XCTUnwrap(NSApp.windows.first { $0 is ClipboardFloatingPanel && $0.isVisible })
         // The first row, under the search bar and the "Pinned" heading.
         let top = (NSScreen.screens.first?.frame.height ?? 0) - panel.frame.maxY
+        keepPicture("clipboard-window-before-click")
         click(at: CGPoint(x: panel.frame.minX + 150, y: top + 112))
         let expected = services.clipboard.ordered.first?.text
         spin(4) { self.typed == expected }
-        XCTAssertEqual(typed, expected)
-        XCTAssertFalse(window.isShown)
+        keepPicture("clipboard-window-after-click")
+        let story = "window \(panel.frame), screen \(NSScreen.screens.first?.frame ?? .zero), clicks seen: \(seen)"
+        XCTAssertEqual(typed, expected, story)
+        XCTAssertFalse(window.isShown, story)
     }
 }
