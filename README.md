@@ -1,5 +1,9 @@
 # GoldenNotch
 
+[![A Mac screen of desert dunes under a black notch: files are dragged from the sand into the notch, carried to another dune and put down, and a line of text is pasted from the notch into a message](docs/film-preview.webp)](https://www.veermshah.com/projects/goldennotch/#film)
+
+[Watch the film with sound](https://www.veermshah.com/projects/goldennotch/#film) (0:45).
+
 A macOS app that drops down from the MacBook notch. Hover over the notch, drag a file onto it, or press Control-Option-N and it springs open into a panel with up to sixteen sections (reorder or hide them in Settings, Layout):
 
 - **Home:** what's playing (album art, a progress bar you can drag, controls), the weather, and today: the next event plus battery percent and time left.
