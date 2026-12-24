@@ -120,7 +120,7 @@ final class ModifierHold {
     }
 
     /// Whether the last key press, `since` seconds ago, is the one Buddy made `own` seconds ago.
-    static func isBuddys(_ since: TimeInterval, own: TimeInterval) -> Bool { since >= own - 0.06 && since <= own + 0.06 }
+    nonisolated static func isBuddys(_ since: TimeInterval, own: TimeInterval) -> Bool { since >= own - 0.06 && since <= own + 0.06 }
 
     private func tick() {
         let flags = CGEventSource.flagsState(.combinedSessionState)
