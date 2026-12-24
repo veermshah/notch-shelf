@@ -119,6 +119,9 @@ final class ModifierHold {
         isActive = false
     }
 
+    /// Whether the last key press, `since` seconds ago, is the one Buddy made `own` seconds ago.
+    static func isBuddys(_ since: TimeInterval, own: TimeInterval) -> Bool { since >= own - 0.06 && since <= own + 0.06 }
+
     private func tick() {
         let flags = CGEventSource.flagsState(.combinedSessionState)
         let watched: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand, .maskShift]
@@ -139,7 +142,9 @@ final class ModifierHold {
         if downSince == nil { downSince = wasSlow ? now.addingTimeInterval(-Self.fallbackInterval / 2) : now }
         let heldFor = now.timeIntervalSince(downSince ?? now)
         // Seconds since any key went down; less than the hold time means a key was pressed during the hold.
-        let sinceKey = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
+        // A key Buddy pressed while working for you isn't you typing a shortcut.
+        let last = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
+        let sinceKey = Self.isBuddys(last, own: now.timeIntervalSince(ComputerInput.own.lastKey)) ? .infinity : last
 
         if isActive {
             if sinceKey < heldFor - Self.holdDelay {

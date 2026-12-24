@@ -40,7 +40,7 @@ enum ActionGuard {
 
     /// The question for clicking `target`, or nil when the click can go ahead.
     static func question(clicking target: Target?) -> Question? {
-        guard let target, !["AXTextField", "AXTextArea", "AXStaticText", "AXWindow", "AXScrollArea"].contains(target.role) else { return nil }
+        guard let target, !["AXTextField", "AXTextArea", "AXWindow", "AXScrollArea"].contains(target.role) else { return nil }
         let words = target.label.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init)
         // A long label is somebody's message or a file name, not a button.
         guard (1...5).contains(words.count) else { return nil }
@@ -86,48 +86,103 @@ enum ActionGuard {
         text.contains("\n") && isMessaging(place) ? Question(verb: "send", text: "Send this message in \(place.appName)?") : nil
     }
 
+    /// Dropping something on the Dock's Trash.
+    static func question(droppingOn target: Target?) -> Question? {
+        guard let target, target.role == "AXDockItem", ["trash", "bin"].contains(target.label.lowercased()) else { return nil }
+        return Question(verb: "delete", text: "Move this to the Trash?")
+    }
+
     // MARK: Your answer
 
-    /// "Yes, go ahead" and "no, don't", said or typed. Nil for anything else.
-    static func answer(_ text: String) -> Bool? {
+    private static let noes: Set<String> = ["no", "nope", "nah", "not", "don't", "dont", "stop", "wait", "cancel", "never", "hold"]
+    private static let yeses: Set<String> = ["yes", "allow", "ahead", "send", "do", "go", "confirm", "yeah", "yep", "yup", "sure", "ok", "okay", "fine", "good"]
+    /// Said in passing all day long, so they don't count when Buddy only overheard them.
+    private static let casual: Set<String> = ["go", "do", "yeah", "yep", "yup", "sure", "ok", "okay", "fine", "good"]
+    private static let fillers: Set<String> = ["please", "it", "that", "this", "that's", "is", "but", "yet", "now", "on", "mind", "buddy", "thanks", "sounds", "for"]
+
+    /// "Yes, go ahead" and "no, don't", said or typed. Nil for anything that says more than that: it isn't
+    /// a yes, and the rest of it matters. Any "no", "wait" or "stop" in it wins over a "yes".
+    static func answer(_ text: String, overheard: Bool = false) -> Bool? {
         let words = text.lowercased().replacingOccurrences(of: "’", with: "'")
             .split(whereSeparator: { !$0.isLetter && $0 != "'" }).map(String.init)
-        guard let first = words.first, words.count <= 5 else { return nil }
-        let plain = words.joined(separator: " ")
-        if ["no", "nope", "don't", "stop", "cancel", "wait", "never"].contains(first) || plain.contains("don't") || plain.hasPrefix("do not") { return false }
-        if ["yes", "yeah", "yep", "yup", "sure", "ok", "okay", "allow", "confirm", "please"].contains(first) { return true }
-        return ["go ahead", "do it", "send it", "go for it", "sounds good", "that's fine"].contains { plain == $0 || plain.hasPrefix($0 + " ") } ? true : nil
+        guard !words.isEmpty, words.allSatisfy({ noes.contains($0) || yeses.contains($0) || fillers.contains($0) }) else { return nil }
+        if words.contains(where: noes.contains) { return false }
+        return words.contains { yeses.contains($0) && !(overheard && casual.contains($0)) } ? true : nil
     }
 
     // MARK: Looking
 
-    /// The control under a point (Core Graphics coordinates, origin top left), with a name from the
-    /// thing around it when it has none of its own. A busy app gets a quarter of a second.
+    /// What a click on the innermost of these would press: the nearest button, link or menu item around it, named by
+    /// itself or by the words or picture inside it. `chain` runs from the thing under the pointer outward.
+    static func pressed(in chain: [Target]) -> Target? {
+        guard let first = chain.first else { return nil }
+        let buttons: Set<String> = ["AXButton", "AXMenuItem", "AXLink", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXDockItem"]
+        guard let index = chain.firstIndex(where: { buttons.contains($0.role) }) else { return first }
+        let label = chain[index].label.isEmpty ? chain[..<index].first { !$0.label.isEmpty }?.label ?? "" : chain[index].label
+        return Target(role: chain[index].role, label: label)
+    }
+
+    @MainActor private static func text(_ element: AXUIElement, _ name: String) -> String {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return "" }
+        return ((value as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    @MainActor private static func element(_ from: AXUIElement, _ name: String) -> AXUIElement? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(from, name as CFString, &value) == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return unsafeBitCast(value, to: AXUIElement.self)
+    }
+
+    @MainActor private static func target(of start: AXUIElement) -> Target? {
+        var chain: [Target] = []
+        var current: AXUIElement? = start
+        while let element = current, chain.count < 5 {
+            let role = text(element, kAXRoleAttribute)
+            var label = text(element, kAXTitleAttribute)
+            if label.isEmpty { label = text(element, kAXDescriptionAttribute) }
+            // The words of a plain text are its value. Read here to recognize a button, never sent or kept.
+            if label.isEmpty, role == "AXStaticText" { label = text(element, kAXValueAttribute) }
+            chain.append(Target(role: role, label: label))
+            if ["AXWindow", "AXApplication", "AXWebArea"].contains(role) { break }
+            current = Self.element(element, kAXParentAttribute)
+        }
+        return pressed(in: chain)
+    }
+
+    /// The control under a point (Core Graphics coordinates, origin top left). A busy app gets a quarter of a second.
     @MainActor static func target(at point: CGPoint) -> Target? {
         guard AXIsProcessTrusted() else { return nil }
-        let system = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(system, 0.25)
-        var found: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &found) == .success, var element = found else { return nil }
-        func text(_ name: String) -> String {
-            var value: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return "" }
-            return (value as? String) ?? ""
+        func hit(_ root: AXUIElement) -> AXUIElement? {
+            AXUIElementSetMessagingTimeout(root, 0.25)
+            var found: AXUIElement?
+            return AXUIElementCopyElementAtPosition(root, Float(point.x), Float(point.y), &found) == .success ? found : nil
         }
-        let role = text(kAXRoleAttribute)
-        for _ in 0..<3 {
-            for name in [kAXTitleAttribute, kAXDescriptionAttribute] {
-                let label = text(name).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !label.isEmpty { return Target(role: role, label: label) }
-            }
-            // An icon or a word inside a button: the button has the name.
-            var parent: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(element, kAXParentAttribute as CFString, &parent) == .success,
-                  let parent, CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
-            element = unsafeBitCast(parent, to: AXUIElement.self)
-            guard ["AXButton", "AXMenuItem", "AXLink", "AXMenuButton", "AXGroup"].contains(text(kAXRoleAttribute)) else { break }
+        var found = hit(AXUIElementCreateSystemWide())
+        // GoldenNotch's own drawings lie over everything but let clicks through: look at what is under them.
+        var pid: pid_t = 0
+        if let element = found, AXUIElementGetPid(element, &pid) == .success, pid == ProcessInfo.processInfo.processIdentifier,
+           let app = AppContext.frontApp() {
+            found = hit(AXUIElementCreateApplication(app.processIdentifier))
         }
-        return Target(role: role, label: "")
+        return found.flatMap { target(of: $0) }
+    }
+
+    /// What Return or Space would press: the control with the keyboard, or for Return the dialog's highlighted button.
+    @MainActor static func question(confirming key: String) -> Question? {
+        guard AXIsProcessTrusted(), let press = ComputerInput.keyPress(key), press.flags.isEmpty, press.code == 36 || press.code == 49,
+              let app = AppContext.frontApp() else { return nil }
+        let root = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(root, 0.25)
+        if let focused = element(root, kAXFocusedUIElementAttribute) {
+            let role = text(focused, kAXRoleAttribute)
+            // Return makes a new line there, and Space a space.
+            if role == "AXTextArea" { return nil }
+            if role != "AXTextField", let question = question(clicking: target(of: focused)) { return question }
+        }
+        guard press.code == 36, let window = element(root, kAXFocusedWindowAttribute),
+              let button = element(window, kAXDefaultButtonAttribute) else { return nil }
+        return question(clicking: target(of: button))
     }
 
     @MainActor static func place() -> Place {

@@ -88,6 +88,8 @@ final class BuddyController: NSObject, ObservableObject {
     /// Escape: stops the voice, any answer still coming and the pointer on screen.
     func stopForEscape() {
         cancel()
+        // The next thing you say is a new request, not an answer to what was just stopped.
+        controlSession = nil
         overlay.hide()
         DrawingBoard.shared.clear()
     }
@@ -206,8 +208,13 @@ final class BuddyController: NSObject, ObservableObject {
         }
         if controlling || review != nil {
             // You have something to add: it waits, or keeps going hands-free, but doesn't stop.
+            // What you said a moment ago may still be on its way; it goes first.
+            if waitingForFinalTranscript { completeListening() }
             quiet()
             speech.stop()
+        } else if handsFree {
+            // Only the microphone again: steps or an error on screen stay.
+            dropListening()
         } else {
             cancel()
         }
@@ -220,7 +227,7 @@ final class BuddyController: NSObject, ObservableObject {
                 }
             }
             transcript = ""
-            notice = nil
+            if !handsFree { notice = nil }
             isHearing = true
             heardAt = Date()
             // Hands-free there is nothing to show until you say something, and the music can stay up.
@@ -246,6 +253,7 @@ final class BuddyController: NSObject, ObservableObject {
     /// When you last said something, or the microphone last came on.
     private var heardAt = Date()
     private var talkedAt = Date()
+    private var spokeAt = Date.distantPast
 
     func toggleHandsFree() {
         if handsFree {
@@ -253,6 +261,8 @@ final class BuddyController: NSObject, ObservableObject {
             return
         }
         guard Prefs.buddyEnabled else { return }
+        quiet()
+        notice = nil
         handsFree = true
         talkedAt = Date()
         startListening()
@@ -280,18 +290,21 @@ final class BuddyController: NSObject, ObservableObject {
 
     private func handsFreeTick() {
         guard handsFree else { return }
+        if isSpeaking { spokeAt = Date() }
+        // Three quiet minutes count from the end of whatever Buddy was doing.
+        if isSpeaking || controlling || phase == .thinking || phase == .answering { talkedAt = Date() }
         if isHearing {
             guard !waitingForFinalTranscript else { return }
             if !transcript.isEmpty {
                 if Date().timeIntervalSince(heardAt) >= HandsFree.pause(after: transcript) { finishListening() }
-            } else if Date().timeIntervalSince(talkedAt) > HandsFree.givesUpAfter, !controlling {
+            } else if Date().timeIntervalSince(talkedAt) > HandsFree.givesUpAfter {
                 endHandsFree()
                 QuickTools.note("Hands-free off", symbol: "mic.slash", detail: "Nothing said for a while. ⌃⌥B turns it back on.")
             }
             return
         }
-        // Not while Buddy is talking: it would hear itself.
-        guard !isSpeaking, phase == .idle || controlling else { return }
+        // Not while Buddy is talking, or in the echo of it: it would hear itself.
+        guard Date().timeIntervalSince(spokeAt) > 0.5, phase == .idle || controlling else { return }
         startListening()
         // The microphone went away or was turned off: say so once, not five times a second.
         if !isHearing { endHandsFree() }
@@ -419,8 +432,10 @@ final class BuddyController: NSObject, ObservableObject {
         let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, Prefs.buddyEnabled else { return }
         if attachedImage == nil {
-            if review != nil || controlling { return tell(text) }
-            if let command = QuickCommand.parse(text), doAtOnce(command, said: text) { return }
+            if review != nil || controlling { return tell(text, overheard: overheard) }
+            // "Save", as the answer to "Save it or discard it?", isn't Command-S.
+            let isAnswer = controlSession.map { $0.awaitingReply && Date().timeIntervalSince($0.lastActivity) < 180 } ?? false
+            if let command = QuickCommand.parse(text), !isAnswer || command == .stop, doAtOnce(command, said: text) { return }
         }
         guard let apiKey = Keychain.read(account: Keychain.apiKeyAccount) else {
             hasAPIKey = Keychain.exists(account: Keychain.apiKeyAccount)
@@ -727,7 +742,7 @@ final class BuddyController: NSObject, ObservableObject {
             if !isHearing || handsFree { phase = .idle }
             Log.info("buddy", "Control: finished (\(said.count) characters). Tokens: \(job.tokensSent) sent, \(job.tokensWritten) written over \(job.requests) requests, \(job.model)")
             onAnswered?()
-            if Prefs.buddySpeak, transcript.isEmpty, phase == .idle { speak(said) }
+            if Prefs.buddySpeak, transcript.isEmpty, phase == .idle, handsFree || !isHearing { speak(said) }
         } catch {
             endControl()
             guard !Task.isCancelled, !(error is CancellationError) else { return }
@@ -738,7 +753,8 @@ final class BuddyController: NSObject, ObservableObject {
                 notice = "Couldn't reach Claude: \(error.localizedDescription)"
             }
             Log.error("buddy", "Control failed: \(notice ?? "")")
-            phase = .idle
+            // Still holding the keys: what you're saying becomes the next question.
+            if !isHearing || handsFree { phase = .idle }
             onShowPanel?()
         }
     }
@@ -754,7 +770,7 @@ final class BuddyController: NSObject, ObservableObject {
 
     /// The Mac is yours: you're using it, typing in the notch, or holding the keys to talk.
     private var isYours: Bool {
-        Date().timeIntervalSince(takeover.lastUse) < Takeover.rest || ClipboardPaster.panelHasKeyboard || (phase == .listening && !handsFree)
+        Date().timeIntervalSince(takeover.lastUse) < Takeover.rest || ClipboardPaster.panelIsTyping || (phase == .listening && !handsFree)
     }
 
     /// Waits until you've let go of the Mac. True when you used it, so what Buddy saw is out of date.
@@ -765,19 +781,29 @@ final class BuddyController: NSObject, ObservableObject {
             isWaitingForYou = true
             try await Task.sleep(nanoseconds: 100_000_000)
         }
+        // A click in the notch left it with the keyboard, and what Buddy types would end up there.
+        await handBackKeyboard()
         isWaitingForYou = false
         try Task.checkCancellation()
         return used
     }
 
     /// Something said or typed while Buddy works: an answer to its question, "stop", or a change of plan.
-    private func tell(_ text: String) {
-        if review != nil, let yes = ActionGuard.answer(text) {
-            finishReview(yes)
-            return
-        }
-        if QuickCommand.parse(text) == .stop {
+    private func tell(_ text: String, overheard: Bool) {
+        switch QuickCommand.parse(text) {
+        case .stop?:
             stopForEscape()
+            return
+        case .stopListening? where handsFree:
+            endHandsFree()
+            return
+        case .clearDrawings?:
+            DrawingBoard.shared.clear()
+            return
+        default: break
+        }
+        if review != nil, let yes = ActionGuard.answer(text, overheard: overheard) {
+            finishReview(yes)
             return
         }
         // Not a yes, so it's a no to the question, with the reason.
@@ -787,7 +813,7 @@ final class BuddyController: NSObject, ObservableObject {
         turns.append(Turn(isUser: true, text: text))
         turns.append(Turn(isUser: false, text: "Got it"))
         phase = .answering
-        controlSession.tell(text)
+        controlSession.tell(text, overheard: overheard)
         NotificationCenter.default.post(name: .buddyNeedsKeyboard, object: nil)
     }
 
@@ -807,7 +833,8 @@ final class BuddyController: NSObject, ObservableObject {
         try? await Task.sleep(nanoseconds: 500_000_000)
         takeover.forget()
         isWaitingForYou = false
-        return true
+        // Escape in that moment still counts.
+        return !Task.isCancelled
     }
 
     func finishReview(_ yes: Bool) {
@@ -1054,6 +1081,11 @@ final class BuddyController: NSObject, ObservableObject {
     // MARK: Speech output (on-device)
 
     private func speak(_ text: String) {
+        // Hands-free, the microphone is off while Buddy talks: it would take its own words for yours.
+        if handsFree {
+            if isHearing { dropListening() }
+            spokeAt = Date()
+        }
         if KokoroVoice.isOn {
             let voice = KokoroVoice.shared
             voice.onFailure = { [weak self] said, reason in

@@ -103,6 +103,11 @@ enum ClipboardPaster {
         NSApp.windows.contains { $0.isKeyWindow && $0.styleMask.contains(.nonactivatingPanel) }
     }
 
+    /// You're writing something in the notch, not just clicking in it.
+    static var panelIsTyping: Bool {
+        NSApp.windows.contains { $0.isKeyWindow && $0.styleMask.contains(.nonactivatingPanel) && $0.firstResponder is NSTextView }
+    }
+
     private static func isFront(_ app: NSRunningApplication) -> Bool {
         NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
     }

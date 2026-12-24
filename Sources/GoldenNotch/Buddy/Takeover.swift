@@ -24,6 +24,7 @@ final class Takeover {
     private var monitors: [Any] = []
     private var meter = Meter()
     private(set) var lastUse = Date.distantPast
+    private var jumped = Date.distantPast
     var onUse: (() -> Void)?
 
     func start() {
@@ -45,14 +46,25 @@ final class Takeover {
         monitors = []
     }
 
-    /// Your answer to a question was a click, not a wish to take over.
-    func forget() { lastUse = .distantPast }
+    private var graceUntil = Date.distantPast
+
+    /// Your answer to a question was a click, not a wish to take over, and so is moving away from the button.
+    func forget() {
+        lastUse = .distantPast
+        graceUntil = Date().addingTimeInterval(2)
+    }
 
     private func saw(_ event: NSEvent) {
         guard event.cgEvent?.getIntegerValueField(.eventSourceUserData) != ComputerInput.marker else { return }
         switch event.type {
         case .mouseMoved, .leftMouseDragged:
-            guard meter.add(dx: event.deltaX, dy: event.deltaY, at: Date()) else { return }
+            // The first movement after Buddy put your pointer back can include that whole jump.
+            let warp = ComputerInput.own.lastWarp
+            if warp > jumped {
+                jumped = warp
+                return
+            }
+            guard Date() > graceUntil, meter.add(dx: event.deltaX, dy: event.deltaY, at: Date()) else { return }
         case .keyDown:
             // Escape stops Buddy altogether.
             if event.keyCode == 53 { return }

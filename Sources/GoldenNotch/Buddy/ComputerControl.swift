@@ -4,6 +4,19 @@ import CoreGraphics
 /// The mouse and keyboard side of "Buddy, do it for me": turns Claude's computer tool calls
 /// (click, type, key, scroll…) into real input events on this Mac.
 enum ComputerInput {
+    /// When Buddy last pressed a key or put your pointer back, for telling those apart from you doing it.
+    final class Own: @unchecked Sendable {
+        private let lock = NSLock()
+        private var key = Date.distantPast
+        private var warp = Date.distantPast
+
+        var lastKey: Date { lock.withLock { key } }
+        var lastWarp: Date { lock.withLock { warp } }
+        func pressedKey() { lock.withLock { key = Date() } }
+        func movedPointer() { lock.withLock { warp = Date() } }
+    }
+    static let own = Own()
+
     /// Stamped on every event GoldenNotch posts, so its own input can be told apart from yours.
     static let marker: Int64 = 0x474E_4254
 
@@ -105,6 +118,7 @@ enum ComputerInput {
     private static func post(_ event: CGEvent?) {
         guard let event else { return }
         event.setIntegerValueField(.eventSourceUserData, value: marker)
+        if event.type == .keyDown { own.pressedKey() }
         event.post(tap: .cghidEventTap)
     }
 
@@ -126,6 +140,8 @@ enum ComputerInput {
         move(to: point)
         await pause(0.08)
         for press in 1...max(count, 1) {
+            // Stopped: no further click. One that has begun is always let go again.
+            if Task.isCancelled { return }
             for type in [types.0, types.1] {
                 let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)
                 event?.setIntegerValueField(.mouseEventClickState, value: Int64(press))
@@ -140,6 +156,7 @@ enum ComputerInput {
     static func drag(from start: CGPoint, to end: CGPoint, flags: CGEventFlags = []) async {
         move(to: start)
         await pause(0.08)
+        if Task.isCancelled { return }
         let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left)
         down?.flags = flags
         post(down)
@@ -201,12 +218,15 @@ enum ComputerInput {
     static func type(_ text: String, interrupted: @Sendable () async -> Bool = { false }) async -> Bool {
         for (index, line) in text.components(separatedBy: "\n").enumerated() {
             if index > 0 {
+                if Task.isCancelled { return false }
+                if await interrupted() { return false }
                 await press(code: 36, flags: [])
                 await pause(0.03)
             }
             let units = Array(line.utf16)
             var start = 0
             while start < units.count {
+                if Task.isCancelled { return false }
                 if await interrupted() { return false }
                 var end = min(start + 16, units.count)
                 // Never split a pair of code units that make one character.
@@ -250,6 +270,7 @@ enum ComputerInput {
 
     /// Puts your pointer back where it was before Buddy's click, without a visible glide.
     static func returnPointer(to home: CGPoint) {
+        own.movedPointer()
         CGWarpMouseCursorPosition(home)
         // Without this macOS ignores the mouse for a quarter of a second after a warp.
         CGAssociateMouseAndMouseCursorPosition(1)
@@ -273,6 +294,9 @@ enum ComputerInput {
         if let start = target(name == "left_click_drag" ? "start_coordinate" : "coordinate") {
             await GhostCursor.shared.glide(to: start, duration: 0.22 * pace)
         }
+        // You pressed Escape, or took the mouse, while the pointer was on its way.
+        if Task.isCancelled { return "Error: stopped." }
+        if await interrupted() { return "Error: they used the mouse or keyboard, so this wasn't done. Take a screenshot before going on." }
         defer {
             if usesPointer { returnPointer(to: home) }
         }
@@ -315,6 +339,7 @@ enum ComputerInput {
             let text = (input["text"] as? String) ?? ""
             guard let key = keyPress(text) else { return "Error: unknown key \"\(text)\". Use names like Return, Tab, space, BackSpace, Up, or combinations like cmd+s." }
             for _ in 0..<Int(min(max(number(input["repeat"]) ?? 1, 1), 100)) {
+                if Task.isCancelled { return "Error: stopped." }
                 await press(code: key.code, flags: key.flags)
                 await pause(0.03)
             }
@@ -384,13 +409,20 @@ final class ComputerSession {
     var isInterrupted: (@MainActor () -> Bool)?
     /// Asks you, and waits for your answer.
     var review: ((String) async -> Bool)?
-    /// Stands in for the screen in tests.
+    /// Stand in for the screen and for looking at what is under a click, in tests.
     var camera: (() -> [String: Any]?)?
+    var inspector: ((String, [String: Any]) -> ActionGuard.Question?)?
 
     /// What you said since Claude last heard from you.
     private var added: [String] = []
-    /// The question you just said yes to, so the click that follows doesn't ask the same again.
-    private var approved: (question: String, until: Date)?
+    /// The question you just said yes to and where you were, so the click that follows doesn't ask the same again.
+    /// It holds for Claude's next reply only.
+    private var approved: Approval?
+    private struct Approval: Equatable {
+        let question: String
+        let place: ActionGuard.Place
+        let until: Date
+    }
 
     init(apiKey: String, model: String, geometry: ComputerInput.Geometry, urlSession: URLSession) {
         self.apiKey = apiKey
@@ -400,7 +432,11 @@ final class ComputerSession {
     }
 
     /// Something you said while it works: it reaches Claude before the next step.
-    func tell(_ text: String) { added.append(text) }
+    func tell(_ text: String, overheard: Bool = false) {
+        added.append(overheard ? "Heard hands-free, so it may not have been meant for you; ignore it if it doesn't fit the task: \"\(text)\"" : text)
+        // The plan changed, so an earlier yes no longer says what they agreed to.
+        approved = nil
+    }
 
     static func systemPrompt(pixelSize: CGSize, instructions: String = "") -> String {
         var prompt = """
@@ -428,7 +464,8 @@ final class ComputerSession {
 
     /// The computer tools, and a few of Buddy's own that save a lot of clicking.
     static let tools: [[String: Any]] = [
-        ["type": "computer_toolset_20260801"],
+        // Pressing and letting go as two steps would get around looking at what is about to be clicked; dragging does the rest.
+        ["type": "computer_toolset_20260801", "configs": ["left_mouse_down": ["enabled": false], "left_mouse_up": ["enabled": false]]],
         tool("open", "Open an app by name, or a web page in the default browser. Brings the app to the front if it is already open. Take a screenshot afterwards.", [
             "app": ["type": "string", "description": "The app's name, like Notes. Leave out when opening a page."],
             "url": ["type": "string", "description": "A full https:// address. Leave out when opening an app."],
@@ -503,6 +540,7 @@ final class ComputerSession {
         case failed = "Not executed: an earlier computer action in this turn failed."
         case used = "Not executed: they used the mouse or keyboard themselves, so the screen may have changed. Look at it again before going on."
         case told = "Not executed: they just said something. Read it below first."
+        case cut = "Not executed: your reply was cut off. Do it again in smaller steps."
     }
 
     private func loop() async throws -> String {
@@ -531,7 +569,7 @@ final class ComputerSession {
             if stop == "refusal" { return "Claude declined to do that one." }
             if stop == "pause_turn" { continue }
             let calls = content.filter { $0["type"] as? String == "tool_use" }
-            guard stop == "tool_use", !calls.isEmpty else {
+            guard !calls.isEmpty else {
                 // It thought it was done, but you had more to say.
                 if !added.isEmpty {
                     let more = added.joined(separator: "\n")
@@ -544,7 +582,9 @@ final class ComputerSession {
             }
 
             var results: [[String: Any]] = []
-            var skip: Skip?
+            // Every call needs an answer, but a cut off one may be missing half its input.
+            var skip: Skip? = stop == "tool_use" ? nil : .cut
+            let earlierYes = approved
             for call in calls {
                 try Task.checkCancellation()
                 let name = (call["name"] as? String) ?? ""
@@ -561,7 +601,7 @@ final class ComputerSession {
                 } else {
                     if text.isEmpty { onStatus?(ComputerInput.describe(name, input: input)) }
                     outcome = call["toolset_name"] == nil ? await useOwnTool(name, input: input) : await useComputer(name, input: input)
-                    if outcome.failed, skip == nil { skip = .failed }
+                    if outcome.failed, skip == nil { skip = outcome.skip ?? .failed }
                     Log.info("buddy", "Control: \(name)\(outcome.failed ? ", failed" : "")")
                 }
                 var result: [String: Any] = ["type": "tool_result", "tool_use_id": call["id"] ?? "", "content": [outcome.block]]
@@ -569,6 +609,8 @@ final class ComputerSession {
                 if let toolset = call["toolset_name"] { result["toolset_name"] = toolset }
                 results.append(result)
             }
+            // An earlier yes is spent now, unless you were using the Mac and nothing was tried.
+            if let earlierYes, approved == earlierYes, skip != .used { approved = nil }
             // What you said goes after the results, where Claude reads it next.
             results += added.map { words($0) }
             added = []
@@ -580,6 +622,8 @@ final class ComputerSession {
     struct Outcome {
         var block: [String: Any]
         var failed = false
+        /// Why the rest of the group can't go on either, when it isn't simply that this failed.
+        var skip: Skip?
 
         static func success(_ text: String) -> Outcome { Outcome(block: ["type": "text", "text": text]) }
         static func failure(_ text: String) -> Outcome { Outcome(block: ["type": "text", "text": text], failed: true) }
@@ -597,8 +641,15 @@ final class ComputerSession {
             return await screenshot(region: CGRect(x: v[0], y: v[1], width: max(v[2] - v[0], 2), height: max(v[3] - v[1], 2)))
                 .map { Outcome(block: $0) } ?? .failure("Error: the screen couldn't be captured.")
         default:
-            if let question = question(before: name, input: input), await !isAllowed(question) {
-                return .failure("Not executed: they said no. Don't try it another way. Ask what they'd like instead, or finish.")
+            if let question = question(before: name, input: input), !isCovered(question) {
+                let place = ActionGuard.place()
+                guard await ask(question.text) else {
+                    return .failure("Not executed: they said no. Don't try it another way. Ask what they'd like instead, or finish.")
+                }
+                // They may have scrolled or switched chats to check before saying yes. Only what they saw counts.
+                guard self.question(before: name, input: input) == question, ActionGuard.place() == place else {
+                    return Outcome(block: words(Skip.used.rawValue), failed: true, skip: .used)
+                }
             }
             let interrupted = isInterrupted
             let said = await ComputerInput.perform(name, input: input, geometry: geometry, pace: pace) {
@@ -610,34 +661,45 @@ final class ComputerSession {
 
     /// Something about to be clicked or pressed that waits for your yes, whatever Claude thinks of it.
     private func question(before name: String, input: [String: Any]) -> ActionGuard.Question? {
+        if let inspector { return inspector(name, input) }
+        func spot(_ key: String) -> CGPoint? {
+            guard let pair = input[key] as? [Any], pair.count == 2, let x = (pair[0] as? NSNumber)?.doubleValue, let y = (pair[1] as? NSNumber)?.doubleValue else { return nil }
+            return geometry.eventPoint(CGPoint(x: x, y: y), primaryHeight: ComputerInput.primaryHeight)
+        }
         switch name {
         case "left_click", "double_click", "triple_click":
-            var spot = GhostCursor.shared.point
-            if let pair = input["coordinate"] as? [Any], pair.count == 2, let x = (pair[0] as? NSNumber)?.doubleValue, let y = (pair[1] as? NSNumber)?.doubleValue {
-                spot = geometry.eventPoint(CGPoint(x: x, y: y), primaryHeight: ComputerInput.primaryHeight)
-            }
-            return ActionGuard.question(clicking: spot.flatMap { ActionGuard.target(at: $0) })
+            // Without a place, the click lands where Buddy's pointer is, or yours before it has one.
+            guard let point = spot("coordinate") ?? GhostCursor.shared.point ?? CGEvent(source: nil)?.location else { return nil }
+            return ActionGuard.question(clicking: ActionGuard.target(at: point))
+        case "left_click_drag":
+            guard let start = spot("start_coordinate"), let end = spot("coordinate") else { return nil }
+            let target = ActionGuard.target(at: end)
+            // A drag that goes nowhere is a click.
+            return hypot(end.x - start.x, end.y - start.y) < 8 ? ActionGuard.question(clicking: target) : ActionGuard.question(droppingOn: target)
         case "key", "hold_key":
-            return ActionGuard.question(pressing: (input["text"] as? String) ?? "", in: ActionGuard.place())
+            let text = (input["text"] as? String) ?? ""
+            return ActionGuard.question(pressing: text, in: ActionGuard.place()) ?? ActionGuard.question(confirming: text)
         case "type":
             let text = (input["text"] as? String) ?? ""
-            return text.contains("\n") ? ActionGuard.question(typing: text, in: ActionGuard.place()) : nil
+            guard text.contains("\n") else { return nil }
+            return ActionGuard.question(typing: text, in: ActionGuard.place()) ?? ActionGuard.question(confirming: "Return")
         default:
             return nil
         }
     }
 
-    private func isAllowed(_ question: ActionGuard.Question) async -> Bool {
-        if let yes = approved, Date() < yes.until, Self.covers(yes.question, question) {
-            approved = nil
-            return true
-        }
-        return await ask(question.text)
+    /// You said yes to exactly this a moment ago, in the same window.
+    private func isCovered(_ question: ActionGuard.Question) -> Bool {
+        guard let yes = approved, Date() < yes.until, yes.place == ActionGuard.place(), Self.covers(yes.question, question) else { return false }
+        approved = nil
+        return true
     }
 
     /// Whether what you said yes to a moment ago is what is about to happen.
     static func covers(_ approved: String, _ question: ActionGuard.Question) -> Bool {
-        let said = approved.lowercased().split(whereSeparator: { !$0.isLetter })
+        // Not the words of the message itself, and not something mentioned further on.
+        let bare = approved.replacingOccurrences(of: #""[^"]*"|“[^”]*”"#, with: " ", options: .regularExpression)
+        let said = bare.lowercased().split(whereSeparator: { !$0.isLetter }).prefix(4)
         let cues = [question.verb.split(separator: " ").first.map(String.init) ?? "", question.cue].filter { !$0.isEmpty }
         return cues.contains { cue in said.contains { $0.hasPrefix(cue) } }
     }
@@ -684,7 +746,7 @@ final class ComputerSession {
             let question = ((input["question"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !question.isEmpty else { return .failure("Error: question is needed.") }
             guard await ask(question) else { return .success("They said no. Don't do it.") }
-            approved = (question, Date().addingTimeInterval(45))
+            approved = Approval(question: question, place: ActionGuard.place(), until: Date().addingTimeInterval(30))
             return .success("They said yes.")
         default:
             return .failure("Error: \(name) isn't available here.")

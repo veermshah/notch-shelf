@@ -46,10 +46,42 @@ final class BuddyGuardTests: XCTestCase {
     }
 
     func testUnderstandsYesAndNo() {
-        for yes in ["Yes", "yeah, send it", "Go ahead.", "OK", "do it"] { XCTAssertEqual(ActionGuard.answer(yes), true, yes) }
-        for no in ["No", "don’t", "Stop!", "no, wait", "Yes, but don't send it"] { XCTAssertEqual(ActionGuard.answer(no), false, no) }
-        XCTAssertNil(ActionGuard.answer("make it say fifteen minutes instead"))
-        XCTAssertNil(ActionGuard.answer(""))
+        for yes in ["Yes", "yeah, send it", "Go ahead.", "OK", "do it", "Yes please"] { XCTAssertEqual(ActionGuard.answer(yes), true, yes) }
+        for no in ["No", "don’t", "Stop!", "no, wait", "Yes, but don't send it", "please stop", "OK wait", "okay, cancel", "yeah, no", "sure, but not yet"] {
+            XCTAssertEqual(ActionGuard.answer(no), false, no)
+        }
+        for more in ["make it say fifteen minutes instead", "yes but change the time", "no, make it seven", "please", ""] {
+            XCTAssertNil(ActionGuard.answer(more), more)
+        }
+    }
+
+    func testAnOverheardOkayIsNotAYes() {
+        XCTAssertNil(ActionGuard.answer("okay", overheard: true))
+        XCTAssertNil(ActionGuard.answer("sure, fine", overheard: true))
+        XCTAssertEqual(ActionGuard.answer("yes", overheard: true), true)
+        XCTAssertEqual(ActionGuard.answer("okay, send it", overheard: true), true)
+        XCTAssertEqual(ActionGuard.answer("no", overheard: true), false)
+    }
+
+    func testFindsTheButtonAroundWhatWasHit() {
+        let words = ActionGuard.Target(role: "AXStaticText", label: "Send")
+        let group = ActionGuard.Target(role: "AXGroup", label: "")
+        XCTAssertEqual(ActionGuard.pressed(in: [words, .init(role: "AXButton", label: "")]), .init(role: "AXButton", label: "Send"), "named by the words in it")
+        XCTAssertEqual(ActionGuard.pressed(in: [.init(role: "AXImage", label: "arrow"), group, .init(role: "AXButton", label: "Send now")])?.label, "Send now")
+        XCTAssertEqual(ActionGuard.question(clicking: ActionGuard.pressed(in: [words, group]))?.verb, "send", "a web page's button that is only words")
+        XCTAssertNil(ActionGuard.question(clicking: ActionGuard.pressed(in: [.init(role: "AXTextArea", label: "Send a message"), group])))
+        XCTAssertEqual(ActionGuard.question(droppingOn: .init(role: "AXDockItem", label: "Trash"))?.verb, "delete")
+        XCTAssertNil(ActionGuard.question(droppingOn: .init(role: "AXDockItem", label: "Downloads")))
+    }
+
+    func testBuddysOwnKeysAreNotShortcuts() {
+        XCTAssertTrue(ModifierHold.isBuddys(0.21, own: 0.2))
+        XCTAssertFalse(ModifierHold.isBuddys(0.05, own: 0.2), "a newer key is yours")
+    }
+
+    func testTypingStopsAtOnce() async {
+        let done = await ComputerInput.type("this never reaches the screen", interrupted: { true })
+        XCTAssertFalse(done)
     }
 
     @MainActor func testOneYesCoversTheClickItWasAbout() {
@@ -58,6 +90,7 @@ final class BuddyGuardTests: XCTestCase {
         XCTAssertTrue(ComputerSession.covers("Send \"See you at 6\" to Sam?", send))
         XCTAssertTrue(ComputerSession.covers("Buy the ticket for $20?", buy))
         XCTAssertFalse(ComputerSession.covers("Open the draft?", send), "a yes to something else")
+        XCTAssertFalse(ComputerSession.covers("Send \"I'll call you after I pay\" to Sam?", buy), "words in the message itself")
     }
 
     @MainActor func testSmallKnocksAreNotTakingOver() {
@@ -294,6 +327,64 @@ final class ComputerSessionTests: XCTestCase {
         _ = try await job.run("Write to Sam")
         XCTAssertEqual(asked, ["Send it to Sam?"])
         XCTAssertEqual(text(lastMessage(1)[0]), "They said no. Don't do it.")
+    }
+
+    private let sending = ActionGuard.Question(verb: "send", text: "Click “Send”?", cue: "send")
+
+    func testOneYesCoversOneClick() async throws {
+        let job = job([calls(own("a", "ask_first", ["question": "Send it to Sam?"])), calls(wait("b"), wait("c")), says("Sent.")])
+        var asked: [String] = []
+        job.inspector = { _, _ in self.sending }
+        job.review = { asked.append($0); return true }
+        _ = try await job.run("Write to Sam")
+        XCTAssertEqual(asked, ["Send it to Sam?", "Click “Send”?"], "the second one is asked about again")
+        XCTAssertEqual(lastMessage(2).map(text), ["OK", "OK"])
+    }
+
+    func testAYesIsSpentAfterTheNextReply() async throws {
+        let job = job([calls(own("a", "ask_first", ["question": "Send it to Sam?"])), calls(wait("b")), calls(wait("c")), says("Sent.")])
+        var asked: [String] = []
+        var step = 0
+        // Nothing to ask about in the first reply after the yes; the send comes one later.
+        job.inspector = { _, _ in step += 1; return step == 1 ? nil : self.sending }
+        job.review = { asked.append($0); return true }
+        _ = try await job.run("Write to Sam")
+        XCTAssertEqual(asked, ["Send it to Sam?", "Click “Send”?"])
+    }
+
+    func testChangingThePlanTakesTheYesBack() async throws {
+        let job = job([calls(own("a", "ask_first", ["question": "Send it to Sam?"])), calls(wait("b")), says("Sent.")])
+        var asked: [String] = []
+        job.inspector = { _, _ in self.sending }
+        job.review = { question in
+            asked.append(question)
+            return true
+        }
+        var turns = 0
+        job.waitForTurn = {
+            turns += 1
+            if turns == 3 { job.tell("Make it seven instead") }
+            return false
+        }
+        _ = try await job.run("Write to Sam")
+        XCTAssertEqual(asked, ["Send it to Sam?"])
+        XCTAssertEqual(text(lastMessage(2)[0]), ComputerSession.Skip.told.rawValue, "not sent on the old yes")
+    }
+
+    func testAYesIsForWhatYouSaw() async throws {
+        let job = job([calls(wait("a"), wait("b")), says("Looking again.")])
+        var looks = 0
+        // Between the question and the yes, something else moved under the pointer.
+        job.inspector = { _, _ in looks += 1; return looks == 1 ? self.sending : nil }
+        job.review = { _ in true }
+        _ = try await job.run("Send it")
+        XCTAssertEqual(lastMessage(1).map(text), [ComputerSession.Skip.used.rawValue, ComputerSession.Skip.used.rawValue])
+    }
+
+    func testACutOffReplyIsAnswered() async throws {
+        let job = job([["stop_reason": "max_tokens", "content": [wait("a")]], says("Done.")])
+        _ = try await job.run("Go")
+        XCTAssertEqual(text(lastMessage(1)[0]), ComputerSession.Skip.cut.rawValue)
     }
 
     func testOnlyOpensWebPages() async throws {
