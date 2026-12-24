@@ -46,6 +46,9 @@ final class WindowSnapper: NSObject {
             }
         }
 
+        /// How Buddy's window tool calls it.
+        var name: String { title.lowercased().replacingOccurrences(of: " ", with: "_") }
+
         var key: String {
             switch self {
             case .leftHalf: return "←"
@@ -129,13 +132,19 @@ final class WindowSnapper: NSObject {
         }
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        if Self.place(layout, app: app) { onSnap?(layout) }
+    }
+
+    /// Moves the app's focused window into place. False when it has none or it can't be moved.
+    @discardableResult
+    static func place(_ layout: Layout, app: NSRunningApplication) -> Bool {
         let appElement = AXUIElementCreateApplication(app.processIdentifier)
         var focused: CFTypeRef?
         guard AXUIElementCopyAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, &focused) == .success,
-              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return }
+              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }
         let window = unsafeBitCast(focused, to: AXUIElement.self)
 
-        guard let primary = NSScreen.screens.first else { return }
+        guard let primary = NSScreen.screens.first else { return false }
         let screen = screenContaining(window: window, primary: primary) ?? NSScreen.main ?? primary
         let target = layout.rect(in: screen.visibleFrame, gap: CGFloat(Prefs.snapGap))
 
@@ -143,14 +152,14 @@ final class WindowSnapper: NSObject {
         var origin = CGPoint(x: target.minX, y: primary.frame.maxY - target.maxY)
         var size = target.size
         guard let positionValue = AXValueCreate(.cgPoint, &origin),
-              let sizeValue = AXValueCreate(.cgSize, &size) else { return }
+              let sizeValue = AXValueCreate(.cgSize, &size) else { return false }
         AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, sizeValue)
-        AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, positionValue)
+        let moved = AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, positionValue) == .success
         AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, sizeValue)
-        onSnap?(layout)
+        return moved
     }
 
-    private func screenContaining(window: AXUIElement, primary: NSScreen) -> NSScreen? {
+    private static func screenContaining(window: AXUIElement, primary: NSScreen) -> NSScreen? {
         var positionRef: CFTypeRef?
         var sizeRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &positionRef) == .success,

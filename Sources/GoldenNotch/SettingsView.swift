@@ -50,6 +50,9 @@ struct SettingsView: View {
     @AppStorage(Prefs.Extra.buddyCompanion) private var buddyCompanion = true
     @AppStorage(Prefs.Extra.buddyQuietWhileListening) private var buddyQuiet = true
     @AppStorage(Prefs.Extra.buddyControl) private var buddyControl = false
+    @AppStorage(Prefs.Extra.buddyPace) private var buddyPace = BuddyPace.balanced.rawValue
+    @AppStorage(Prefs.Extra.buddyInstructions) private var buddyInstructions = ""
+    @AppStorage(Prefs.Extra.buddyQuickCommands) private var buddyQuickCommands = true
     @AppStorage(Prefs.Key.buddyIncludeScreen) private var buddyIncludeScreen = true
     @AppStorage(Prefs.Key.buddyAppContext) private var buddyAppContext = true
     @AppStorage(Prefs.Key.buddyWindowTitle) private var buddyWindowTitle = true
@@ -392,15 +395,25 @@ struct SettingsView: View {
             Toggle("Let Buddy use the mouse and keyboard when you ask it to do something", isOn: $buddyControl)
             if buddyControl {
                 Text(AXIsProcessTrusted()
-                     ? "Say what you want done (\"open Notes and start a list\"). Buddy works on your real Mac, with a screenshot sent to Claude after each step. It asks before sending, buying or deleting. Press Escape to stop it at any moment."
+                     ? "Say what you want done (\"open Notes and start a list\"). Buddy works on your real Mac, with a screenshot sent to Claude after each step. Use the mouse and it waits; talk or type and it listens. It asks before sending, buying or deleting. Press Escape to stop it at any moment."
                      : "This needs Accessibility: turn on GoldenNotch in System Settings, Privacy & Security, Accessibility.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if buddyControl {
+                Picker("How fast Buddy works", selection: $buddyPace) {
+                    ForEach(BuddyPace.allCases) { pace in Text(pace.title).tag(pace.rawValue) }
+                }
+            }
+            Toggle("Do simple commands at once, without Claude", isOn: $buddyQuickCommands)
+                .help("\"Scroll down\", \"open Safari\", \"next tab\", \"turn it up\". They cost nothing and send nothing.")
+            TextField("Instructions for Buddy", text: $buddyInstructions, prompt: Text("Use Apple Mail for email. Keep answers short."), axis: .vertical)
+                .lineLimit(2...5)
+                .help("Things Buddy should always know or do. Sent to Claude with each question.")
             Toggle("Read answers aloud (on-device voice)", isOn: $buddySpeak)
             if buddySpeak { BuddyVoiceSettings() }
-            Text("Hold Control and Option (or Command and Option) to talk, let go to ask. Or type in the Buddy tab. Each question is billed to your Anthropic API account. Reading buttons and menus sends their names and shortcuts, never what you typed, and skips password fields. The app and version make answers match what's on your screen; a window title can name a document or website, so turn that off if you'd rather not send it. Apps on the clipboard's ignore list never send a title.")
+            Text("Hold Control and Option (or Command and Option) to talk, let go to ask. Or type in the Buddy tab. Control-Option-B turns hands-free on: Buddy keeps the microphone on, turns what it hears into text on this Mac and sends each sentence to Claude, until you press it again or nothing is said for three minutes. Each question is billed to your Anthropic API account. Reading buttons and menus sends their names and shortcuts, never what you typed, and skips password fields. The app and version make answers match what's on your screen; a window title can name a document or website, so turn that off if you'd rather not send it. Apps on the clipboard's ignore list never send a title.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

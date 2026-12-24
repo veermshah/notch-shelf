@@ -101,6 +101,9 @@ final class Launcher: ObservableObject {
         }
     }
 
+    /// Every installed app, for Buddy's "open Notes".
+    static func installedApps() -> [(name: String, url: URL)] { scanApps().map { ($0.name, $0.url) } }
+
     private static func scanApps() -> [AppEntry] {
         let manager = FileManager.default
         let home = manager.homeDirectoryForCurrentUser
