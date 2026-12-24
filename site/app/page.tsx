@@ -61,7 +61,7 @@ const online: { name: string; to: string; what: string; on: boolean }[] = [
 
 const steps = [
   { title: "Open the download", body: `GoldenNotch-${VERSION}.dmg opens a small window.` },
-  { title: "Drag it into Applications", body: "Drop the golden apple on the folder beside it." },
+  { title: "Drag it into Applications", body: "Drop GoldenNotch on the folder beside it." },
   {
     title: "Let it open the first time",
     body: "macOS stops it once, because this early version isn’t notarized by Apple yet. Go to System Settings, Privacy & Security and click Open Anyway.",
