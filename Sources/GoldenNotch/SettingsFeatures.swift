@@ -56,12 +56,16 @@ struct StatusSettings: View {
     @AppStorage(Prefs.Extra.signals) private var signals = Prefs.Extra.signalsDefault
     @AppStorage(Prefs.Extra.downloads) private var downloads = false
     @AppStorage(Prefs.Extra.downloadsToShelf) private var downloadsToShelf = false
+    @ObservedObject private var watcher = DownloadWatcher.shared
 
     var body: some View {
         Section("Downloads") {
             Toggle("Show downloads in the notch", isOn: $downloads)
             if downloads {
                 Toggle("Put finished downloads on the shelf", isOn: $downloadsToShelf)
+                if watcher.isDenied {
+                    Caption("macOS isn't letting GoldenNotch look in Downloads. Allow it in System Settings, Privacy & Security, Files & Folders, then turn this off and on again.")
+                }
             }
             Caption("Shows how far along a file is and says when it's done. macOS asks once if GoldenNotch may look in your Downloads folder.")
         }

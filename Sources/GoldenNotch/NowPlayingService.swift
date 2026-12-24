@@ -189,6 +189,8 @@ final class NowPlayingService: ObservableObject {
     /// anything else that's playing, like a YouTube video, comes from the adapter.
     private func publish() {
         let best = choose(script: scriptTrack, remote: remoteTrack())
+        // The last song's words go first, or they'd be shown for this one until its own have been read.
+        if best?.songKey != track?.songKey, lyrics != nil { lyrics = nil }
         if track != best { track = best }
         updateExtras(for: best)
     }

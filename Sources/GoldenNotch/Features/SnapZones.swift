@@ -24,12 +24,15 @@ final class SnapZones {
     }
 
     var onPick: ((WindowSnapper.Layout) -> Void)?
+    /// Whether GoldenNotch is on this display; the layouts only drop out of a notch you can see.
+    var isShown: ((NSScreen) -> Bool)?
     private var monitors: [Any] = []
     private var panel: NSPanel?
     private let state = State()
     /// The window under the pointer when the button went down, and where it was.
     private var start: (window: AXUIElement, frame: CGRect)?
-    private var isDraggingWindow = false
+    /// The app didn't answer, or has no window: leave it alone until the next drag.
+    private var gaveUp = false
     private var screen: NSScreen?
 
     func update() {
@@ -53,7 +56,7 @@ final class SnapZones {
 
     private func pressed() {
         start = nil
-        isDraggingWindow = false
+        gaveUp = false
         checked = .distantPast
     }
 
@@ -68,21 +71,28 @@ final class SnapZones {
             if let panel, !panel.frame.insetBy(dx: -60, dy: -60).contains(point) { hide() }
             return
         }
-        // Asking another app where its window is takes a moment, so it's done a few times a second at most.
-        guard Date().timeIntervalSince(checked) > 0.12 else { return }
-        checked = Date()
-        if start == nil { start = Self.frontWindow() }
-        if !isDraggingWindow, let start, let now = Self.frame(of: start.window) {
-            isDraggingWindow = Self.isMove(from: start.frame, to: now)
+        // Asking another app where its window is takes a moment: once when a drag starts, then only at the
+        // notch, a few times a second at most.
+        guard !gaveUp else { return }
+        guard let start else {
+            start = Self.frontWindow()
+            gaveUp = start == nil
+            return
         }
-        if isDraggingWindow, Self.isNearNotch(point, screen: screen.frame) { show(on: screen) }
+        guard Self.isNearNotch(point, screen: screen.frame, top: Self.top(of: screen)), Date().timeIntervalSince(checked) > 0.12,
+              isShown?(screen) ?? true else { return }
+        checked = Date()
+        guard let now = Self.frame(of: start.window) else {
+            gaveUp = true
+            return
+        }
+        if Self.isMove(from: start.frame, to: now) { show(on: screen) }
     }
 
     private func released() {
         let picked = state.isOpen ? state.hovered : nil
         hide()
         start = nil
-        isDraggingWindow = false
         guard let picked else { return }
         // The app finishes its own drag first; otherwise it puts the window back where it was let go.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in self?.onPick?(picked) }
@@ -99,6 +109,8 @@ final class SnapZones {
         guard AXUIElementCopyAttributeValue(element, kAXFocusedWindowAttribute as CFString, &focused) == .success,
               let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
         let window = unsafeBitCast(focused, to: AXUIElement.self)
+        // The limit belongs to each element, not to the app as a whole.
+        AXUIElementSetMessagingTimeout(window, 0.15)
         return frame(of: window).map { (window, $0) }
     }
 
@@ -120,8 +132,14 @@ final class SnapZones {
         return moved && abs(old.width - new.width) < 2 && abs(old.height - new.height) < 2
     }
 
-    nonisolated static func isNearNotch(_ point: CGPoint, screen: CGRect) -> Bool {
-        abs(point.x - screen.midX) <= reach.width && screen.maxY - point.y <= reach.height
+    /// `top` is how tall the menu bar or notch is. Below it are the title bars of windows that are only being
+    /// moved sideways; with a menu bar that hides, the very edge of the screen counts.
+    nonisolated static func isNearNotch(_ point: CGPoint, screen: CGRect, top: CGFloat) -> Bool {
+        abs(point.x - screen.midX) <= reach.width && screen.maxY - point.y <= min(max(top, 8), reach.height)
+    }
+
+    private static func top(of screen: NSScreen) -> CGFloat {
+        max(screen.safeAreaInsets.top, screen.frame.maxY - screen.visibleFrame.maxY)
     }
 
     /// The layout under the pointer. `frame` is the row of layouts, in the screen's coordinates.
@@ -140,7 +158,7 @@ final class SnapZones {
         self.panel = panel
         self.screen = screen
         let size = Self.size
-        let top = max(screen.safeAreaInsets.top, screen.frame.maxY - screen.visibleFrame.maxY)
+        let top = Self.top(of: screen)
         panel.setFrame(NSRect(x: (screen.frame.midX - size.width / 2).rounded(), y: screen.frame.maxY - top - size.height - 6,
                               width: size.width, height: size.height), display: true)
         panel.orderFrontRegardless()

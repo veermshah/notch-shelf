@@ -854,9 +854,9 @@ final class SectionSwipes: ObservableObject {
     /// Pushing the panel back up into the notch closes it, unless the pointer is on something that scrolls.
     private func followUpward(_ event: NSEvent, over window: NSWindow?) -> Bool {
         if event.phase.contains(.began) { lifted = 0 }
-        guard Prefs.notchGestures, event.hasPreciseScrollingDeltas, let window, !Self.scroller(under: event, in: window, where: { document, visible in
-            document.height > visible.height + 1
-        }) else { return false }
+        // Without a window the pointer is against the top of the screen, where nothing scrolls.
+        let scrolls = window.map { Self.scroller(under: event, in: $0) { document, visible in document.height > visible.height + 1 } } ?? false
+        guard Prefs.notchGestures, event.hasPreciseScrollingDeltas, !scrolls else { return false }
         lifted += event.scrollingDeltaY * (event.isDirectionInvertedFromDevice ? 1 : -1)
         guard lifted < -Self.liftToClose, !fired else { return false }
         fired = true

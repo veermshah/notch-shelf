@@ -19,13 +19,23 @@ final class DownloadWatcher: ObservableObject {
     /// Called on the main thread when a file has finished downloading.
     var onFinish: ((URL) -> Void)?
 
+    /// macOS (or you) said no to looking in the folder.
+    @Published private(set) var isDenied = false
+
     private var folder: URL?
+    private var isStarting = false
     private var subscriber: Any?
     private var watcher: DispatchSourceFileSystemObject?
     private var published: [ObjectIdentifier: Told] = [:]
-    /// Unfinished files seen in the folder, by their finished name.
-    private var partial: Set<String> = []
+    /// Unfinished files seen in the folder, by their finished name, and when each last grew.
+    private var partial: [String: Date] = [:]
+    /// What was just announced, because a browser's own word and the folder can both say so.
+    private var announced: [String: Date] = [:]
     private var scanTimer: Timer?
+    private let queue = DispatchQueue(label: "com.goldennotch.downloads", qos: .utility)
+
+    /// A file nothing has been written to for this long was paused or given up on, so it isn't shown.
+    static let quiet: TimeInterval = 60
 
     private final class Told {
         let name: String
@@ -45,7 +55,29 @@ final class DownloadWatcher: ObservableObject {
     }
 
     private func start() {
-        guard let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else { return }
+        guard !isStarting, let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else { return }
+        isStarting = true
+        // The first look makes macOS ask for permission and waits for your answer, so it can't be on the main thread.
+        queue.async { [weak self] in
+            let seen = Self.look(in: downloads)
+            let handle = seen == nil ? -1 : open(downloads.path, O_EVTONLY)
+            DispatchQueue.main.async {
+                guard let self else {
+                    if handle >= 0 { close(handle) }
+                    return
+                }
+                self.isStarting = false
+                if self.isDenied != (seen == nil) { self.isDenied = seen == nil }
+                guard let seen, Prefs.downloads else {
+                    if handle >= 0 { close(handle) }
+                    return
+                }
+                self.watch(downloads, handle: handle, seen: seen)
+            }
+        }
+    }
+
+    private func watch(_ downloads: URL, handle: Int32, seen: Seen) {
         folder = downloads
         subscriber = Progress.addSubscriber(forFileURL: downloads) { [weak self] progress in
             // Called once for each file that starts, on whatever thread the news arrived.
@@ -53,16 +85,14 @@ final class DownloadWatcher: ObservableObject {
             DispatchQueue.main.async { self?.began(progress, url) }
             return { DispatchQueue.main.async { self?.ended(progress) } }
         }
-        let handle = open(downloads.path, O_EVTONLY)
         if handle >= 0 {
             let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: handle, eventMask: .write, queue: .main)
-            source.setEventHandler { [weak self] in self?.scanSoon() }
+            source.setEventHandler { [weak self] in self?.scan(after: 0.4) }
             source.setCancelHandler { close(handle) }
             source.resume()
             watcher = source
         }
-        // What is already half downloaded isn't news.
-        partial = Self.unfinished(in: names(in: downloads))
+        partial = seen.unfinished
         refresh()
         Log.info("downloads", "Watching the Downloads folder")
     }
@@ -75,7 +105,8 @@ final class DownloadWatcher: ObservableObject {
         scanTimer?.invalidate()
         scanTimer = nil
         published = [:]
-        partial = []
+        partial = [:]
+        announced = [:]
         folder = nil
         items = []
     }
@@ -100,9 +131,10 @@ final class DownloadWatcher: ObservableObject {
     private func ended(_ progress: Progress) {
         guard let entry = published.removeValue(forKey: ObjectIdentifier(progress)) else { return }
         entry.observation?.invalidate()
-        partial.remove(entry.name)
-        if progress.isFinished || entry.fraction >= 0.999, !progress.isCancelled { finished(entry.name) }
+        // The file may only get its final name a moment after the browser stops talking about it.
+        if progress.isFinished || entry.fraction >= 0.999, !progress.isCancelled, !finished(entry.name) { partial[entry.name] = Date() }
         refresh()
+        scan(after: 0.4)
     }
 
     /// Whole percents are all the notch can show, so smaller steps don't redraw anything.
@@ -112,33 +144,50 @@ final class DownloadWatcher: ObservableObject {
 
     // MARK: Files that don't
 
-    private func names(in folder: URL) -> [String] {
-        (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+    struct Seen {
+        var names: Set<String>
+        var unfinished: [String: Date]
+    }
+
+    /// What is in the folder, or nil if macOS doesn't allow looking.
+    private static func look(in folder: URL) -> Seen? {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return nil }
+        var unfinished: [String: Date] = [:]
+        for name in names where finishedName(name) != name {
+            let grew = (try? folder.appendingPathComponent(name).resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            unfinished[finishedName(name)] = max(grew, unfinished[finishedName(name)] ?? .distantPast)
+        }
+        return Seen(names: Set(names), unfinished: unfinished)
     }
 
     /// Several changes come at once when a download starts or ends; look once they have settled.
-    private func scanSoon() {
+    private func scan(after delay: TimeInterval) {
         scanTimer?.invalidate()
-        let timer = Timer(timeInterval: 0.4, repeats: false) { [weak self] _ in self?.scan() }
+        let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in self?.scan() }
+        timer.tolerance = delay / 4
         RunLoop.main.add(timer, forMode: .common)
         scanTimer = timer
     }
 
     private func scan() {
+        scanTimer = nil
         guard let folder else { return }
-        let names = self.names(in: folder)
-        let now = Self.unfinished(in: names)
-        let told = Set(published.values.map(\.name))
-        for name in partial.subtracting(now) where !told.contains(name) && names.contains(name) { finished(name) }
-        if now != partial {
-            partial = now
-            refresh()
+        queue.async { [weak self] in
+            guard let seen = Self.look(in: folder) else { return }
+            DispatchQueue.main.async { self?.compare(with: seen) }
         }
     }
 
-    /// The finished names of the files still being downloaded.
-    static func unfinished(in names: [String]) -> Set<String> {
-        Set(names.filter { finishedName($0) != $0 }.map(finishedName))
+    private func compare(with seen: Seen) {
+        guard folder != nil else { return }
+        let told = Set(published.values.map(\.name))
+        var next = seen.unfinished
+        for (name, grew) in partial where next[name] == nil {
+            // Still being reported on: its own report says when it is done.
+            if told.contains(name) { next[name] = grew } else { finished(name) }
+        }
+        partial = next
+        refresh()
     }
 
     private static let temporaryEndings = ["crdownload", "download", "part", "partial", "opdownload", "fdmdownload", "aria2"]
@@ -154,18 +203,43 @@ final class DownloadWatcher: ObservableObject {
     // MARK: Showing them
 
     private func refresh() {
-        var list = published.values.map { Item(name: $0.name, fraction: $0.fraction > 0 ? $0.fraction : nil) }
-        let told = Set(list.map(\.name))
-        list += partial.subtracting(told).map { Item(name: $0, fraction: nil) }
-        list.sort { $0.name < $1.name }
+        let told = published.values.map { Item(name: $0.name, fraction: $0.fraction > 0 ? $0.fraction : nil) }
+        let growing = Self.growing(partial, now: Date()).subtracting(told.map(\.name))
+        let list = (told + growing.map { Item(name: $0, fraction: nil) }).sorted { $0.name < $1.name }
         if items != list { items = list }
+        // Nothing says when a file stops growing, so look again now and then while one is shown.
+        if !growing.isEmpty, scanTimer == nil { scan(after: 20) }
     }
 
-    private func finished(_ name: String) {
-        guard let folder else { return }
-        let url = folder.appendingPathComponent(name)
-        guard FileManager.default.fileExists(atPath: url.path) else { return }
-        onFinish?(url)
+    /// The unfinished files something was written to lately. Old leftovers and paused downloads aren't news.
+    static func growing(_ partial: [String: Date], now: Date) -> Set<String> {
+        Set(partial.filter { now.timeIntervalSince($0.value) < quiet }.keys)
+    }
+
+    /// Announces the finished file. False when it isn't there (yet).
+    @discardableResult
+    private func finished(_ name: String) -> Bool {
+        guard let folder else { return false }
+        let now = Date()
+        announced = announced.filter { now.timeIntervalSince($0.value) < 10 }
+        for candidate in Self.finalNames(name) where announced[candidate] == nil {
+            let url = folder.appendingPathComponent(candidate)
+            guard let values = try? url.resourceValues(forKeys: [.attributeModificationDateKey]) else { continue }
+            // A guessed name could be an older file's; the one that just arrived changed just now.
+            if candidate != name, now.timeIntervalSince(values.attributeModificationDate ?? .distantPast) > 60 { continue }
+            announced[candidate] = now
+            partial[name] = nil
+            onFinish?(url)
+            return true
+        }
+        return false
+    }
+
+    /// What the finished file may be called. Firefox puts eight random characters in the temporary name:
+    /// "Film.Xy12AbCd.mp4.part" becomes "Film.mp4".
+    static func finalNames(_ name: String) -> [String] {
+        let plain = name.replacingOccurrences(of: #"^(.+)\.[A-Za-z0-9_-]{8}(\.[^.]+)$"#, with: "$1$2", options: .regularExpression)
+        return plain == name ? [name] : [name, plain]
     }
 
     /// The closed notch: how far along everything is together, or just that something is downloading.

@@ -180,6 +180,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.notchController?.showPeek(NotchActivity(symbol: "rectangle.split.2x1.fill", text: layout.title, tint: .white, wide: true, kind: .windows), for: 1.2)
         }
         snapZones.onPick = { [weak self] layout in self?.snapper.snap(layout) }
+        snapZones.isShown = { [weak self] screen in
+            guard let self, let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return false }
+            return self.notchController?.screenID == id || self.mirrors.contains { $0.screenID == id }
+        }
         circleSearch.updateHotKey()
         updateWatchers()
         // Allowing Accessibility in System Settings turns on what was waiting for it, without a restart.

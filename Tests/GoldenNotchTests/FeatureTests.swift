@@ -116,7 +116,14 @@ final class FeatureTests: XCTestCase {
         XCTAssertEqual(DownloadWatcher.finishedName("Film.mp4.crdownload"), "Film.mp4")
         XCTAssertEqual(DownloadWatcher.finishedName("Unconfirmed 81234.crdownload"), "Download")
         XCTAssertEqual(DownloadWatcher.finishedName("notes.txt"), "notes.txt")
-        XCTAssertEqual(DownloadWatcher.unfinished(in: ["a.zip", "b.zip.part", "c.dmg.download"]), ["b.zip", "c.dmg"])
+        XCTAssertEqual(DownloadWatcher.finalNames("Film.mp4"), ["Film.mp4"])
+        XCTAssertEqual(DownloadWatcher.finalNames("My.Film.Xy12AbCd.mp4"), ["My.Film.Xy12AbCd.mp4", "My.Film.mp4"], "Firefox")
+    }
+
+    func testOldLeftoversAreNotDownloads() {
+        let now = Date()
+        let partial = ["new.zip": now.addingTimeInterval(-5), "paused.zip": now.addingTimeInterval(-600), "unknown.zip": .distantPast]
+        XCTAssertEqual(DownloadWatcher.growing(partial, now: now), ["new.zip"])
     }
 
     func testDownloadActivity() {
@@ -198,9 +205,11 @@ final class FeatureTests: XCTestCase {
 
     func testFindsTheLayoutUnderThePointer() {
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
-        XCTAssertTrue(SnapZones.isNearNotch(CGPoint(x: 700, y: 975), screen: screen))
-        XCTAssertFalse(SnapZones.isNearNotch(CGPoint(x: 700, y: 800), screen: screen))
-        XCTAssertFalse(SnapZones.isNearNotch(CGPoint(x: 100, y: 975), screen: screen))
+        XCTAssertTrue(SnapZones.isNearNotch(CGPoint(x: 700, y: 975), screen: screen, top: 38))
+        XCTAssertFalse(SnapZones.isNearNotch(CGPoint(x: 700, y: 800), screen: screen, top: 38))
+        XCTAssertFalse(SnapZones.isNearNotch(CGPoint(x: 100, y: 975), screen: screen, top: 38))
+        XCTAssertFalse(SnapZones.isNearNotch(CGPoint(x: 700, y: 946), screen: screen, top: 24), "the title bar of a window under a plain menu bar")
+        XCTAssertTrue(SnapZones.isNearNotch(CGPoint(x: 700, y: 981), screen: screen, top: 0), "a menu bar that hides")
         let count = SnapZones.layouts.count
         let width = CGFloat(count) * SnapZones.tile.width + CGFloat(count - 1) * SnapZones.gap + SnapZones.padding * 2
         let row = CGRect(x: 400, y: 800, width: width, height: SnapZones.tile.height + SnapZones.padding * 2)

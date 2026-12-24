@@ -78,8 +78,15 @@ final class AudioService: ObservableObject {
 
     /// Whether the current output has a volume macOS can change. A TV or monitor often keeps that to itself.
     var canSetVolume: Bool {
+        canSet(kAudioHardwareServiceDeviceProperty_VirtualMainVolume)
+    }
+
+    /// Some outputs, mostly USB ones, have a volume but nothing to mute.
+    var canMute: Bool { canSet(kAudioDevicePropertyMute) }
+
+    private func canSet(_ property: AudioObjectPropertySelector) -> Bool {
         guard defaultOutput != 0 else { return false }
-        var address = Self.address(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, scope: kAudioObjectPropertyScopeOutput)
+        var address = Self.address(property, scope: kAudioObjectPropertyScopeOutput)
         var settable: DarwinBoolean = false
         return AudioObjectHasProperty(defaultOutput, &address)
             && AudioObjectIsPropertySettable(defaultOutput, &address, &settable) == noErr && settable.boolValue
@@ -98,8 +105,8 @@ final class AudioService: ObservableObject {
         ignoreChangesUntil = Date().addingTimeInterval(0.5)
         var value: UInt32 = muted ? 1 : 0
         var address = Self.address(kAudioDevicePropertyMute, scope: kAudioObjectPropertyScopeOutput)
-        AudioObjectSetPropertyData(defaultOutput, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value)
-        isMuted = muted
+        let result = AudioObjectSetPropertyData(defaultOutput, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value)
+        if result == noErr { isMuted = muted }
     }
 
     // MARK: Listening

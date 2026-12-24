@@ -556,7 +556,9 @@ final class NotchWindowController: NSObject {
     private func startGestures() {
         gestures.isOverNotch = { [weak self] in
             guard let self, !self.model.isExpanded, !self.model.expandSuppressed else { return false }
-            return self.frame(for: self.model.collapsedSize).insetBy(dx: -10, dy: -10).contains(NSEvent.mouseLocation)
+            let point = NSEvent.mouseLocation
+            // Not the bottom of a display above this one.
+            return self.frame(for: self.model.collapsedSize).insetBy(dx: -10, dy: -10).contains(point) && point.y <= (self.screen?.frame.maxY ?? point.y)
         }
         // Resting on the notch opens it; not while fingers are swiping there.
         gestures.onTouch = { [weak self] in self?.insideSince = Date().addingTimeInterval(0.5) }
@@ -793,10 +795,11 @@ final class NotchWindowController: NSObject {
         model.searchFocusRequest += 1
     }
 
-    /// Closes the panel after Search opened something.
+    /// Closes the panel after Search opened something, or after a swipe up. The pointer is often still on it.
     func dismiss() {
         model.isPinned = false
         holdOpenUntil = nil
+        waitForLeave = true
         collapse()
     }
 
@@ -831,6 +834,8 @@ final class NotchWindowController: NSObject {
         let timer = services.timer
         // Candidates in priority order; the first one whose kind is allowed in Settings wins.
         var candidates: [NotchActivity?] = []
+        // A volume or brightness key was just pressed and macOS shows nothing for it, so the answer can't wait.
+        if let peek, peek.kind == .volume || peek.kind == .brightness { candidates.append(peek) }
 
         // With Buddy shown beside the pointer, "Listening" and "Thinking" appear there, not at the notch.
         // What Buddy can see (the screen, a window) is always shown here.

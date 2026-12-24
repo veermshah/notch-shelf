@@ -128,7 +128,8 @@ final class SystemHUD {
 
     private func canAct(on key: MediaKey) -> Bool {
         switch key {
-        case .volumeUp, .volumeDown, .mute: return audio?.canSetVolume ?? false
+        case .volumeUp, .volumeDown: return audio?.canSetVolume ?? false
+        case .mute: return audio?.canMute ?? false
         case .brightnessUp, .brightnessDown: return ScreenBrightness.display != nil
         case .keyboardUp, .keyboardDown: return KeyboardLight.shared.isAvailable
         }
