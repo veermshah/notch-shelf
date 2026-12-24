@@ -6,13 +6,16 @@ import SwiftUI
 /// Clipboard history in a floating window in the middle of the screen, laid out like Raycast's: a big
 /// filter field with a type picker, the history grouped by day on the left, a preview with an
 /// Information list on the right, and a bar with "Paste to <app>" and an Actions menu (Command-K).
-/// It never makes GoldenNotch the active app, so Return pastes straight into the app you were using.
+/// One click pastes an item; pointing at it shows the preview. It never makes GoldenNotch the active app,
+/// so the paste goes straight into the app you were using.
 @MainActor
 final class ClipboardPanelController: NSObject, NSWindowDelegate {
     private let clipboard: ClipboardHistory
     private var panel: ClipboardFloatingPanel?
     private let state = ClipboardPanelState()
     private var monitor: Any?
+    /// The app in front when the window opened: the one items are pasted into.
+    private var target: NSRunningApplication?
     var onOpenSettings: (() -> Void)?
 
     init(clipboard: ClipboardHistory) {
@@ -28,9 +31,13 @@ final class ClipboardPanelController: NSObject, NSWindowDelegate {
     func show() {
         let panel = self.panel ?? makePanel()
         self.panel = panel
+        // The history looks at the clipboard about once a second; this catches a copy made just now.
+        clipboard.refresh()
         state.reset()
         let front = NSWorkspace.shared.frontmostApplication
+        target = front
         state.targetApp = front?.bundleIdentifier == Bundle.main.bundleIdentifier ? nil : front?.localizedName
+        state.canPaste = ClipboardPaster.isAllowed
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
         if let visible = screen?.visibleFrame {
             let size = panel.frame.size
@@ -69,6 +76,10 @@ final class ClipboardPanelController: NSObject, NSWindowDelegate {
             },
             startRecording: { [weak self] in self?.startRecording() },
             stopRecording: { [weak self] in self?.stopRecording() },
+            allowPasting: { [weak self] in
+                self?.close()
+                ClipboardPaster.openAccessSettings()
+            },
             close: { [weak self] in self?.close() }
         )
         let effect = NSVisualEffectView()
@@ -79,7 +90,7 @@ final class ClipboardPanelController: NSObject, NSWindowDelegate {
         effect.layer?.cornerRadius = 18
         effect.layer?.cornerCurve = .continuous
         effect.layer?.masksToBounds = true
-        let host = NSHostingView(rootView: view)
+        let host = FirstMouseHostingView(rootView: view)
         host.translatesAutoresizingMaskIntoConstraints = false
         effect.addSubview(host)
         NSLayoutConstraint.activate([
@@ -199,7 +210,7 @@ final class ClipboardPanelController: NSObject, NSWindowDelegate {
 
     private func paste(_ entry: ClipboardHistory.Entry, plain: Bool) {
         close()
-        ClipboardPaster.paste(entry, plain: plain, clipboard: clipboard, close: {})
+        ClipboardPaster.paste(entry, plain: plain, clipboard: clipboard, target: target, close: {})
     }
 
     private func copyString(_ text: String) {
@@ -379,7 +390,9 @@ final class ClipboardFloatingPanel: NSPanel {
         standardWindowButton(.closeButton)?.isHidden = true
         standardWindowButton(.miniaturizeButton)?.isHidden = true
         standardWindowButton(.zoomButton)?.isHidden = true
-        isMovableByWindowBackground = true
+        // Dragging works from the bars at the top and bottom (see `WindowDragArea`). If the whole window
+        // could be dragged, a click that moves a pixel or two would drag it instead of pasting.
+        isMovableByWindowBackground = false
         isFloatingPanel = true
         level = .modalPanel
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
@@ -401,9 +414,12 @@ final class ClipboardPanelState: ObservableObject {
 
     static let kindChoices: [ClipboardHistory.Kind?] = [nil] + ClipboardHistory.Kind.allCases.map { Optional($0) }
 
-    @Published var query = "" { didSet { if query != oldValue { selected = 0 } } }
-    @Published var kind: ClipboardHistory.Kind? { didSet { selected = 0 } }
+    @Published var query = "" { didSet { if query != oldValue { selected = 0; revealRequest += 1 } } }
+    @Published var kind: ClipboardHistory.Kind? { didSet { selected = 0; revealRequest += 1 } }
     @Published var selected = 0
+    /// Bumped when the selected row should be scrolled into view: after the arrow keys or a new filter,
+    /// not when the pointer picks a row that is already under it.
+    @Published var revealRequest = 0
     @Published var focusRequest = 0
     @Published var overlay: Overlay = .none
     @Published var menuIndex = 0
@@ -411,11 +427,15 @@ final class ClipboardPanelState: ObservableObject {
     @Published var toast: String?
     /// The app Return pastes into: the one in front when the window opened.
     @Published var targetApp: String?
+    /// Whether GoldenNotch may press Command-V for you. Without it, items are only copied.
+    @Published var canPaste = true
     var confirmID: String?
     var confirmUntil = Date.distantPast
-    var lastClickID: UUID?
-    var lastClickTime = Date.distantPast
     private var lastCount = 0
+    /// Where the pointer was when the window opened or a key moved the selection. Until it moves away
+    /// from there, the row that happens to be under it doesn't take the selection.
+    private var restingPointer: CGPoint?
+    private var pointing: DispatchWorkItem?
 
     func reset() {
         query = ""
@@ -424,6 +444,39 @@ final class ClipboardPanelState: ObservableObject {
         overlay = .none
         toast = nil
         confirmID = nil
+        restPointer()
+    }
+
+    private func restPointer() {
+        pointing?.cancel()
+        restingPointer = NSEvent.mouseLocation
+    }
+
+    /// The pointer is over a row. It's selected, so its preview shows, once the pointer pauses there.
+    func point(at index: Int, pointer: CGPoint = NSEvent.mouseLocation) {
+        guard overlay == .none else { return }
+        if let rest = restingPointer {
+            guard Self.hasMoved(from: rest, to: pointer) else { return }
+            restingPointer = nil
+        }
+        pointing?.cancel()
+        guard index != selected else { return }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.selected = index }
+        }
+        pointing = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04, execute: work)
+    }
+
+    /// A couple of points is a hand resting on the mouse, not someone pointing at a row.
+    nonisolated static func hasMoved(from a: CGPoint, to b: CGPoint) -> Bool {
+        abs(a.x - b.x) > 3 || abs(a.y - b.y) > 3
+    }
+
+    /// What a click on a row does: paste, or with Shift paste as plain text, or with Command only copy.
+    nonisolated static func clickAction(_ flags: NSEvent.ModifierFlags) -> String {
+        if flags.contains(.command) { return "copy" }
+        return flags.contains(.shift) ? "plain" : "paste"
     }
 
     func filtered(_ clipboard: ClipboardHistory) -> [ClipboardHistory.Entry] {
@@ -454,7 +507,9 @@ final class ClipboardPanelState: ObservableObject {
     }
 
     func move(_ delta: Int) {
+        restPointer()
         selected = max(0, min(max(lastCount - 1, 0), selected + delta))
+        revealRequest += 1
     }
 
     func cycleKind(_ delta: Int) {
@@ -484,6 +539,7 @@ struct ClipboardPanelView: View {
     var selectKind: (ClipboardHistory.Kind?) -> Void
     var startRecording: () -> Void
     var stopRecording: () -> Void
+    var allowPasting: () -> Void = {}
     var close: () -> Void
     @AppStorage(Prefs.Key.clipboardEnabled) private var enabled = false
     @AppStorage(Prefs.Extra.clipboardHotKey) private var hotKey = HotKeySpec.clipboardDefault.stored
@@ -497,6 +553,7 @@ struct ClipboardPanelView: View {
                 header
                 Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
                 content(list: list, current: current)
+                if !state.canPaste { accessBar }
                 Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
                 footer(current: current)
             }
@@ -594,6 +651,22 @@ struct ClipboardPanelView: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 60)
+        .background(WindowDragArea())
+    }
+
+    /// Shown until GoldenNotch may press Command-V: a click would only copy, which looks like a broken paste.
+    private var accessBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "hand.tap").font(.system(size: 13, weight: .medium)).foregroundStyle(.orange)
+            Text("Clicking an item only copies it for now. Allow Accessibility and one click pastes it.")
+                .font(.system(size: 12.5))
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Button("Allow…", action: allowPasting).controlSize(.small)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 36)
+        .background(Color.orange.opacity(0.1))
     }
 
     // MARK: List and preview
@@ -630,22 +703,25 @@ struct ClipboardPanelView: View {
                                     .padding(.top, section.isFirst ? 4 : 14)
                                     .padding(.bottom, 4)
                                 ForEach(section.items) { item in
-                                    PanelRow(entry: item.entry, selected: item.index == state.selected)
-                                        .equatable()
-                                        .id(item.entry.id)
-                                        // One tap gesture selects at once; a second click within the
-                                        // double-click time pastes. (A separate double-tap gesture makes
-                                        // every single click wait to see if a second one comes.)
-                                        .onTapGesture { click(item) }
-                                        .contextMenu { RowMenu(entry: item.entry, run: { id in perform(id, item.entry) }) }
+                                    // A button, so one click pastes even if the pointer drifts a little
+                                    // between pressing and letting go.
+                                    Button { click(item) } label: {
+                                        PanelRow(entry: item.entry, selected: item.index == state.selected).equatable()
+                                    }
+                                    .buttonStyle(PanelRowStyle())
+                                    .id(item.entry.id)
+                                    .onContinuousHover { phase in
+                                        if case .active = phase { state.point(at: item.index) }
+                                    }
+                                    .contextMenu { RowMenu(entry: item.entry, run: { id in perform(id, item.entry) }) }
                                 }
                             }
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 8)
                     }
-                    .onChange(of: state.selected) { value in
-                        if list.indices.contains(value) { proxy.scrollTo(list[value].id) }
+                    .onChange(of: state.revealRequest) { _ in
+                        if list.indices.contains(state.selected) { proxy.scrollTo(list[state.selected].id) }
                     }
                 }
                 .frame(width: 300)
@@ -663,15 +739,10 @@ struct ClipboardPanelView: View {
     }
 
     private func click(_ item: ListItem) {
-        let now = Date()
-        if state.lastClickID == item.entry.id, now.timeIntervalSince(state.lastClickTime) <= NSEvent.doubleClickInterval {
-            state.lastClickID = nil
-            perform("paste", item.entry)
-        } else {
-            state.lastClickID = item.entry.id
-            state.lastClickTime = now
-            if state.selected != item.index { state.selected = item.index }
-        }
+        state.selected = item.index
+        var action = ClipboardPanelState.clickAction(NSEvent.modifierFlags)
+        if action == "plain", item.entry.kind == .image { action = "paste" }
+        perform(action, item.entry)
     }
 
     /// Runs one action by id, building the list only when it's needed.
@@ -752,7 +823,7 @@ struct ClipboardPanelView: View {
                         actions(current).first?.run()
                     } label: {
                         HStack(spacing: 7) {
-                            Text(state.targetApp.map { "Paste to \($0)" } ?? "Paste")
+                            Text(!state.canPaste ? "Copy" : state.targetApp.map { "Paste to \($0)" } ?? "Paste")
                                 .font(.system(size: 13, weight: .medium))
                                 .lineLimit(1)
                             Keycaps(label: "↩")
@@ -781,6 +852,25 @@ struct ClipboardPanelView: View {
         }
         .padding(.horizontal, 10)
         .frame(height: 50)
+        .background(WindowDragArea())
+    }
+}
+
+/// Empty parts of the bars at the top and bottom drag the window.
+private struct WindowDragArea: NSViewRepresentable {
+    final class DragView: NSView {
+        override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    }
+
+    func makeNSView(context: Context) -> NSView { DragView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+/// Rows dim slightly while pressed, so a click is felt before the window closes.
+private struct PanelRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 

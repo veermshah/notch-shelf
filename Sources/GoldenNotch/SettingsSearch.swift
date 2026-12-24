@@ -50,6 +50,7 @@ struct SettingsSearchItem: Identifiable {
         .init(title: "Empty the clipboard after a while", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "auto clear clipboard lock privacy timeout"),
         .init(title: "Keep clipboard history", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "copy paste history"),
         .init(title: "Keep history after quitting", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "clipboard restart update save"),
+        .init(title: "Paste without formatting", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "clipboard plain text style rich bold always"),
         .init(title: "Clipboard shortcut", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "hotkey keybind keyboard change record control option v window middle notch raycast"),
         .init(title: "Keep clipboard items for", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "days month delete older retention"),
         .init(title: "Save API keys and tokens", page: .general, section: "clipboard", sectionTitle: "Clipboard", keywords: "clipboard secret token password api key keychain mask"),

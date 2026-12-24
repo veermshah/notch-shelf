@@ -363,10 +363,7 @@ final class NotchWindowController: NSObject {
         layout()
         observeSystem()
         model.requestExpand = { [weak self] in self?.expand() }
-        model.requestCollapse = { [weak self] in
-            self?.holdOpenUntil = nil
-            self?.collapse()
-        }
+        model.requestCollapse = { [weak self] in self?.collapseForPaste() }
         shelfKeys.start(
             shelf: services.shelf,
             isShelfShowing: { [weak self] in self?.model.isExpanded == true && self?.model.tab == .shelf },
@@ -530,6 +527,7 @@ final class NotchWindowController: NSObject {
         layout()
         observeSystem()
         model.requestExpand = { [weak self] in self?.expand() }
+        model.requestCollapse = { [weak self] in self?.collapseForPaste() }
         source.model.$activity
             .receive(on: RunLoop.main)
             .sink { [weak self] activity in
@@ -1066,6 +1064,7 @@ final class NotchWindowController: NSObject {
         waitForLeave = false
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(finishCollapse), object: nil)
         outsideSince = nil
+        panel?.takesKeyboard = true
         guard !model.isExpanded, let panel else { return }
         // Grow the window first (it is transparent), then animate the black shape inside it.
         // The window's new size is laid out before the animation starts; otherwise SwiftUI animates
@@ -1083,10 +1082,29 @@ final class NotchWindowController: NSObject {
         }
     }
 
+    /// Something from the notch is about to be pasted into the app in front, so that app needs the
+    /// keyboard back. A pinned notch stays open and only lets go of the keyboard.
+    private func collapseForPaste() {
+        holdOpenUntil = nil
+        guard model.isPinned, model.isExpanded else {
+            // The pointer is still on the notch; wait for it to leave before opening again.
+            waitForLeave = true
+            collapse()
+            return
+        }
+        model.isTyping = false
+        panel?.giveUpKeyboard()
+        DispatchQueue.main.asyncAfter(deadline: .now() + ClipboardPaster.longestWait + 0.2) { [weak self] in
+            guard let self, self.model.isExpanded else { return }
+            self.panel?.takesKeyboard = true
+        }
+    }
+
     private func collapse() {
         guard model.isExpanded else { return }
         model.isTyping = false
         panel?.makeFirstResponder(nil)
+        panel?.giveUpKeyboard()
         withAnimation(Motion.spring(response: 0.36, dampingFraction: 0.88)) {
             model.isExpanded = false
         }

@@ -145,8 +145,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(forName: .notchNote, object: nil, queue: .main) { [weak self] note in
             let text = note.userInfo?["text"] as? String ?? ""
             let symbol = note.userInfo?["symbol"] as? String ?? "checkmark"
+            let detail = note.userInfo?["detail"] as? String
             MainActor.assumeIsolated {
-                self?.notchController?.showPeek(NotchActivity(symbol: symbol, text: text, tint: .info, wide: true, kind: .other), for: 2)
+                self?.notchController?.showPeek(NotchActivity(symbol: symbol, text: text, tint: .info, wide: true, detail: detail, kind: .other),
+                                                for: detail == nil ? 2 : 4)
             }
         }
         clipboard.onLinkCleaned = { [weak self] in

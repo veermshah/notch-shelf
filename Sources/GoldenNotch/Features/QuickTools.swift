@@ -9,8 +9,11 @@ extension Notification.Name {
 /// Small tools run from Search: pick a color, copy text from the screen, mirror or extend displays,
 /// free a port. Each works on this Mac only.
 enum QuickTools {
-    static func note(_ text: String, symbol: String) {
-        NotificationCenter.default.post(name: .notchNote, object: nil, userInfo: ["text": text, "symbol": symbol])
+    /// A small note beside the notch; `detail` drops a line down below it and stays a little longer.
+    static func note(_ text: String, symbol: String, detail: String? = nil) {
+        var info = ["text": text, "symbol": symbol]
+        info["detail"] = detail
+        NotificationCenter.default.post(name: .notchNote, object: nil, userInfo: info)
     }
 
     private static func copy(_ text: String) {

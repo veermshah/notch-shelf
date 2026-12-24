@@ -238,7 +238,7 @@ enum SnapshotRenderer {
 
     // MARK: Sample data
 
-    private static func makeServices() -> NotchServices {
+    static func makeServices() -> NotchServices {
         let now = Date()
         let calendar = Calendar.current
         func today(_ hour: Int, _ minute: Int) -> Date {

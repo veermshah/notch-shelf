@@ -67,6 +67,7 @@ struct ClipboardTab: View {
     var paste: (ClipboardHistory.Entry, Bool) -> Void = { _, _ in }
     @AppStorage(Prefs.Key.clipboardEnabled) private var enabled = false
     @State private var copiedID: UUID?
+    @State private var canPaste = true
     @State private var query = ""
     @State private var kind: ClipboardHistory.Kind?
     @State private var selected = 0
@@ -119,6 +120,13 @@ struct ClipboardTab: View {
             } else if clipboard.entries.isEmpty {
                 HintText(text: "Copy something and it shows up here. \(Prefs.clipboardHotKey.title) opens this from anywhere; Return pastes, Shift-Return pastes as plain text.")
             } else {
+                if !canPaste {
+                    HStack(spacing: 8) {
+                        HintText(text: "A click only copies for now. Allow Accessibility and one click pastes.")
+                        Spacer(minLength: 4)
+                        Button("Allow…") { ClipboardPaster.openAccessSettings() }.buttonStyle(PillButtonStyle())
+                    }
+                }
                 ScrollViewReader { proxy in
                     FadingScroll(bottom: 16) {
                         LazyVStack(alignment: .leading, spacing: 4) {
@@ -127,10 +135,15 @@ struct ClipboardTab: View {
                                     entry: entry,
                                     index: index,
                                     isSelected: index == selected,
-                                    copied: copiedID == entry.id,
+                                    note: copiedID == entry.id ? (canPaste ? "Pasted" : "Copied") : nil,
                                     onPaste: { plain in
                                         copiedID = entry.id
                                         paste(entry, plain)
+                                    },
+                                    onCopy: {
+                                        copiedID = nil
+                                        clipboard.copy(entry)
+                                        QuickTools.note("Copied", symbol: "doc.on.clipboard")
                                     },
                                     clipboard: clipboard
                                 )
@@ -152,7 +165,17 @@ struct ClipboardTab: View {
             searching = true
             selected = 0
         }
-        .onAppear { if model.clipboardFocusRequest > 0 { searching = true } }
+        .onAppear {
+            if model.clipboardFocusRequest > 0 { searching = true }
+            guard !SnapshotMode.isActive else { return }
+            clipboard.refresh()
+            canPaste = ClipboardPaster.isAllowed
+        }
+        .onReceive(model.$isExpanded) { open in
+            guard open, !SnapshotMode.isActive else { return }
+            copiedID = nil
+            canPaste = ClipboardPaster.isAllowed
+        }
         .onDisappear { model.isTyping = false }
         .background(ClipboardKeys(
             isActive: { searching },
@@ -203,15 +226,20 @@ private struct ClipRow: View {
     let entry: ClipboardHistory.Entry
     let index: Int
     let isSelected: Bool
-    let copied: Bool
+    /// "Pasted" or "Copied", after a click.
+    let note: String?
     var onPaste: (Bool) -> Void
+    var onCopy: () -> Void
     @ObservedObject var clipboard: ClipboardHistory
     @State private var hover = false
 
     var body: some View {
-        Button { onPaste(NSEvent.modifierFlags.contains(.shift)) } label: {
+        Button {
+            let flags = NSEvent.modifierFlags
+            if flags.contains(.command) { onCopy() } else { onPaste(flags.contains(.shift)) }
+        } label: {
             HStack(spacing: 8) {
-                if entry.kind == .image, let data = entry.imageData, let image = NSImage(data: data) {
+                if entry.kind == .image, let image = ClipImageCache.thumbnail(entry) {
                     Image(nsImage: image)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
@@ -245,9 +273,9 @@ private struct ClipRow: View {
                 } else if entry.pinned {
                     Image(systemName: "pin.fill").foregroundStyle(Theme.tertiary)
                 }
-                Text(copied ? "Pasted" : (index < 9 ? "⌘\(index + 1)" : (entry.sourceApp ?? "")))
+                Text(note ?? (index < 9 ? "⌘\(index + 1)" : (entry.sourceApp ?? "")))
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(copied ? ActivityTint.good.color() : Theme.tertiary)
+                    .foregroundStyle(note != nil ? ActivityTint.good.color() : Theme.tertiary)
                     .lineLimit(1)
             }
             .font(.system(size: 10.5, weight: .semibold))
@@ -259,9 +287,10 @@ private struct ClipRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
-        .help("Click to paste. Shift-click pastes as plain text.")
+        .help("Click to paste. Shift-click pastes as plain text, Command-click only copies.")
         .contextMenu {
             Button("Paste") { onPaste(false) }
+            Button("Copy") { onCopy() }
             Button("Paste as Plain Text") { onPaste(true) }
             Button(entry.pinned ? "Unpin" : "Pin") { clipboard.togglePin(entry) }
             Divider()

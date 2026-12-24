@@ -52,6 +52,7 @@ extension Prefs {
         static let typeAhead = "typeAhead"
         static let graphCalcHotKey = "graphCalcHotKey"
         static let clipboardAutoClear = "clipboardAutoClear"
+        static let clipboardPlain = "clipboardPlain"
         static let plainPasteHotKey = "plainPasteHotKey"
         static let buddyWorkspaceID = "buddyWorkspaceID"
         static let redactShots = "redactShots"
@@ -216,6 +217,8 @@ extension Prefs {
     /// Calendars (by identifier) left out of the Calendar tab and event heads-ups.
     static var hiddenCalendars: Set<String> { Set(list(Extra.hiddenCalendars)) }
 
+    /// Always paste from the history without formatting.
+    static var clipboardPlain: Bool { bool(Extra.clipboardPlain, default: false) }
     /// Keep clipboard history after quitting, restarting or updating. On by default.
     static var clipboardPersist: Bool { bool(Extra.clipboardPersist, default: true) }
     /// Keep API keys and tokens (masked, text in the Keychain) instead of skipping them.
