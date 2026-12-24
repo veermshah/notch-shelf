@@ -1,3 +1,4 @@
+import AppKit
 import AudioToolbox
 import CoreAudio
 import Foundation
@@ -73,6 +74,24 @@ final class AudioService: ObservableObject {
         AudioObjectSetPropertyData(defaultOutput, &address, 0, nil, UInt32(MemoryLayout<Float32>.size), &level)
         volume = Double(level)
         if level > 0 && isMuted { setMuted(false) }
+    }
+
+    /// Whether the current output has a volume macOS can change. A TV or monitor often keeps that to itself.
+    var canSetVolume: Bool {
+        guard defaultOutput != 0 else { return false }
+        var address = Self.address(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, scope: kAudioObjectPropertyScopeOutput)
+        var settable: DarwinBoolean = false
+        return AudioObjectHasProperty(defaultOutput, &address)
+            && AudioObjectIsPropertySettable(defaultOutput, &address, &settable) == noErr && settable.boolValue
+    }
+
+    private lazy var tickSound = NSSound(contentsOfFile: "/System/Library/LoginPlugins/BezelServices.loginPlugin/Contents/Resources/volume.aiff", byReference: true)
+
+    /// The little pop macOS makes with the volume keys, if you have it turned on in Sound settings.
+    func playVolumeTick() {
+        guard UserDefaults.standard.integer(forKey: "com.apple.sound.beep.feedback") == 1 else { return }
+        tickSound?.stop()
+        tickSound?.play()
     }
 
     func setMuted(_ muted: Bool) {

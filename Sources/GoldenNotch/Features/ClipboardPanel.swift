@@ -86,10 +86,7 @@ final class ClipboardPanelController: NSObject, NSWindowDelegate {
         effect.material = .hudWindow
         effect.blendingMode = .behindWindow
         effect.state = .active
-        effect.wantsLayer = true
-        effect.layer?.cornerRadius = 18
-        effect.layer?.cornerCurve = .continuous
-        effect.layer?.masksToBounds = true
+        effect.maskImage = Self.roundedMask(radius: 18)
         let host = FirstMouseHostingView(rootView: view)
         host.translatesAutoresizingMaskIntoConstraints = false
         effect.addSubview(host)
@@ -101,6 +98,19 @@ final class ClipboardPanelController: NSObject, NSWindowDelegate {
         ])
         panel.contentView = effect
         return panel
+    }
+
+    /// Rounds the window. The blur behind the window and its shadow follow a mask image, not a layer's corners.
+    private static func roundedMask(radius: CGFloat) -> NSImage {
+        let side = radius * 2 + 1
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
     }
 
     // MARK: Actions
@@ -384,12 +394,9 @@ struct ClipAction: Identifiable {
 
 final class ClipboardFloatingPanel: NSPanel {
     init(contentRect: NSRect) {
-        super.init(contentRect: contentRect, styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView], backing: .buffered, defer: false)
-        titleVisibility = .hidden
-        titlebarAppearsTransparent = true
-        standardWindowButton(.closeButton)?.isHidden = true
-        standardWindowButton(.miniaturizeButton)?.isHidden = true
-        standardWindowButton(.zoomButton)?.isHidden = true
+        // No title bar, not even a hidden one: macOS keeps its height free at the top, which pushed
+        // everything in the window down and left an empty strip above the search field.
+        super.init(contentRect: contentRect, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
         // Dragging works from the bars at the top and bottom (see `WindowDragArea`). If the whole window
         // could be dragged, a click that moves a pixel or two would drag it instead of pasting.
         isMovableByWindowBackground = false

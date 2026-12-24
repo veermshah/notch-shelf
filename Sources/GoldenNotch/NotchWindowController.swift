@@ -260,6 +260,7 @@ final class NotchViewModel: ObservableObject {
         switch tab {
         case .buddy: return 320
         case .agents: return 290
+        case .music: return 262
         default: return contentHeight
         }
     }
@@ -379,6 +380,10 @@ final class NotchWindowController: NSObject {
             services.caffeinate.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             services.eyeBreak.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             ClaudeUsage.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            LyricsService.shared.$currentLine.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            DownloadWatcher.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            SystemSignals.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            Stopwatch.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
         ]
         Publishers.MergeMany(changes)
             .receive(on: RunLoop.main)
@@ -432,14 +437,37 @@ final class NotchWindowController: NSObject {
             }
             .store(in: &cancellables)
 
+        services.nowPlaying.$track.combineLatest(services.nowPlaying.$lyrics)
+            .receive(on: RunLoop.main)
+            .sink { track, embedded in LyricsService.shared.update(track: track, embedded: embedded) }
+            .store(in: &cancellables)
+        // The words get a taller panel while they are showing.
+        LyricsService.shared.$isShown.combineLatest(LyricsService.shared.$synced, LyricsService.shared.$plain)
+            .map { shown, synced, plain in shown && (synced != nil || plain != nil) }
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] roomy in self?.setRoomy(.music, roomy) }
+            .store(in: &cancellables)
+
         services.audio.onVolumeChange = { [weak self] volume, muted in
-            guard Prefs.volumeHUD else { return }
-            let symbol: String
-            if muted || volume < 0.01 { symbol = "speaker.slash.fill" }
-            else if volume < 0.34 { symbol = "speaker.wave.1.fill" }
-            else if volume < 0.67 { symbol = "speaker.wave.2.fill" }
-            else { symbol = "speaker.wave.3.fill" }
-            self?.showPeek(NotchActivity(symbol: symbol, tint: .white, wide: true, level: muted ? 0 : volume, kind: .volume), for: 1.6)
+            guard Prefs.volumeHUD || SystemHUD.shared.isOn else { return }
+            self?.showPeek(SystemHUD.activity(for: .volume(volume, muted: muted)), for: 1.6)
+        }
+        SystemHUD.shared.audio = services.audio
+        SystemHUD.shared.onLevel = { [weak self] level in
+            self?.showPeek(SystemHUD.activity(for: level), for: 1.6)
+        }
+        SystemSignals.shared.onChange = { [weak self] activity in
+            self?.showPeek(activity, for: activity.detail == nil ? 1.8 : 2.4)
+        }
+        DownloadWatcher.shared.onFinish = { [weak self] file in
+            guard let self else { return }
+            if Prefs.downloadsToShelf { self.services.shelf.add(urls: [file]) }
+            // After the shelf has said "Added", so this is the one that stays.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                self?.showPeek(NotchActivity(symbol: "checkmark.circle.fill", text: "Done", tint: .good, wide: true, detail: file.lastPathComponent,
+                                             subtitle: Prefs.downloadsToShelf ? "On your shelf" : "Downloaded", kind: .downloads), for: 4)
+            }
         }
         services.bluetooth.onConnectionChange = { [weak self] device, connected in
             guard let self else { return }
@@ -519,7 +547,36 @@ final class NotchWindowController: NSObject {
         )
 
         startPointerPolling()
+        startGestures()
         recomputeActivity()
+    }
+
+    private let gestures = NotchGestures()
+
+    private func startGestures() {
+        gestures.isOverNotch = { [weak self] in
+            guard let self, !self.model.isExpanded, !self.model.expandSuppressed else { return false }
+            return self.frame(for: self.model.collapsedSize).insetBy(dx: -10, dy: -10).contains(NSEvent.mouseLocation)
+        }
+        // Resting on the notch opens it; not while fingers are swiping there.
+        gestures.onTouch = { [weak self] in self?.insideSince = Date().addingTimeInterval(0.5) }
+        gestures.onSwipe = { [weak self] direction in self?.swiped(direction) }
+        gestures.update()
+    }
+
+    private func swiped(_ direction: SwipeReader.Direction) {
+        switch direction {
+        case .down:
+            expand()
+        case .up:
+            break
+        case .left, .right:
+            guard Prefs.showMusic, services.nowPlaying.track != nil else { return }
+            let next = direction == .left
+            services.nowPlaying.send(next ? .next : .previous)
+            if Prefs.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+            showPeek(NotchActivity(symbol: next ? "forward.fill" : "backward.fill", text: next ? "Next" : "Previous", tint: .accent, wide: true, kind: .music), for: 1)
+        }
     }
 
     /// A copy on another display: same live activities as the main notch, its own panel to open.
@@ -538,11 +595,13 @@ final class NotchWindowController: NSObject {
             }
             .store(in: &cancellables)
         startPointerPolling()
+        startGestures()
     }
 
     func stop() {
         pollTimer?.invalidate()
         pollTimer = nil
+        gestures.stop()
         NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         cancellables.removeAll()
@@ -578,6 +637,8 @@ final class NotchWindowController: NSObject {
         model.panelWidth = Prefs.panelWidth.points
         layout()
         updateVisibility()
+        gestures.update()
+        if fixedScreen == nil { LyricsService.shared.update(track: services.nowPlaying.track, embedded: services.nowPlaying.lyrics) }
         recomputeActivity()
     }
 
@@ -637,6 +698,8 @@ final class NotchWindowController: NSObject {
         // A waiting Claude Code request shows over full screen apps when it follows the pointer.
         let urgentAsk = model.activity?.kind == .agents && model.activity?.deadline != nil
         if !visible, suppressedByFullScreen, urgentAsk, Prefs.agentsFollowPointer { visible = true }
+        // With the macOS pop-ups replaced, this is the only place the volume or brightness shows.
+        if let kind = model.activity?.kind, kind == .volume || kind == .brightness, SystemHUD.shared.isOn { visible = true }
         if visible {
             if !panel.isVisible { panel.orderFrontRegardless() }
         } else if panel.isVisible {
@@ -801,9 +864,18 @@ final class NotchWindowController: NSObject {
         if timer.isRunning {
             candidates.append(NotchActivity(symbol: timer.isPaused ? "pause.fill" : "timer", text: timer.displayText, tint: .info, wide: timer.remaining >= 3600, kind: .timer))
         }
+        if Stopwatch.shared.isRunning {
+            let seconds = Stopwatch.shared.seconds
+            candidates.append(NotchActivity(symbol: "stopwatch", text: TimeText.clock(Double(seconds)), tint: .info, wide: seconds >= 3600, kind: .timer))
+        }
         if let working = agentActivity?(.ongoing) { candidates.append(working) }
+        candidates.append(DownloadWatcher.activity(for: DownloadWatcher.shared.items))
+        if SystemSignals.shared.isRecording {
+            candidates.append(NotchActivity(symbol: "record.circle", text: "Recording", tint: .red, wide: true, kind: .status))
+        }
         if let track = services.nowPlaying.track, track.isPlaying, Prefs.showMusic, !playerIsInFront(track) {
-            candidates.append(NotchActivity(symbol: "music.note", tint: .accent, showsBars: true, showsArtwork: services.nowPlaying.artwork != nil, kind: .music))
+            candidates.append(NotchActivity(symbol: "music.note", tint: .accent, showsBars: true, showsArtwork: services.nowPlaying.artwork != nil,
+                                            detail: LyricsService.shared.currentLine, kind: .music))
         }
         if services.caffeinate.isActive {
             candidates.append(NotchActivity(symbol: "cup.and.saucer.fill", text: "Awake", tint: .yellow, wide: true, kind: .awake))

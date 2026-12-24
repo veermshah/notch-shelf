@@ -141,10 +141,13 @@ struct SettingsView: View {
                     case .notch:
                         notchSection.id("notch")
                         FeatureToggles().id("features")
+                        StatusSettings().id("status")
                     case .weather:
                         weatherSection.id("weather")
                     case .sound:
                         musicSection.id("music")
+                        LyricsSettings().id("lyrics")
+                        LevelSettings().id("levels")
                         controlsSection.id("controls")
                     case .tools:
                         ClipboardSection().id("clipboard")
@@ -208,6 +211,9 @@ struct SettingsView: View {
         }
     }
 
+    @AppStorage(Prefs.Extra.notchGestures) private var notchGestures = true
+    @AppStorage(Prefs.Extra.snapZones) private var snapZones = true
+
     private var notchSection: some View {
         Section("Notch") {
             Toggle("Open when the pointer touches the notch", isOn: $hoverOpens)
@@ -221,6 +227,13 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
             Toggle("Haptic tap when it opens (trackpad)", isOn: $haptics)
+            Toggle("Swipe on the notch with two fingers", isOn: $notchGestures)
+            if notchGestures {
+                Text("On the closed notch, swipe left or right for the next or previous song, and down to open it. Swipe up on the open panel to close it. If it opens before you can swipe, choose a longer delay or turn off opening on hover.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Toggle("Show charging and low battery alerts", isOn: $batteryAlerts)
             Picker("Keep shelf files", selection: $shelfRetention) {
                 ForEach(Prefs.ShelfRetention.allCases) { option in
@@ -265,7 +278,6 @@ struct SettingsView: View {
 
     private var controlsSection: some View {
         Section("Controls") {
-            Toggle("Show volume changes in the notch", isOn: $volumeHUD)
             Toggle("Eye break reminders (20-20-20)", isOn: $eyeBreaks)
             Toggle("Keep Awake also keeps the display on", isOn: $caffeinateDisplay)
             Toggle("Bluetooth quick connect", isOn: $bluetoothEnabled)
@@ -298,6 +310,7 @@ struct SettingsView: View {
                         Button("Allow…") { WindowSnapper.requestAccess() }
                     }
                 }
+                Toggle("Drag a window to the notch to pick a layout", isOn: $snapZones)
                 Picker("Gap between windows", selection: $snapGap) {
                     Text("None").tag(0.0)
                     Text("Small").tag(8.0)
@@ -413,7 +426,7 @@ struct SettingsView: View {
 
     private var privacySection: some View {
         Section("Privacy") {
-            Text("Everything stays on this Mac except these. Weather asks Open-Meteo for the forecast with your location rounded to about 1 km (and the city name you type, when you set one). Buddy, only if you turn it on, sends your question, a screenshot of the screen under your pointer (or just the area you circled), the front app's name and version and its window title (each can be turned off), the names of its buttons and menus if you turn that on, that app's guide from this Mac if guides are on, and the recent chat to Anthropic when you ask something. Spotify album art, only if you turn it on, is downloaded from Spotify. Claude Code, only if you connect it, talks to GoldenNotch on this Mac. Your voice is transcribed on this Mac. No accounts, analytics or tracking.")
+            Text("Everything stays on this Mac except these. Weather asks Open-Meteo for the forecast with your location rounded to about 1 km (and the city name you type, when you set one). Buddy, only if you turn it on, sends your question, a screenshot of the screen under your pointer (or just the area you circled), the front app's name and version and its window title (each can be turned off), the names of its buttons and menus if you turn that on, that app's guide from this Mac if guides are on, and the recent chat to Anthropic when you ask something. Spotify album art, only if you turn it on, is downloaded from Spotify. Lyrics, only if you turn on looking them up, come from lrclib.net, which gets the song's title, artist, album and length. Claude Code, only if you connect it, talks to GoldenNotch on this Mac. Your voice is transcribed on this Mac. No accounts, analytics or tracking.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

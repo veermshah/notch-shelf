@@ -36,7 +36,15 @@ struct SettingsSearchItem: Identifiable {
         .init(title: "Show what's playing", page: .general, section: "music", sectionTitle: "Music", keywords: "now playing spotify apple music youtube"),
         .init(title: "Show the new song when it changes", page: .general, section: "music", sectionTitle: "Music", keywords: "track"),
         .init(title: "Load Spotify album art", page: .general, section: "music", sectionTitle: "Music", keywords: "cover artwork"),
-        .init(title: "Show volume changes", page: .general, section: "controls", sectionTitle: "Controls", keywords: "sound hud"),
+        .init(title: "Show volume changes", page: .general, section: "levels", sectionTitle: "Volume and brightness", keywords: "sound hud"),
+        .init(title: "Replace the macOS volume and brightness pop-ups", page: .general, section: "levels", sectionTitle: "Volume and brightness", keywords: "hud osd keyboard backlight light keys indicator overlay"),
+        .init(title: "Look up lyrics that follow the song", page: .general, section: "lyrics", sectionTitle: "Lyrics and lock screen", keywords: "synced karaoke words lrclib line"),
+        .init(title: "Show the line being sung under the notch", page: .general, section: "lyrics", sectionTitle: "Lyrics and lock screen", keywords: "synced lyrics closed"),
+        .init(title: "What's playing on the lock screen", page: .general, section: "lyrics", sectionTitle: "Lyrics and lock screen", keywords: "locked player widget experimental"),
+        .init(title: "Show downloads in the notch", page: .general, section: "status", sectionTitle: "Downloads", keywords: "progress browser chrome safari file finished shelf"),
+        .init(title: "Focus, recording, Caps Lock and keyboard language", page: .general, section: "status", sectionTitle: "Status changes", keywords: "do not disturb dnd input source screen sharing vpn wifi network offline unlock"),
+        .init(title: "Swipe on the notch", page: .general, section: "notch", sectionTitle: "Notch", keywords: "gesture trackpad two fingers next song previous open close"),
+        .init(title: "Drag a window to the notch to pick a layout", page: .general, section: "controls", sectionTitle: "Controls", keywords: "snap zones tiling layout drag"),
         .init(title: "Eye break reminders", page: .general, section: "controls", sectionTitle: "Controls", keywords: "20-20-20 eyes"),
         .init(title: "Keep Awake keeps the display on", page: .general, section: "controls", sectionTitle: "Controls", keywords: "caffeinate sleep"),
         .init(title: "Bluetooth quick connect", page: .general, section: "controls", sectionTitle: "Controls", keywords: "airpods headphones"),
@@ -149,9 +157,9 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     var sections: [String] {
         switch self {
         case .general: return ["general", "updates", "privacy"]
-        case .notch: return ["notch", "features"]
+        case .notch: return ["notch", "features", "status"]
         case .weather: return ["weather"]
-        case .sound: return ["music", "controls"]
+        case .sound: return ["music", "lyrics", "levels", "controls"]
         case .tools: return ["clipboard", "screenshots", "projection", "todos", "snippets"]
         case .buddy: return ["buddy"]
         case .layout, .displays, .agents: return []
