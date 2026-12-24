@@ -431,9 +431,13 @@ final class ComputerSession {
         self.urlSession = urlSession
     }
 
+    static func overheard(_ text: String) -> String {
+        "Heard hands-free, so it may not have been meant for you; ignore it if it doesn't fit the task: \"\(text)\""
+    }
+
     /// Something you said while it works: it reaches Claude before the next step.
     func tell(_ text: String, overheard: Bool = false) {
-        added.append(overheard ? "Heard hands-free, so it may not have been meant for you; ignore it if it doesn't fit the task: \"\(text)\"" : text)
+        added.append(overheard ? Self.overheard(text) : text)
         // The plan changed, so an earlier yes no longer says what they agreed to.
         approved = nil
     }

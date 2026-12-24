@@ -52,6 +52,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.Extra.buddyControl) private var buddyControl = false
     @AppStorage(Prefs.Extra.buddyPace) private var buddyPace = BuddyPace.balanced.rawValue
     @AppStorage(Prefs.Extra.buddyInstructions) private var buddyInstructions = ""
+    @AppStorage(Prefs.Extra.buddyAlwaysOn) private var buddyAlwaysOn = false
     @AppStorage(Prefs.Extra.buddyQuickCommands) private var buddyQuickCommands = true
     @AppStorage(Prefs.Key.buddyIncludeScreen) private var buddyIncludeScreen = true
     @AppStorage(Prefs.Key.buddyAppContext) private var buddyAppContext = true
@@ -389,6 +390,15 @@ struct SettingsView: View {
                 Button("Manage Guides…") { showGuides = true }
             }
             .sheet(isPresented: $showGuides) { AppGuidesSheet() }
+            Toggle("Always listen for “Buddy”", isOn: Binding(get: { buddyAlwaysOn }, set: { buddy.setAlwaysOn($0) }))
+            if buddyAlwaysOn {
+                Text(SpeechInput.hasPermissions
+                     ? "Say “Buddy, open Notes” any time, with no keys held. What it hears is turned into text on this Mac and thrown away unless it starts with “Buddy”; only then is it sent to Claude. For a few seconds after an answer you can go on without the name. macOS shows its orange dot because the microphone stays on. It's off while the Mac is locked or its screen is dark."
+                     : "Needs the microphone and Speech Recognition: turn on GoldenNotch for both in System Settings, Privacy & Security.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Toggle("Circle to search (hold Control-Option-Command)", isOn: $circleSearch)
             Toggle("Show Buddy beside the pointer while you talk to it", isOn: $buddyCompanion)
             Toggle("Turn the Mac down while Buddy listens", isOn: $buddyQuiet)

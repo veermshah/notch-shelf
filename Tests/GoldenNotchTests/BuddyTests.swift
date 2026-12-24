@@ -148,6 +148,171 @@ final class QuickCommandTests: XCTestCase {
     }
 }
 
+final class AlwaysOnTests: XCTestCase {
+    func testAnswersToItsName() {
+        XCTAssertEqual(WakeWord.request(in: "Buddy, open Notes"), "open Notes")
+        XCTAssertEqual(WakeWord.request(in: "Hey Buddy what's on my screen?"), "what's on my screen?")
+        XCTAssertEqual(WakeWord.request(in: "Um, okay buddy. Type Hello, Sam"), "Type Hello, Sam", "in the words it was said in")
+        XCTAssertEqual(WakeWord.request(in: "Buddy"), "", "only the name")
+        XCTAssertEqual(WakeWord.request(in: "Hey, Buddy!"), "")
+        XCTAssertEqual(WakeWord.request(in: "I'll be there at six. Buddy, set a timer."), "set a timer.")
+        XCTAssertEqual(WakeWord.request(in: "he went home hey buddy scroll down"), "scroll down")
+    }
+
+    func testOtherTalkIsNotForIt() {
+        XCTAssertNil(WakeWord.request(in: "My buddy Sam is coming over"))
+        XCTAssertNil(WakeWord.request(in: "Can you open the window please"))
+        XCTAssertNil(WakeWord.request(in: "Buddy's here"))
+        XCTAssertNil(WakeWord.request(in: "They were study buddies"))
+        XCTAssertNil(WakeWord.request(in: ""))
+    }
+
+    /// Feeds the gate `level` for a while; what it said and after how long.
+    private func feed(_ gate: inout VoiceGate, _ level: Float, for seconds: TimeInterval) -> [(VoiceGate.Event, TimeInterval)] {
+        var events: [(VoiceGate.Event, TimeInterval)] = []
+        var time: TimeInterval = 0
+        while time < seconds {
+            time += 0.05
+            if let event = gate.hear(level, for: 0.05) { events.append((event, time)) }
+        }
+        return events
+    }
+
+    func testNoticesTalking() {
+        var gate = VoiceGate()
+        XCTAssertTrue(feed(&gate, 0.0008, for: 10).isEmpty, "a quiet room")
+        let start = feed(&gate, 0.04, for: 2)
+        XCTAssertEqual(start.map(\.0), [.began])
+        XCTAssertLessThan(start.first?.1 ?? 9, 0.2)
+        XCTAssertTrue(feed(&gate, 0.0008, for: 0.6).isEmpty, "a breath")
+        XCTAssertTrue(feed(&gate, 0.04, for: 1).isEmpty, "still the same sentence")
+        let end = feed(&gate, 0.0008, for: 3)
+        XCTAssertEqual(end.map(\.0), [.ended])
+        XCTAssertEqual(end.first?.1 ?? 0, 1.3, accuracy: 0.11)
+        XCTAssertTrue(gate.hear(0.04, for: 0.05) == nil, "one click of a key isn't a voice")
+    }
+
+    func testAFanIsNotAVoice() {
+        var gate = VoiceGate()
+        _ = feed(&gate, 0.012, for: 90)
+        XCTAssertFalse(gate.isOpen)
+        XCTAssertTrue(feed(&gate, 0.012, for: 30).isEmpty, "it got used to it")
+        XCTAssertEqual(feed(&gate, 0.09, for: 1).map(\.0), [.began], "and still hears you over it")
+    }
+
+    func testNobodyTalksForever() {
+        var gate = VoiceGate()
+        _ = feed(&gate, 0.0008, for: 5)
+        let events = feed(&gate, 0.05, for: 31)
+        XCTAssertEqual(events.map(\.0).prefix(2), [.began, .ended])
+    }
+
+    /// What becomes of finished words, and of words still coming, in a situation.
+    private func judge(_ words: String, _ now: RoomTalk.Situation = .init()) -> [RoomTalk.Verdict] {
+        [RoomTalk.judge(words, isFinal: true, now), RoomTalk.judge(words, isFinal: false, now)]
+    }
+
+    func testOnlyItsNameGetsThrough() {
+        XCTAssertEqual(judge("I told her we'd be late"), [.drop, .drop])
+        XCTAssertEqual(judge("stop it"), [.drop, .drop], "there is nothing to stop")
+        XCTAssertEqual(judge("Buddy, open Notes"), [.request("open Notes", named: true), .hearing("open Notes")])
+        XCTAssertEqual(judge("Buddy"), [.called, .hearing("")])
+    }
+
+    func testAfterAnAnswerTheNameCanBeLeftOut() {
+        let open = RoomTalk.Situation(isOpen: true)
+        XCTAssertEqual(judge("and in blue", open), [.request("and in blue", named: false), .hearing("and in blue")])
+        XCTAssertEqual(judge("", open), [.drop, .drop])
+    }
+
+    func testTalkInTheRoomCannotDisturbItsWork() {
+        // Also when the talking began while the name could still be left out.
+        for now in [RoomTalk.Situation(isWorking: true), .init(isOpen: true, isWorking: true)] {
+            XCTAssertEqual(judge("I told her we'd be late", now), [.drop, .drop])
+            XCTAssertEqual(judge("Stop!", now).first, .request("Stop!", named: false))
+            XCTAssertEqual(judge("Buddy, use the blue one", now).first, .request("use the blue one", named: true))
+        }
+    }
+
+    func testAQuestionTakesOnlyAClearAnswer() {
+        let asked = RoomTalk.Situation(isOpen: true, isAsking: true)
+        XCTAssertEqual(judge("Yes, send it", asked), [.request("Yes, send it", named: false), .drop], "nothing is shown until it's clear")
+        XCTAssertEqual(judge("no", asked).first, .request("no", named: false))
+        XCTAssertEqual(judge("okay", asked).first, .drop, "said to somebody else all the time")
+        XCTAssertEqual(judge("I told her we'd be late", asked), [.drop, .drop], "neither a no nor something for Claude")
+        XCTAssertEqual(judge("yes", .init(isOpen: false, isAsking: true)).first, .drop, "long after it asked")
+        XCTAssertEqual(judge("stop", .init(isOpen: false, isAsking: true)).first, .request("stop", named: false))
+        XCTAssertEqual(judge("Buddy, yes", .init(isAsking: true)).first, .request("yes", named: true))
+    }
+
+    func testTheNameCanBeLeftOutOnlyForAWhile() {
+        let start = Date()
+        func later(_ seconds: TimeInterval) -> Date { start.addingTimeInterval(seconds) }
+        var talk = RoomConversation()
+        talk.heard(1, isWorking: false, at: start)
+        XCTAssertFalse(talk.isOpen, "nobody has called it")
+        talk.stayOpen(from: start)
+        talk.heard(1, isWorking: false, at: later(1))
+        XCTAssertFalse(talk.isOpen, "talk that began before the answer")
+        talk.heard(2, isWorking: false, at: later(7))
+        XCTAssertTrue(talk.isOpen)
+        talk.heard(2, isWorking: false, at: later(12))
+        XCTAssertTrue(talk.isOpen, "it began in time")
+        talk.heard(3, isWorking: false, at: later(13))
+        XCTAssertFalse(talk.isOpen)
+        XCTAssertTrue(talk.isOver(at: later(13)))
+    }
+
+    /// "Hey buddy, how was school?" "It was fine." The reply comes while Claude still works out that this isn't for it.
+    func testAReplyToSomebodyElseIsNotAFollowUp() {
+        let start = Date()
+        var talk = RoomConversation()
+        talk.heard(1, isWorking: false, at: start)
+        talk.asked()
+        talk.stayOpen(from: start) // As it does for as long as it thinks.
+        talk.heard(2, isWorking: true, at: start.addingTimeInterval(1))
+        XCTAssertFalse(talk.isOpen)
+        talk.end() // Claude: not for me.
+        talk.heard(2, isWorking: false, at: start.addingTimeInterval(3))
+        talk.heard(3, isWorking: false, at: start.addingTimeInterval(4))
+        XCTAssertFalse(talk.isOpen, "nor is anything after it")
+
+        talk.stayOpen(from: start)
+        talk.heard(4, isWorking: false, at: start.addingTimeInterval(1))
+        XCTAssertTrue(talk.isOpen)
+        talk.asked() // Typed in the meantime.
+        talk.heard(4, isWorking: false, at: start.addingTimeInterval(5))
+        XCTAssertFalse(talk.isOpen, "old talk doesn't answer a new answer")
+    }
+
+    func testTheNameAloneOpensTheWayDuringAJob() {
+        let start = Date()
+        var talk = RoomConversation()
+        talk.stayOpen(from: start)
+        talk.heard(1, isWorking: true, at: start)
+        XCTAssertFalse(talk.isTheRequest)
+        talk.call(at: start)
+        talk.heard(2, isWorking: true, at: start.addingTimeInterval(2))
+        XCTAssertTrue(talk.isOpen && talk.isTheRequest, "\"Buddy.\" \"Use the blue one.\"")
+        talk.asked()
+        talk.heard(3, isWorking: true, at: start.addingTimeInterval(4))
+        XCTAssertFalse(talk.isOpen || talk.isTheRequest, "once")
+    }
+
+    func testKeepsTheNameWhenTheRecognizerStartsOver() {
+        let paused = WakeWord.join(before: "", last: "Buddy open the", new: "Notes")
+        XCTAssertEqual(paused.words, "Buddy open the Notes")
+        XCTAssertEqual(WakeWord.join(before: paused.before, last: "Notes", new: "Notes app").words, "Buddy open the Notes app")
+        XCTAssertEqual(WakeWord.join(before: "", last: "Buddy he's", new: "But he's coming home").words, "But he's coming home", "it only changed its mind")
+        XCTAssertEqual(WakeWord.join(before: "", last: "buddy open the notes app", new: "Buddy, open").words, "Buddy, open")
+        XCTAssertEqual(WakeWord.join(before: "", last: "", new: "Buddy").words, "Buddy")
+    }
+
+    func testAlwaysOnWaitsForYouToTurnItOn() {
+        XCTAssertFalse(Prefs.buddyAlwaysOn)
+    }
+}
+
 final class ScreenMarkTests: XCTestCase {
     private let display = ComputerInput.Geometry(displayID: 1, frame: CGRect(x: 0, y: 0, width: 1500, height: 1000), pixelSize: CGSize(width: 3000, height: 2000))
 

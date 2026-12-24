@@ -47,7 +47,7 @@ struct BuddyTab: View {
                 FadingScroll(top: 16) {
                     VStack(alignment: .leading, spacing: 6) {
                         if buddy.turns.isEmpty {
-                            HintText(text: "Hold Control and Option (or Command and Option) and ask out loud, or type below. Claude sees the screen under your pointer, and can point at things, draw on it, or do things for you.")
+                            HintText(text: buddy.isOnCall ? "Say “Buddy” and what you want, or type below. Buddy can answer questions about your screen, point and draw on it, or do things for you." : "Hold Control and Option (or Command and Option) and ask out loud, or type below. Claude sees the screen under your pointer, and can point at things, draw on it, or do things for you.")
                         }
                         // The question Buddy is waiting on is in the bar below, with its buttons.
                         ForEach(buddy.turns.suffix(8).filter { buddy.review == nil || $0.text != buddy.review }) { turn in

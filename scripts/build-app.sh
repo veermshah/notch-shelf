@@ -141,9 +141,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>GoldenNotch uses your approximate location only to show the local weather.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Buddy listens only while you hold Control and Option, so you can ask Claude a question out loud.</string>
+    <string>Buddy listens while you hold Control and Option, so you can ask Claude out loud. It listens without keys only if you turn on hands-free or Always listen.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>Buddy turns your spoken question into text on this Mac before sending it to Claude.</string>
+    <string>Buddy turns what it hears into text on this Mac. What you ask goes to Claude as text; the sound never leaves this Mac.</string>
     <key>NSAudioCaptureUsageDescription</key>
     <string>To turn one app down, GoldenNotch plays that app's sound back quieter. Nothing is recorded or kept.</string>
     <key>NSCameraUsageDescription</key>
