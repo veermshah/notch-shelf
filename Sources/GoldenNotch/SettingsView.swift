@@ -393,7 +393,7 @@ struct SettingsView: View {
             Toggle("Always listen for “Buddy”", isOn: Binding(get: { buddyAlwaysOn }, set: { buddy.setAlwaysOn($0) }))
             if buddyAlwaysOn {
                 Text(SpeechInput.hasPermissions
-                     ? "Say “Buddy, open Notes” any time, with no keys held. What it hears is turned into text on this Mac and thrown away unless it starts with “Buddy”; only then is it sent to Claude. For a few seconds after an answer you can go on without the name. macOS shows its orange dot because the microphone stays on. It's off while the Mac is locked or asleep."
+                     ? "Say “Buddy, open Notes” any time, with no keys held. What it hears is turned into text on this Mac and thrown away unless it starts with “Buddy”; only then is it sent to Claude. For a few seconds after an answer you can go on without the name. macOS shows its orange dot because the microphone stays on. It's off while the Mac is locked or its screen is dark."
                      : "Needs the microphone and Speech Recognition: turn on GoldenNotch for both in System Settings, Privacy & Security.")
                     .font(.caption)
                     .foregroundStyle(.secondary)

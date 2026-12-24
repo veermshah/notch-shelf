@@ -207,6 +207,53 @@ final class AlwaysOnTests: XCTestCase {
         XCTAssertEqual(events.map(\.0).prefix(2), [.began, .ended])
     }
 
+    /// What becomes of finished words, and of words still coming, in a situation.
+    private func judge(_ words: String, _ now: RoomTalk.Situation = .init()) -> [RoomTalk.Verdict] {
+        [RoomTalk.judge(words, isFinal: true, now), RoomTalk.judge(words, isFinal: false, now)]
+    }
+
+    func testOnlyItsNameGetsThrough() {
+        XCTAssertEqual(judge("I told her we'd be late"), [.drop, .drop])
+        XCTAssertEqual(judge("stop it"), [.drop, .drop], "there is nothing to stop")
+        XCTAssertEqual(judge("Buddy, open Notes"), [.request("open Notes", named: true), .hearing("open Notes")])
+        XCTAssertEqual(judge("Buddy"), [.called, .hearing("")])
+    }
+
+    func testAfterAnAnswerTheNameCanBeLeftOut() {
+        let open = RoomTalk.Situation(isOpen: true)
+        XCTAssertEqual(judge("and in blue", open), [.request("and in blue", named: false), .hearing("and in blue")])
+        XCTAssertEqual(judge("", open), [.drop, .drop])
+    }
+
+    func testTalkInTheRoomCannotDisturbItsWork() {
+        // Also when the talking began while the name could still be left out.
+        for now in [RoomTalk.Situation(isWorking: true), .init(isOpen: true, isWorking: true)] {
+            XCTAssertEqual(judge("I told her we'd be late", now), [.drop, .drop])
+            XCTAssertEqual(judge("Stop!", now).first, .request("Stop!", named: false))
+            XCTAssertEqual(judge("Buddy, use the blue one", now).first, .request("use the blue one", named: true))
+        }
+    }
+
+    func testAQuestionTakesOnlyAClearAnswer() {
+        let asked = RoomTalk.Situation(isOpen: true, isAsking: true)
+        XCTAssertEqual(judge("Yes, send it", asked), [.request("Yes, send it", named: false), .drop], "nothing is shown until it's clear")
+        XCTAssertEqual(judge("no", asked).first, .request("no", named: false))
+        XCTAssertEqual(judge("okay", asked).first, .drop, "said to somebody else all the time")
+        XCTAssertEqual(judge("I told her we'd be late", asked), [.drop, .drop], "neither a no nor something for Claude")
+        XCTAssertEqual(judge("yes", .init(isOpen: false, isAsking: true)).first, .drop, "long after it asked")
+        XCTAssertEqual(judge("stop", .init(isOpen: false, isAsking: true)).first, .request("stop", named: false))
+        XCTAssertEqual(judge("Buddy, yes", .init(isAsking: true)).first, .request("yes", named: true))
+    }
+
+    func testKeepsTheNameWhenTheRecognizerStartsOver() {
+        let paused = WakeWord.join(before: "", last: "Buddy open the", new: "Notes")
+        XCTAssertEqual(paused.words, "Buddy open the Notes")
+        XCTAssertEqual(WakeWord.join(before: paused.before, last: "Notes", new: "Notes app").words, "Buddy open the Notes app")
+        XCTAssertEqual(WakeWord.join(before: "", last: "Buddy he's", new: "But he's coming home").words, "But he's coming home", "it only changed its mind")
+        XCTAssertEqual(WakeWord.join(before: "", last: "buddy open the notes app", new: "Buddy, open").words, "Buddy, open")
+        XCTAssertEqual(WakeWord.join(before: "", last: "", new: "Buddy").words, "Buddy")
+    }
+
     func testAlwaysOnWaitsForYouToTurnItOn() {
         XCTAssertFalse(Prefs.buddyAlwaysOn)
     }

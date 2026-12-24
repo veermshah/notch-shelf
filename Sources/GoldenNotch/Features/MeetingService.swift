@@ -115,28 +115,33 @@ final class PrivacyMonitor {
     var buddyIsOnCall = false {
         didSet {
             guard buddyIsOnCall != oldValue else { return }
-            lookup?.invalidate()
-            lookup = nil
-            if buddyIsOnCall {
-                let timer = Timer(timeInterval: 4, repeats: true) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.readMic() }
-                }
-                timer.tolerance = 2
-                RunLoop.main.add(timer, forMode: .common)
-                lookup = timer
-            }
+            updateLookup()
             readMic()
         }
     }
     private var lookup: Timer?
 
+    /// Only while the dot is wanted, Buddy has the microphone and macOS can tell apps apart.
+    private func updateLookup() {
+        lookup?.invalidate()
+        lookup = nil
+        guard started, buddyIsOnCall, #available(macOS 14.2, *) else { return }
+        let timer = Timer(timeInterval: 4, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.readMic() }
+        }
+        timer.tolerance = 2
+        RunLoop.main.add(timer, forMode: .common)
+        lookup = timer
+    }
+
     /// Whether an app other than this one is recording. Older systems can't tell apps apart, so there it is always no.
     private static func anotherAppRecords() -> Bool {
         guard #available(macOS 14.2, *) else { return false }
-        func read<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ empty: T) -> T? {
+        // Both answers are 32 bits.
+        func read(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) -> UInt32? {
             var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-            var value = empty
-            var size = UInt32(MemoryLayout<T>.size)
+            var value: UInt32 = 0
+            var size = UInt32(MemoryLayout<UInt32>.size)
             return AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr ? value : nil
         }
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
@@ -145,9 +150,9 @@ final class PrivacyMonitor {
         guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr, size > 0 else { return false }
         var processes = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
         guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &processes) == noErr else { return false }
-        let own = ProcessInfo.processInfo.processIdentifier
+        let own = UInt32(bitPattern: ProcessInfo.processInfo.processIdentifier)
         return processes.contains {
-            read($0, kAudioProcessPropertyIsRunningInput, UInt32(0)) == 1 && read($0, kAudioProcessPropertyPID, pid_t(0)) != own
+            read($0, kAudioProcessPropertyIsRunningInput) == 1 && read($0, kAudioProcessPropertyPID) != own
         }
     }
 
@@ -170,11 +175,13 @@ final class PrivacyMonitor {
         AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &defaultAddress, .main, listener)
         watchMic()
         watchCameras()
+        updateLookup()
     }
 
     private func stop() {
         guard started else { return }
         started = false
+        updateLookup()
         var defaultAddress = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDefaultInputDevice,
             mScope: kAudioObjectPropertyScopeGlobal,

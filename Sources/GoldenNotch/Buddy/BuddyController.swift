@@ -94,6 +94,8 @@ final class BuddyController: NSObject, ObservableObject {
         controlSession = nil
         overlay.hide()
         DrawingBoard.shared.clear()
+        // Whatever is said next isn't a follow-up.
+        openUntil = .distantPast
     }
 
     /// Control-Option-B turns hands-free on and off.
@@ -204,16 +206,26 @@ final class BuddyController: NSObject, ObservableObject {
         }
         guard !isOnCall else { return }
         room.onHeard = { [weak self] number, words, isFinal in self?.roomHeard(number, words, isFinal: isFinal) }
-        room.onFailure = { [weak self] reason in
-            self?.showNotice(reason)
+        room.onFailure = { [weak self] reason in self?.sayOnce(reason) }
+        guard room.start(hints: SpeechInput.hints(frontApp: nil)) else {
+            sayOnce("On-device speech recognition isn't available on this Mac, so Buddy can't listen for its name.")
+            return
         }
         isOnCall = true
-        room.start(hints: SpeechInput.hints(frontApp: nil))
         refreshEars()
+    }
+
+    private var said: Set<String> = []
+    /// It tries again by itself, so telling you every time would only be noise.
+    private func sayOnce(_ reason: String) {
+        guard said.insert(reason).inserted else { return }
+        Log.warn("buddy", reason)
+        showNotice(reason)
     }
 
     /// The switch in Settings and the menu: asks for the microphone the first time.
     func setAlwaysOn(_ on: Bool) {
+        said = []
         UserDefaults.standard.set(on, forKey: Prefs.Extra.buddyAlwaysOn)
         if on, !SpeechInput.hasPermissions {
             if SpeechInput.wasDenied {
@@ -228,58 +240,68 @@ final class BuddyController: NSObject, ObservableObject {
     private func watchForAway() {
         guard !isWatchingAway else { return }
         isWatchingAway = true
-        let away = { [weak self] (isAway: Bool) -> (Notification) -> Void in
-            { _ in MainActor.assumeIsolated { self?.isAway = isAway; self?.updateOnCall() } }
-        }
         let lock = DistributedNotificationCenter.default()
-        lock.addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main, using: away(true))
-        lock.addObserver(forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main, using: away(false))
+        lock.addObserver(self, selector: #selector(leftTheMac), name: Notification.Name("com.apple.screenIsLocked"), object: nil)
+        lock.addObserver(self, selector: #selector(cameBack), name: Notification.Name("com.apple.screenIsUnlocked"), object: nil)
         let mac = NSWorkspace.shared.notificationCenter
-        mac.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main, using: away(true))
-        // With a password the screen is still locked, and the unlock that follows says so.
-        mac.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-                self?.isAway = (session?["CGSSessionScreenIsLocked"] as? Bool) ?? false
-                self?.updateOnCall()
-            }
-        }
+        mac.addObserver(self, selector: #selector(leftTheMac), name: NSWorkspace.willSleepNotification, object: nil)
+        // An open microphone keeps the Mac from going to sleep by itself, so a dark screen has to be enough.
+        mac.addObserver(self, selector: #selector(leftTheMac), name: NSWorkspace.screensDidSleepNotification, object: nil)
+        mac.addObserver(self, selector: #selector(wokeUp), name: NSWorkspace.didWakeNotification, object: nil)
+        mac.addObserver(self, selector: #selector(wokeUp), name: NSWorkspace.screensDidWakeNotification, object: nil)
+    }
+
+    @objc private func leftTheMac() {
+        isAway = true
+        updateOnCall()
+    }
+
+    @objc private func cameBack() {
+        isAway = false
+        updateOnCall()
+    }
+
+    /// With a password the screen is still locked, and the unlock that follows says so.
+    @objc private func wokeUp() {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        isAway = (session?["CGSSessionScreenIsLocked"] as? Bool) ?? false
+        updateOnCall()
     }
 
     /// Words from the room. They go no further unless they were meant for Buddy.
     private func roomHeard(_ number: Int, _ words: String, isFinal: Bool) {
         guard isOnCall, !isHearing, !handsFree else { return }
-        if stretch.number != number {
-            // While Buddy is working something out, only its name gets through: talk in the room must not replace the question.
-            let isWorking = review == nil && (controlling || phase == .thinking || phase == .answering)
-            stretch = (number, Date() < openUntil && !isWorking)
-        }
-        let named = WakeWord.request(in: words)
-        guard let request = named ?? (stretch.open ? words : nil) else {
-            // "Stop" always works while Buddy is at it, name or not.
-            if isFinal, isBusy, QuickCommand.parse(words) == .stop { stopForEscape() }
-            return
-        }
-        guard isFinal else {
+        if stretch.number != number { stretch = (number, Date() < openUntil) }
+        // Looked at anew each time: you may have typed something since this talking began.
+        let isWorking = review == nil && phase != .listening && (controlling || phase == .thinking || phase == .answering)
+        switch RoomTalk.judge(words, isFinal: isFinal, .init(isOpen: stretch.open, isWorking: isWorking, isAsking: review != nil)) {
+        case .drop:
+            // It may have looked like the name for a moment.
+            letGo()
+        case .hearing(let request):
             room.setPatience(request.isEmpty ? 1 : HandsFree.pause(after: request))
             transcript = request
             if phase == .idle || controlling { phase = .listening }
             follow()
-            return
-        }
-        transcript = ""
-        room.setPatience(VoiceGate().patience)
-        guard !request.isEmpty else {
-            // Only the name: it's listening, for as long as it takes to say what you want.
-            guard named != nil else { return settle() }
+        case .called:
+            // It's listening now, for as long as it takes to say what you want.
+            letGo()
             openUntil = Date().addingTimeInterval(WakeWord.staysOpen)
             if phase == .idle || controlling { phase = .listening }
             follow()
-            return
+        case .request(let request, let named):
+            letGo()
+            Log.info("buddy", named ? "Called by name" : "Heard more, without the name")
+            ask(request, overheard: !named, called: true)
         }
+    }
+
+    /// Forgets what was being heard in the room.
+    private func letGo() {
+        guard !isHearing else { return }
+        if !transcript.isEmpty { transcript = "" }
+        room.setPatience(VoiceGate().patience)
         settle()
-        Log.info("buddy", named == nil ? "Heard more, without the name" : "Called by name")
-        ask(request, overheard: named == nil, called: true)
     }
 
     /// Done listening to the room for now.
@@ -336,7 +358,7 @@ final class BuddyController: NSObject, ObservableObject {
     }
 
     func toggleListening() {
-        if phase == .listening {
+        if isHearing {
             finishListening()
         } else {
             startListening()
@@ -376,6 +398,11 @@ final class BuddyController: NSObject, ObservableObject {
         } else {
             cancel()
         }
+        if isOnCall {
+            // One recognizer at a time.
+            isDeaf = true
+            room.setDeaf(true)
+        }
         do {
             try? FileManager.default.removeItem(at: Self.recordingURL)
             let hints = SpeechInput.hints(frontApp: NSWorkspace.shared.frontmostApplication?.localizedName)
@@ -402,6 +429,7 @@ final class BuddyController: NSObject, ObservableObject {
             Log.error("buddy", "Couldn't start listening: \(error.localizedDescription)")
             notice = "Buddy couldn't start listening: \(error.localizedDescription)"
             endHandsFree()
+            refreshEars()
             onShowPanel?()
         }
     }
@@ -622,9 +650,16 @@ final class BuddyController: NSObject, ObservableObject {
         // It asked "shall I send it?" a moment ago: this is the answer.
         if Prefs.buddyControl, attachedImage == nil, let waiting = controlSession, waiting.awaitingReply,
            Date().timeIntervalSince(waiting.lastActivity) < 180 {
+            // An "okay" to somebody else in the room is no answer.
+            if overheard, ActionGuard.answer(text) == true, ActionGuard.answer(text, overheard: true) == nil {
+                turns.removeLast()
+                phase = .idle
+                return
+            }
             turns.append(Turn(isUser: false, text: ""))
             phase = .answering
-            task = Task { [weak self] in await self?.control(waiting, text: text, isReply: true) }
+            let heard = overheard ? ComputerSession.overheard(text) : text
+            task = Task { [weak self] in await self?.control(waiting, text: heard, isReply: true) }
             return
         }
         controlSession = nil
@@ -662,7 +697,7 @@ final class BuddyController: NSObject, ObservableObject {
             return true
         case .stopListening:
             // Without either there is nothing to stop, so it was a question.
-            return stopListeningAltogether()
+            return stopListening(said: said)
         default: break
         }
         guard Prefs.buddyQuickCommands, !command.usesInput || (Prefs.buddyControl && AXIsProcessTrusted()) else { return false }
@@ -681,11 +716,13 @@ final class BuddyController: NSObject, ObservableObject {
         return true
     }
 
-    /// "Stop listening": ends hands-free, and turns always-on off. False when neither was on.
-    private func stopListeningAltogether() -> Bool {
+    /// "Stop listening" ends hands-free and turns always-on off. "That's all" only ends the conversation: with
+    /// always-on, Buddy waits for its name again. False when neither was on.
+    private func stopListening(said: String) -> Bool {
         guard handsFree || isOnCall else { return false }
         endHandsFree()
-        if Prefs.buddyAlwaysOn {
+        openUntil = .distantPast
+        if Prefs.buddyAlwaysOn, QuickCommand.plain(said).contains("stop listening") {
             setAlwaysOn(false)
             QuickTools.note("Not listening", symbol: "mic.slash", detail: "Turn it back on in the menu bar menu or in Settings, Buddy.")
         }
@@ -971,7 +1008,7 @@ final class BuddyController: NSObject, ObservableObject {
             stopForEscape()
             return
         case .stopListening? where handsFree || isOnCall:
-            _ = stopListeningAltogether()
+            _ = stopListening(said: text)
             return
         case .clearDrawings?:
             DrawingBoard.shared.clear()
@@ -1040,6 +1077,8 @@ final class BuddyController: NSObject, ObservableObject {
         if full.trimmingCharacters(in: .whitespacesAndNewlines) == HandsFree.notForMe {
             turns.removeLast(min(2, turns.count))
             phase = .idle
+            // It wasn't talk for Buddy, so what follows isn't either.
+            openUntil = .distantPast
             return
         }
         let drawn = ScreenMark.extract(from: full, element: { snapshot?.element($0)?.frame }, place: { target?.screenPoint($0) ?? $0 })

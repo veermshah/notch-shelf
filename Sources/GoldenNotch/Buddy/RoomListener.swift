@@ -27,53 +27,107 @@ final class RoomListener: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate
     private var wanted = false
     private var number = 0
     private var words = ""
+    /// Kept from before the recognizer started over, and its last result.
+    private var before = ""
+    private var last = ""
     private var isDone = true
     private var task: SFSpeechRecognitionTask?
     private var hints: [String] = []
     private var observers: [NSObjectProtocol] = []
+    private var inputListener: AudioObjectPropertyListenerBlock?
+    /// Failures since the microphones last changed: each waits longer than the one before.
+    private var failures = 0
 
     // MARK: On and off
 
-    @MainActor func start(hints: [String]) {
-        guard !wanted else { return }
-        guard let recognizer, recognizer.supportsOnDeviceRecognition else {
-            onFailure?("On-device speech recognition isn't available on this Mac, so Buddy can't listen for its name.")
-            return
-        }
+    /// False when this Mac can't recognize speech by itself.
+    @MainActor func start(hints: [String]) -> Bool {
+        guard !wanted else { return true }
+        guard let recognizer, recognizer.supportsOnDeviceRecognition else { return false }
         wanted = true
+        failures = 0
         self.hints = hints
         let center = NotificationCenter.default
         // Headphones come and go; pick the microphone again when they do.
-        for name in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification, AVCaptureSession.runtimeErrorNotification] {
+        for name in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
-                if let device = note.object as? AVCaptureDevice, !device.hasMediaType(.audio) { return }
-                MainActor.assumeIsolated { self?.restartSoon() }
+                guard (note.object as? AVCaptureDevice)?.hasMediaType(.audio) ?? true else { return }
+                MainActor.assumeIsolated { self?.microphonesChanged() }
             })
         }
+        observers.append(center.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: nil, queue: .main) { [weak self] note in
+            // The mirror's camera has a session of its own.
+            guard let self, let broken = note.object as? AVCaptureSession else { return }
+            self.work.async {
+                guard broken === self.session else { return }
+                self.shut()
+                DispatchQueue.main.async { MainActor.assumeIsolated { self.tryAgainLater() } }
+            }
+        })
+        // And another one can be chosen in System Settings.
+        let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.microphonesChanged() } }
+        }
+        var address = Self.usualInput
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, listener)
+        inputListener = listener
         work.async { self.open() }
+        return true
     }
+
+    private static let usualInput = AudioObjectPropertyAddress(
+        mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
 
     @MainActor func stop() {
         guard wanted else { return }
         wanted = false
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers = []
+        if let inputListener {
+            var address = Self.usualInput
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, inputListener)
+        }
+        inputListener = nil
+        restart?.cancel()
         forget()
         work.async { self.shut() }
     }
 
     private var restart: DispatchWorkItem?
-    @MainActor private func restartSoon() {
+    @MainActor private func microphonesChanged() {
+        failures = 0
+        reopen(after: 1)
+    }
+
+    /// After 2 seconds, then 4, 8… and at most once a minute.
+    @MainActor private func tryAgainLater() {
+        failures += 1
+        reopen(after: min(pow(2, Double(failures)), 60))
+    }
+
+    @MainActor private func reopen(after seconds: TimeInterval) {
         restart?.cancel()
         let again = DispatchWorkItem { [weak self] in
             guard let self, self.wanted else { return }
             self.work.async {
+                // Still the right microphone: leave it running.
+                if let session = self.session, session.isRunning,
+                   let current = (session.inputs.first as? AVCaptureDeviceInput)?.device.uniqueID, current == Self.microphone()?.uniqueID { return }
                 self.shut()
                 self.open()
             }
         }
         restart = again
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: again)
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: again)
+    }
+
+    private func fail(_ reason: String) {
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                self.onFailure?(reason)
+                self.tryAgainLater()
+            }
+        }
     }
 
     /// While Buddy talks, or you use the talk keys: the microphone stays on but nothing is listened to.
@@ -97,7 +151,7 @@ final class RoomListener: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate
     private func open() {
         guard session == nil else { return }
         guard let device = Self.microphone(), let input = try? AVCaptureDeviceInput(device: device) else {
-            DispatchQueue.main.async { MainActor.assumeIsolated { self.onFailure?("Buddy can't find a microphone to listen with.") } }
+            fail("Buddy can't find a microphone to listen with.")
             return
         }
         let session = AVCaptureSession()
@@ -108,12 +162,19 @@ final class RoomListener: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate
             AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false,
         ]
         output.setSampleBufferDelegate(self, queue: work)
-        guard session.canAddInput(input), session.canAddOutput(output) else { return }
+        guard session.canAddInput(input), session.canAddOutput(output) else {
+            fail("Buddy can't use the microphone right now.")
+            return
+        }
         session.addInput(input)
         session.addOutput(output)
         gate = VoiceGate()
         recent = []
         session.startRunning()
+        guard session.isRunning else {
+            fail("Buddy can't use the microphone right now.")
+            return
+        }
         self.session = session
         Log.info("buddy", "Listening for its name")
     }
@@ -199,6 +260,8 @@ final class RoomListener: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate
         request.contextualStrings = hints
         number += 1
         words = ""
+        before = ""
+        last = ""
         isDone = false
         let mine = number
         task = recognizer.recognitionTask(with: request) { [weak self] result, error in
@@ -206,8 +269,20 @@ final class RoomListener: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate
                 MainActor.assumeIsolated {
                     guard let self, self.number == mine, !self.isDone else { return }
                     if let result {
-                        self.words = result.bestTranscription.formattedString
-                        if result.isFinal { self.finish() } else { self.onHeard?(mine, self.words, false) }
+                        let new = result.bestTranscription.formattedString
+                        (self.before, self.words) = WakeWord.join(before: self.before, last: self.last, new: new)
+                        self.last = new
+                        guard result.isFinal else {
+                            self.onHeard?(mine, self.words, false)
+                            return
+                        }
+                        self.finish()
+                        // Done while there is still talking: what follows is a new stretch.
+                        self.work.async {
+                            guard self.request === request else { return }
+                            self.request = nil
+                            self.gate.close()
+                        }
                     } else if error != nil {
                         self.finish()
                     }
