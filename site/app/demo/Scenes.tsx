@@ -798,8 +798,8 @@ export function BuddyScene() {
         <div className="scene-text">
           <h2 id="buddy-title">Circle anything and ask</h2>
           <p>
-            Hold three keys, draw around what you mean, and Buddy answers in the notch. You can also hold two keys and just talk. Buddy is Claude,
-            working with your own API key, and it’s off until you turn it on.
+            Hold three keys, draw around what you mean, and Buddy answers in the notch. Or say what you want done: it clicks and types with its own
+            pointer, waits when you touch the mouse, and asks before it sends anything. Buddy is Claude with your own API key, off until you turn it on.
           </p>
           <p className="try with-mouse">Draw around the sky or the sand with your mouse.</p>
         </div>
