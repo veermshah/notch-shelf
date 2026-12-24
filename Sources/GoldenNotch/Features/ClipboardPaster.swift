@@ -76,6 +76,9 @@ enum ClipboardPaster {
         attempt(started: Date(), app: app, done: done)
     }
 
+    /// What the last paste did, for the end-to-end tests.
+    private(set) static var lastOutcome = "nothing yet"
+
     private static func attempt(started: Date, app: NSRunningApplication?, done: ((Bool) -> Void)?) {
         let held = CGEventSource.flagsState(.combinedSessionState).intersection([.maskShift, .maskControl, .maskAlternate])
         switch step(elapsed: Date().timeIntervalSince(started), holding: panelHasKeyboard,
@@ -86,9 +89,11 @@ enum ClipboardPaster {
             }
         case .press:
             pressCommandV()
+            lastOutcome = String(format: "pressed after %.2f s", Date().timeIntervalSince(started))
             done?(true)
         case .giveUp:
-            Log.warn("clipboard", "Paste gave up: \(panelHasKeyboard ? "a GoldenNotch window kept the keyboard" : "the app didn't come forward")")
+            lastOutcome = "gave up: \(panelHasKeyboard ? "a GoldenNotch window kept the keyboard" : "the app didn't come forward")"
+            Log.warn("clipboard", "Paste \(lastOutcome)")
             done?(false)
         }
     }

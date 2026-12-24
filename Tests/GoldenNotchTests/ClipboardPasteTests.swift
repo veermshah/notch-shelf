@@ -233,8 +233,43 @@ final class PasteEndToEndTests: XCTestCase {
         let expected = services.clipboard.ordered.first?.text
         spin(4) { self.typed == expected }
         keepPicture("clipboard-window-after-click")
-        let story = "window \(panel.frame), screen \(NSScreen.screens.first?.frame ?? .zero), clicks seen: \(seen)"
+        let story = "window \(panel.frame), screen \(NSScreen.screens.first?.frame ?? .zero), clicks seen: \(seen), paste \(ClipboardPaster.lastOutcome)"
         XCTAssertEqual(typed, expected, story)
         XCTAssertFalse(window.isShown, story)
+    }
+
+    /// TEMPORARY: when does Command-V reach the app after our window lets go of the keyboard?
+    func testProbeFocusDelay() throws {
+        var story: [String] = []
+        for clicks in [false, true] {
+            for delay in [0.0, 0.03, 0.06, 0.1, 0.2, 0.4, 0.8] {
+                let panel = ClipboardFloatingPanel(contentRect: NSRect(x: 200, y: 250, width: 300, height: 200))
+                panel.contentView = NSView()
+                panel.makeKeyAndOrderFront(nil)
+                spin(0.5)
+                if clicks { click(at: CGPoint(x: 300, y: (NSScreen.screens.first?.frame.height ?? 0) - 300)) }
+                let word = "w\(clicks ? 1 : 0)d\(Int(delay * 1000)) "
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(word, forType: .string)
+                let system = AXUIElementCreateSystemWide()
+                func focusedApp() -> String {
+                    var value: CFTypeRef?
+                    let status = AXUIElementCopyAttributeValue(system, kAXFocusedApplicationAttribute as CFString, &value)
+                    guard status == .success, let value else { return "error \(status.rawValue)" }
+                    var pid: pid_t = 0
+                    AXUIElementGetPid(value as! AXUIElement, &pid)
+                    return pid == getpid() ? "us" : (NSRunningApplication(processIdentifier: pid)?.localizedName ?? "\(pid)")
+                }
+                let before = focusedApp()
+                panel.orderOut(nil)
+                let after = focusedApp()
+                spin(delay)
+                let later = focusedApp()
+                ClipboardPaster.pressCommandV()
+                spin(1.5) { self.typed?.contains(word) == true }
+                story.append("\(word)landed=\(typed?.contains(word) == true) focus \(before)/\(after)/\(later)")
+            }
+        }
+        XCTFail(story.joined(separator: "; "))
     }
 }
