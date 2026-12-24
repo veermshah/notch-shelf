@@ -99,7 +99,7 @@ enum ClipboardPaster {
     }
 
     /// The notch and the clipboard window can have the keyboard while another app is in front.
-    private static var panelHasKeyboard: Bool {
+    static var panelHasKeyboard: Bool {
         NSApp.windows.contains { $0.isKeyWindow && $0.styleMask.contains(.nonactivatingPanel) }
     }
 

@@ -57,6 +57,20 @@ final class BuddyController: NSObject, ObservableObject {
     }
     @Published private(set) var hasAPIKey = false
 
+    /// Something Buddy won't do without your yes: a message to send, a file to delete.
+    @Published private(set) var review: String?
+    private var answerReview: ((Bool) -> Void)?
+    /// You're using the Mac, so Buddy is waiting its turn.
+    @Published private(set) var isWaitingForYou = false
+    /// Buddy listens all the time and answers when you stop talking, until you turn it off.
+    @Published private(set) var handsFree = false
+    /// The microphone is on for Buddy.
+    @Published private(set) var isHearing = false
+
+    /// Music and volume, for the things Buddy does at once without Claude.
+    var onMedia: ((QuickCommand.Media) -> Void)?
+    var onVolume: ((QuickCommand.Volume) -> Void)?
+
     /// Asks the notch to open on the Buddy tab.
     var onShowPanel: (() -> Void)?
     /// Called when an answer finishes, so the notch can stay open long enough to read it.
@@ -66,16 +80,20 @@ final class BuddyController: NSObject, ObservableObject {
 
     /// Talking, working on an answer, or walking you through steps: what Escape stops.
     var canBeStopped: Bool {
-        synthesizer.isSpeaking || ElevenLabsVoice.shared.isSpeaking || KokoroVoice.shared.isSpeaking || phase == .thinking || phase == .answering || walkthrough != nil || controlling
+        isSpeaking || phase == .thinking || phase == .answering || walkthrough != nil || controlling || DrawingBoard.shared.isShowing
     }
+
+    private var isSpeaking: Bool { synthesizer.isSpeaking || ElevenLabsVoice.shared.isSpeaking || KokoroVoice.shared.isSpeaking }
 
     /// Escape: stops the voice, any answer still coming and the pointer on screen.
     func stopForEscape() {
         cancel()
         overlay.hide()
+        DrawingBoard.shared.clear()
     }
 
-    static let pushToTalkHotKeyID: UInt32 = 1
+    /// Control-Option-B turns hands-free on and off.
+    static let handsFreeHotKeyID: UInt32 = 1
 
     private let speech = SpeechInput()
     private let hold = ModifierHold()
@@ -94,6 +112,7 @@ final class BuddyController: NSObject, ObservableObject {
     /// Buddy is using the mouse and keyboard for you right now.
     @Published private(set) var controlling = false
     private var controlSession: ComputerSession?
+    private let takeover = Takeover()
 
     override init() {
         let config = URLSessionConfiguration.ephemeral
@@ -106,7 +125,6 @@ final class BuddyController: NSObject, ObservableObject {
         hasAPIKey = Keychain.exists(account: Keychain.apiKeyAccount)
         AppContext.startTracking()
         NotificationCenter.default.addObserver(self, selector: #selector(hotKeyPressed(_:)), name: HotKeyCenter.pressed, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(hotKeyReleased(_:)), name: HotKeyCenter.released, object: nil)
         for keys in [hold, commandHold] {
             keys.onBegin = { [weak self] in self?.startListening() }
             keys.onEnd = { [weak self] in
@@ -115,8 +133,14 @@ final class BuddyController: NSObject, ObservableObject {
             }
             keys.onCancel = { [weak self] in
                 guard let self, self.phase == .listening else { return }
-                self.cancel()
+                // A shortcut, not a question: a job that is running carries on.
+                if self.controlling { self.dropListening() } else { self.cancel() }
             }
+        }
+        takeover.onUse = { [weak self] in
+            guard let self, self.controlling, self.review == nil, !self.isWaitingForYou else { return }
+            self.isWaitingForYou = true
+            self.setLastAnswer("Paused while you use the Mac")
         }
         updateHotKey()
     }
@@ -125,12 +149,14 @@ final class BuddyController: NSObject, ObservableObject {
 
     /// Watches for Control and Option held together, only while Buddy is turned on.
     func updateHotKey() {
-        // Earlier versions used Control-Option-Space; make sure that one is gone.
-        HotKeyCenter.shared.unregister(id: Self.pushToTalkHotKeyID)
         if Prefs.buddyEnabled {
             hold.start()
             commandHold.start()
+            HotKeyCenter.shared.register(id: Self.handsFreeHotKeyID, keyCode: UInt32(kVK_ANSI_B), modifiers: UInt32(controlKey | optionKey))
+            if !SnapshotMode.isActive { AppFinder.warmUp() }
         } else {
+            HotKeyCenter.shared.unregister(id: Self.handsFreeHotKeyID)
+            endHandsFree()
             hold.stop()
             commandHold.stop()
             cancel()
@@ -145,13 +171,8 @@ final class BuddyController: NSObject, ObservableObject {
     // MARK: Voice
 
     @objc private func hotKeyPressed(_ note: Notification) {
-        guard (note.userInfo?["id"] as? UInt32) == Self.pushToTalkHotKeyID else { return }
-        startListening()
-    }
-
-    @objc private func hotKeyReleased(_ note: Notification) {
-        guard (note.userInfo?["id"] as? UInt32) == Self.pushToTalkHotKeyID else { return }
-        finishListening()
+        guard (note.userInfo?["id"] as? UInt32) == Self.handsFreeHotKeyID else { return }
+        toggleHandsFree()
     }
 
     func toggleListening() {
@@ -183,7 +204,13 @@ final class BuddyController: NSObject, ObservableObject {
             onShowPanel?()
             return
         }
-        cancel()
+        if controlling || review != nil {
+            // You have something to add: it waits, or keeps going hands-free, but doesn't stop.
+            quiet()
+            speech.stop()
+        } else {
+            cancel()
+        }
         do {
             try? FileManager.default.removeItem(at: Self.recordingURL)
             let hints = SpeechInput.hints(frontApp: NSWorkspace.shared.frontmostApplication?.localizedName)
@@ -194,17 +221,99 @@ final class BuddyController: NSObject, ObservableObject {
             }
             transcript = ""
             notice = nil
-            phase = .listening
-            ListeningQuiet.lower()
-            Log.info("buddy", "Listening")
+            isHearing = true
+            heardAt = Date()
+            // Hands-free there is nothing to show until you say something, and the music can stay up.
+            if !handsFree {
+                phase = .listening
+                ListeningQuiet.lower()
+            }
+            Log.info("buddy", handsFree ? "Listening, hands-free" : "Listening")
             // A hold that never ends (a missed key release) must not leave the microphone open.
             NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(listeningTimedOut), object: nil)
-            perform(#selector(listeningTimedOut), with: nil, afterDelay: 60)
+            if !handsFree { perform(#selector(listeningTimedOut), with: nil, afterDelay: 60) }
         } catch {
             Log.error("buddy", "Couldn't start listening: \(error.localizedDescription)")
             notice = "Buddy couldn't start listening: \(error.localizedDescription)"
+            endHandsFree()
             onShowPanel?()
         }
+    }
+
+    // MARK: Hands-free
+
+    private var handsFreeTimer: Timer?
+    /// When you last said something, or the microphone last came on.
+    private var heardAt = Date()
+    private var talkedAt = Date()
+
+    func toggleHandsFree() {
+        if handsFree {
+            endHandsFree()
+            return
+        }
+        guard Prefs.buddyEnabled else { return }
+        handsFree = true
+        talkedAt = Date()
+        startListening()
+        // No key or no microphone: `startListening` has said why.
+        guard isHearing else {
+            handsFree = false
+            return
+        }
+        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.handsFreeTick() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        handsFreeTimer = timer
+        Log.info("buddy", "Hands-free on")
+    }
+
+    func endHandsFree() {
+        guard handsFree else { return }
+        handsFree = false
+        handsFreeTimer?.invalidate()
+        handsFreeTimer = nil
+        if isHearing { dropListening() }
+        Log.info("buddy", "Hands-free off")
+    }
+
+    private func handsFreeTick() {
+        guard handsFree else { return }
+        if isHearing {
+            guard !waitingForFinalTranscript else { return }
+            if !transcript.isEmpty {
+                if Date().timeIntervalSince(heardAt) >= HandsFree.pause(after: transcript) { finishListening() }
+            } else if Date().timeIntervalSince(talkedAt) > HandsFree.givesUpAfter, !controlling {
+                endHandsFree()
+                QuickTools.note("Hands-free off", symbol: "mic.slash", detail: "Nothing said for a while. ⌃⌥B turns it back on.")
+            }
+            return
+        }
+        // Not while Buddy is talking: it would hear itself.
+        guard !isSpeaking, phase == .idle || controlling else { return }
+        startListening()
+        // The microphone went away or was turned off: say so once, not five times a second.
+        if !isHearing { endHandsFree() }
+    }
+
+    /// Turns the microphone off without asking anything.
+    private func dropListening() {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(listeningTimedOut), object: nil)
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(completeListening), object: nil)
+        waitingForFinalTranscript = false
+        speech.stop()
+        ListeningQuiet.restore()
+        transcript = ""
+        isHearing = false
+        if phase == .listening { phase = controlling ? .answering : .idle }
+    }
+
+    /// Stops any voice, and nothing else.
+    private func quiet() {
+        synthesizer.stopSpeaking(at: .immediate)
+        ElevenLabsVoice.shared.stop()
+        KokoroVoice.shared.stop()
     }
 
     @objc private func listeningTimedOut() {
@@ -217,7 +326,7 @@ final class BuddyController: NSObject, ObservableObject {
     static var recordingURL: URL { FileManager.default.temporaryDirectory.appendingPathComponent("goldennotch-buddy-heard.wav") }
 
     func finishListening() {
-        guard phase == .listening, !waitingForFinalTranscript else { return }
+        guard isHearing, !waitingForFinalTranscript else { return }
         // The Mac comes back up as soon as you stop talking, not after the recognizer finishes.
         ListeningQuiet.restore()
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(listeningTimedOut), object: nil)
@@ -225,12 +334,24 @@ final class BuddyController: NSObject, ObservableObject {
         speech.finish()
         waitingForFinalTranscript = true
         // Give the recognizer a moment to finalize the last words.
-        perform(#selector(completeListening), with: nil, afterDelay: 1.2)
+        perform(#selector(completeListening), with: nil, afterDelay: handsFree ? 0.4 : 1.2)
     }
 
     private func speechUpdate(text: String?, isFinal: Bool) {
-        if let text, !text.isEmpty { transcript = text }
-        if isFinal && waitingForFinalTranscript { completeListening() }
+        guard isHearing else { return }
+        if let text, !text.isEmpty, text != transcript {
+            transcript = text
+            heardAt = Date()
+            talkedAt = heardAt
+            if handsFree, phase == .idle || controlling { phase = .listening }
+        }
+        guard isFinal else { return }
+        if waitingForFinalTranscript {
+            completeListening()
+        } else if handsFree {
+            // The recognizer ends a long quiet stretch by itself; the timer starts it again.
+            if transcript.isEmpty { dropListening() } else { finishListening() }
+        }
     }
 
     @objc private func completeListening() {
@@ -241,16 +362,18 @@ final class BuddyController: NSObject, ObservableObject {
         ListeningQuiet.restore()
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         transcript = ""
+        isHearing = false
         guard !text.isEmpty else {
-            phase = .idle
+            phase = controlling ? .answering : .idle
+            guard !handsFree, !controlling else { return }
             Log.warn("buddy", "Heard nothing")
             notice = "Didn't hear anything. Keep Control and Option (or Command and Option) held while you talk, and check the microphone under System Settings, Sound, Input."
             onShowPanel?()
             return
         }
-        phase = .idle
+        phase = controlling ? .answering : .idle
         Log.info("buddy", "Asking a spoken question (\(text.count) characters)")
-        ask(text)
+        ask(text, overheard: handsFree)
     }
 
     // MARK: Asking
@@ -260,27 +383,23 @@ final class BuddyController: NSObject, ObservableObject {
         turns.removeAll()
         notice = nil
         overlay.hide()
+        DrawingBoard.shared.clear()
     }
 
     func cancel() {
         endWalkthrough()
         task?.cancel()
         task = nil
-        if waitingForFinalTranscript {
-            waitingForFinalTranscript = false
-            NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(completeListening), object: nil)
+        dropListening()
+        if controlling {
+            Log.info("buddy", "Control stopped")
+            setLastAnswer("Stopped")
         }
-        speech.stop()
-        ListeningQuiet.restore()
-        transcript = ""
-        if controlling { Log.info("buddy", "Control stopped") }
-        controlling = false
-        GhostCursor.shared.hide()
+        endControl()
+        finishReview(false)
         isCapturingScreen = false
         isReadingWindow = false
-        synthesizer.stopSpeaking(at: .immediate)
-        ElevenLabsVoice.shared.stop()
-        KokoroVoice.shared.stop()
+        quiet()
         if let last = turns.last, !last.isUser, last.text.isEmpty {
             turns.removeLast()
         }
@@ -295,9 +414,14 @@ final class BuddyController: NSObject, ObservableObject {
 
     /// Asks a question. With `attachedImage` (a JPEG, for example an area you circled), that picture is sent
     /// instead of a screenshot of the whole display.
-    func ask(_ question: String, attachedImage: Data? = nil) {
+    /// `overheard`: it was heard hands-free, so it may not have been meant for Buddy.
+    func ask(_ question: String, attachedImage: Data? = nil, overheard: Bool = false) {
         let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, Prefs.buddyEnabled else { return }
+        if attachedImage == nil {
+            if review != nil || controlling { return tell(text) }
+            if let command = QuickCommand.parse(text), doAtOnce(command, said: text) { return }
+        }
         guard let apiKey = Keychain.read(account: Keychain.apiKeyAccount) else {
             hasAPIKey = Keychain.exists(account: Keychain.apiKeyAccount)
             Log.warn("buddy", hasAPIKey ? "The API key is saved but the Keychain wouldn't hand it over" : "No API key")
@@ -325,6 +449,7 @@ final class BuddyController: NSObject, ObservableObject {
             return
         }
         controlSession = nil
+        DrawingBoard.shared.clear()
 
         let target = (Prefs.buddyIncludeScreen && attachedImage == nil) ? captureTarget(sharp: true) : nil
         let app = Prefs.buddyAppContext ? AppContext.current(includeTitle: Prefs.buddyWindowTitle) : nil
@@ -344,12 +469,81 @@ final class BuddyController: NSObject, ObservableObject {
         if attachedImage != nil { onShowPanel?() }
         task = Task { [weak self] in
             await self?.run(question: text, history: history, apiKey: apiKey, model: model, target: target,
-                            attachedImage: attachedImage, app: app, readTarget: readTarget)
+                            attachedImage: attachedImage, app: app, readTarget: readTarget, overheard: overheard)
         }
     }
 
+    // MARK: Without Claude
+
+    /// Does a simple command right away. False when it has to go to Claude after all.
+    private func doAtOnce(_ command: QuickCommand, said: String) -> Bool {
+        switch command {
+        case .stop, .clearDrawings:
+            stopForEscape()
+            return true
+        case .stopListening:
+            // Without hands-free there is nothing to stop, so it was a question.
+            guard handsFree else { return false }
+            endHandsFree()
+            return true
+        default: break
+        }
+        guard Prefs.buddyQuickCommands, !command.usesInput || (Prefs.buddyControl && AXIsProcessTrusted()) else { return false }
+        if case .open(let name) = command, AppFinder.url(for: name) == nil { return false }
+        cancel()
+        Log.info("buddy", "Done without Claude")
+        Task { [weak self] in
+            // Typed in the notch: the app in front needs the keyboard back first.
+            if command.usesInput { await self?.handBackKeyboard() }
+            let done = await self?.perform(command) ?? ""
+            QuickTools.note(done, symbol: "sparkles", detail: nil)
+        }
+        return true
+    }
+
+    private func perform(_ command: QuickCommand) async -> String {
+        switch command {
+        case .open(let name):
+            return await AppFinder.open(name) ?? "Couldn't open \(name)"
+        case .type(let words):
+            await ComputerInput.type(words)
+            return "Typed"
+        case .scroll(let direction, let amount):
+            ComputerInput.scroll(direction: direction, amount: amount)
+            return direction == "up" ? "Up" : direction == "down" ? "Down" : direction == "left" ? "Left" : "Right"
+        case .key(let keys, let said):
+            guard let key = ComputerInput.keyPress(keys) else { return said }
+            await ComputerInput.press(code: key.code, flags: key.flags)
+            return said
+        case .place(let layout):
+            guard let app = AppContext.frontApp(), WindowSnapper.place(layout, app: app) else { return "That window can't be moved" }
+            return layout.title
+        case .media(let action):
+            onMedia?(action)
+            switch action {
+            case .play: return "Playing"
+            case .pause: return "Paused"
+            case .next: return "Next"
+            case .previous: return "Previous"
+            }
+        case .volume(let change):
+            onVolume?(change)
+            return change == .mute ? "Muted" : "Volume"
+        case .stop, .stopListening, .clearDrawings:
+            return ""
+        }
+    }
+
+    /// Closes the notch if it has the keyboard, and waits until it has let go.
+    private func handBackKeyboard() async {
+        guard ClipboardPaster.panelHasKeyboard else { return }
+        NotificationCenter.default.post(name: .buddyNeedsKeyboard, object: nil)
+        for _ in 0..<20 where ClipboardPaster.panelHasKeyboard { try? await Task.sleep(nanoseconds: 50_000_000) }
+        try? await Task.sleep(nanoseconds: 80_000_000)
+    }
+
     private func run(question: String, history: [[String: Any]], apiKey: String, model: String, target: CaptureTarget?,
-                     attachedImage: Data?, app: AppContext?, readTarget: (pid: pid_t, name: String)?) async {
+                     attachedImage: Data?, app: AppContext?, readTarget: (pid: pid_t, name: String)?, overheard: Bool) async {
         var snapshot: WindowReader.Snapshot?
         if let readTarget {
             isReadingWindow = true
@@ -399,6 +593,9 @@ final class BuddyController: NSObject, ObservableObject {
             let spot = usedTarget.pixel(CGEvent(source: nil)?.location ?? .zero, primaryHeight: ComputerInput.primaryHeight)
             system += "\n\nTheir pointer is at \(Int(spot.x)), \(Int(spot.y)) in the screenshot. When they say \"this\" or \"here\", they usually mean what is under or next to the pointer. Read the screenshot closely, small text included, before you answer, and name the exact things you see."
         }
+        let instructions = Prefs.buddyInstructions
+        if !instructions.isEmpty { system += "\n\nTheir standing instructions for you, written by them in Settings:\n\(instructions)" }
+        if overheard { system += "\n\n" + HandsFree.instructions }
         // Offered only when you turned it on and macOS lets GoldenNotch send input.
         let canControl = Prefs.buddyControl && attachedImage == nil && AXIsProcessTrusted()
         if canControl {
@@ -454,7 +651,7 @@ final class BuddyController: NSObject, ObservableObject {
                     full += delta
                     setLastAnswer(Self.visibleText(full))
                     // Start reading the first finished sentences aloud while the rest is still arriving.
-                    if Prefs.buddySpeak, let piece = Self.readyToSpeak(Self.textBeforeTags(full), after: earlyCount) {
+                    if Prefs.buddySpeak, !isHearing, let piece = Self.readyToSpeak(Self.textBeforeTags(full), after: earlyCount) {
                         if spokenEarly.isEmpty { Log.info("buddy", String(format: "Started speaking after %.1f s", Date().timeIntervalSince(began))) }
                         earlyCount += piece.consumed
                         spokenEarly += (spokenEarly.isEmpty ? "" : " ") + piece.text
@@ -508,22 +705,31 @@ final class BuddyController: NSObject, ObservableObject {
     /// Runs a "do it for me" job and reports what happened.
     private func control(_ job: ComputerSession, text: String, isReply: Bool) async {
         controlling = true
+        takeover.start()
         Log.info("buddy", isReply ? "Control: carrying on after your answer" : "Control: started")
-        job.onStatus = { [weak self] status in self?.setLastAnswer(status) }
+        job.instructions = Prefs.buddyInstructions
+        job.onStatus = { [weak self] status in
+            guard let self, !self.isWaitingForYou, self.review == nil else { return }
+            self.setLastAnswer(status)
+        }
+        job.waitForTurn = { [weak self] in try await self?.waitForTurn() ?? false }
+        job.isInterrupted = { [weak self] in self?.isYours ?? true }
+        job.review = { [weak self] question in await self?.ask(first: question) ?? false }
+        // Asked by typing in the notch: the keyboard goes back to the app in front.
+        await handBackKeyboard()
         do {
             let said = isReply ? try await job.reply(text) : try await job.run(text)
             guard !Task.isCancelled else { return }
-            controlling = false
-            GhostCursor.shared.hide()
+            endControl()
             lastExchange = Date()
             setLastAnswer(said)
-            phase = .idle
+            // You may be in the middle of saying something.
+            if !isHearing || handsFree { phase = .idle }
             Log.info("buddy", "Control: finished (\(said.count) characters). Tokens: \(job.tokensSent) sent, \(job.tokensWritten) written over \(job.requests) requests, \(job.model)")
             onAnswered?()
-            if Prefs.buddySpeak { speak(said) }
+            if Prefs.buddySpeak, transcript.isEmpty, phase == .idle { speak(said) }
         } catch {
-            controlling = false
-            GhostCursor.shared.hide()
+            endControl()
             guard !Task.isCancelled, !(error is CancellationError) else { return }
             if let last = turns.last, !last.isUser { turns.removeLast() }
             if case ComputerSession.Failure.api(let message) = error {
@@ -537,6 +743,82 @@ final class BuddyController: NSObject, ObservableObject {
         }
     }
 
+    private func endControl() {
+        controlling = false
+        isWaitingForYou = false
+        takeover.stop()
+        GhostCursor.shared.hide()
+    }
+
+    // MARK: While it works
+
+    /// The Mac is yours: you're using it, typing in the notch, or holding the keys to talk.
+    private var isYours: Bool {
+        Date().timeIntervalSince(takeover.lastUse) < Takeover.rest || ClipboardPaster.panelHasKeyboard || (phase == .listening && !handsFree)
+    }
+
+    /// Waits until you've let go of the Mac. True when you used it, so what Buddy saw is out of date.
+    private func waitForTurn() async throws -> Bool {
+        var used = isWaitingForYou
+        while isYours {
+            used = true
+            isWaitingForYou = true
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        isWaitingForYou = false
+        try Task.checkCancellation()
+        return used
+    }
+
+    /// Something said or typed while Buddy works: an answer to its question, "stop", or a change of plan.
+    private func tell(_ text: String) {
+        if review != nil, let yes = ActionGuard.answer(text) {
+            finishReview(yes)
+            return
+        }
+        if QuickCommand.parse(text) == .stop {
+            stopForEscape()
+            return
+        }
+        // Not a yes, so it's a no to the question, with the reason.
+        finishReview(false)
+        guard let controlSession else { return }
+        Log.info("buddy", "Control: told something new (\(text.count) characters)")
+        turns.append(Turn(isUser: true, text: text))
+        turns.append(Turn(isUser: false, text: "Got it"))
+        phase = .answering
+        controlSession.tell(text)
+        NotificationCenter.default.post(name: .buddyNeedsKeyboard, object: nil)
+    }
+
+    /// Shows a question with Allow and Don't in the notch, and waits.
+    private func ask(first question: String) async -> Bool {
+        finishReview(false)
+        let yes = await withCheckedContinuation { (waiting: CheckedContinuation<Bool, Never>) in
+            answerReview = { waiting.resume(returning: $0) }
+            review = question
+            setLastAnswer(question)
+            onShowPanel?()
+            if Prefs.buddySpeak, !isHearing || handsFree { speak(question) }
+        }
+        guard yes, !Task.isCancelled else { return false }
+        await handBackKeyboard()
+        // The click on Allow isn't you taking over, and the notch needs a moment to get out of the way.
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        takeover.forget()
+        isWaitingForYou = false
+        return true
+    }
+
+    func finishReview(_ yes: Bool) {
+        guard let answer = answerReview else { return }
+        answerReview = nil
+        review = nil
+        quiet()
+        NotificationCenter.default.post(name: .buddyNeedsKeyboard, object: nil)
+        answer(yes)
+    }
+
     private func finish(full: String, stopReason: String?, target: CaptureTarget?, snapshot: WindowReader.Snapshot?) {
         lastExchange = Date()
         isCapturingScreen = false
@@ -548,7 +830,15 @@ final class BuddyController: NSObject, ObservableObject {
             onAnswered?()
             return
         }
-        let parsed = Self.extractPoints(from: full)
+        // Overheard, and not meant for Buddy: as if nothing was said.
+        if full.trimmingCharacters(in: .whitespacesAndNewlines) == HandsFree.notForMe {
+            turns.removeLast(min(2, turns.count))
+            phase = .idle
+            return
+        }
+        let drawn = ScreenMark.extract(from: full, element: { snapshot?.element($0)?.frame }, place: { target?.screenPoint($0) ?? $0 })
+        if target != nil || snapshot != nil { DrawingBoard.shared.add(drawn.marks) }
+        let parsed = Self.extractPoints(from: drawn.text)
         setLastAnswer(parsed.text.isEmpty ? "(No answer)" : parsed.text)
         phase = .idle
         onAnswered?()
@@ -825,6 +1115,13 @@ final class BuddyController: NSObject, ObservableObject {
             If the task takes several clicks, you may instead give up to five steps in order: each step is one short sentence \
             on its own line, followed by its own POINT tag on the next line. GoldenNotch shows one step at a time and moves on when they click it. \
             A step can point at a menu bar item; for the command inside the menu, say its path in words, since the menu isn't open yet.
+
+            To show several things at once (label the buttons, compare two parts, explain a chart or a layout), draw on their screen instead: \
+            end your reply with one tag per line, up to \(ScreenMark.most). [DRAW:circle:left,top,right,bottom:label] rings the thing with those edges, \
+            [DRAW:box:left,top,right,bottom:label] frames it, [DRAW:arrow:x,y,x,y:label] points from the first spot to the second, and \
+            [DRAW:text:x,y:words] writes a few words. Numbers are screenshot pixels. For a control from the list, circle and box also take its id: \
+            [DRAW:circle:el:ID:label]. A last part sets the color: yellow, blue, green, red or white, like [DRAW:box:10,20,300,60:Totals:blue]. \
+            Use either POINT tags or DRAW tags in a reply, not both.
             """
         } else {
             prompt += "\n\nNo screenshot is attached this time, so don't claim to see their screen and don't use any POINT tag."
@@ -832,11 +1129,11 @@ final class BuddyController: NSObject, ObservableObject {
         return prompt
     }
 
-    /// Hides a POINT tag while it is still streaming in.
-    private static func visibleText(_ text: String) -> String {
+    /// Hides tags, also while one is still streaming in.
+    static func visibleText(_ text: String) -> String {
         // Drop finished tags, then anything after a tag that's still streaming in.
-        var visible = text.replacingOccurrences(of: #"\[POINT:[^\]]*\]"#, with: "", options: .regularExpression)
-        if let range = visible.range(of: "[POINT") ?? visible.range(of: "[PO") ?? (visible.hasSuffix("[") ? visible.range(of: "[", options: .backwards) : nil) {
+        var visible = text.replacingOccurrences(of: #"\[(?:POINT|DRAW|SKIP)[^\]]*\]"#, with: "", options: .regularExpression)
+        if let range = visible.range(of: #"\[(?:P(?:O|$)|D(?:R|$)|S(?:K|$))"#, options: .regularExpression) ?? (visible.hasSuffix("[") ? visible.range(of: "[", options: .backwards) : nil) {
             visible = String(visible[..<range.lowerBound])
         }
         return visible.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -895,8 +1192,9 @@ enum BuddyError: Error {
 // MARK: Sample data for rendered screenshots
 
 extension BuddyController {
-    func preview(turns sample: [Turn], walkthroughStep: Int? = nil) {
+    func preview(turns sample: [Turn], walkthroughStep: Int? = nil, review question: String? = nil) {
         turns = sample
+        review = question
         if let walkthroughStep {
             let frame = NSScreen.main?.frame ?? CGRect(x: 0, y: 0, width: 1512, height: 982)
             walkthrough = Walkthrough(steps: [

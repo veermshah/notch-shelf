@@ -85,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.meetingActivity = { [weak self] in self?.meeting.activity }
         controller.start()
         if !SnapshotMode.isActive { buddyCompanion = BuddyCompanion(buddy: buddy) }
+        connectBuddy()
         notchController = controller
         servicesForMirrors = services
 
@@ -600,6 +601,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         addItem(to: menu, title: "Clear Shelf", action: #selector(clearShelf), key: "")
         menu.addItem(.separator())
         addItem(to: menu, title: "Ask Buddy…", action: #selector(openBuddy), key: "")
+        addItem(to: menu, title: "Talk to Buddy Hands-Free", action: #selector(toggleHandsFree), key: "")
         addItem(to: menu, title: "Circle to Search", action: #selector(startCircleSearch), key: "")
         addItem(to: menu, title: "Start 25-Minute Timer", action: #selector(startFocusTimer), key: "")
         addItem(to: menu, title: "Teleprompter from Notes", action: #selector(prompterFromNotes), key: "")
@@ -667,6 +669,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openBuddy() {
         notchController?.show(tab: .buddy, holdFor: 10)
+    }
+
+    @objc private func toggleHandsFree() {
+        guard Prefs.buddyEnabled else { return openBuddy() }
+        buddy.toggleHandsFree()
+    }
+
+    /// What Buddy does by itself when you say "next song" or "turn it down".
+    private func connectBuddy() {
+        buddy.onMedia = { [weak self] action in
+            guard let self else { return }
+            switch action {
+            case .play: if self.nowPlaying.track?.isPlaying != true { self.nowPlaying.send(.playPause) }
+            case .pause: if self.nowPlaying.track?.isPlaying == true { self.nowPlaying.send(.playPause) }
+            case .next: self.nowPlaying.send(.next)
+            case .previous: self.nowPlaying.send(.previous)
+            }
+        }
+        buddy.onVolume = { [weak self] change in
+            guard let audio = self?.audio else { return }
+            switch change {
+            case .up, .down:
+                // Two steps of the keys, so it's worth saying.
+                let step = { MediaKey.step(from: $0, up: change == .up, fine: false) }
+                audio.setVolume(step(step(audio.volume)))
+            case .mute: audio.setMuted(true)
+            case .unmute: audio.setMuted(false)
+            }
+        }
     }
 
     @objc private func startCircleSearch() {

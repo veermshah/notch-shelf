@@ -62,6 +62,9 @@ extension Prefs {
         static let buddyCompanion = "buddyCompanion"
         static let buddyQuietWhileListening = "buddyQuietWhileListening"
         static let buddyControl = "buddyControl"
+        static let buddyPace = "buddyPace"
+        static let buddyInstructions = "buddyInstructions"
+        static let buddyQuickCommands = "buddyQuickCommands"
         static let kokoroVoice = "kokoroVoice"
         static let snapCommandArrows = "snapCommandArrows"
         static let redactKeep = "redactKeep"
@@ -262,6 +265,13 @@ extension Prefs {
     static var buddyQuietWhileListening: Bool { bool(Extra.buddyQuietWhileListening, default: true) }
     /// Buddy may use the mouse and keyboard when you ask it to do something. Off until you turn it on.
     static var buddyControl: Bool { bool(Extra.buddyControl, default: false) }
+    static var buddyPace: BuddyPace { defaults.string(forKey: Extra.buddyPace).flatMap(BuddyPace.init(rawValue:)) ?? .balanced }
+    /// What Buddy should always know or do ("Use Apple Mail for email"). Sent with each question.
+    static var buddyInstructions: String {
+        String((defaults.string(forKey: Extra.buddyInstructions) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(2000))
+    }
+    /// "Scroll down" and "open Safari" happen at once, without asking Claude.
+    static var buddyQuickCommands: Bool { bool(Extra.buddyQuickCommands, default: true) }
     /// Command-Left and Command-Right snap the window to that half, like the Windows key.
     static var snapCommandArrows: Bool { bool(Extra.snapCommandArrows, default: false) }
     /// Which Kokoro voice Buddy speaks with (the model's speaker number).

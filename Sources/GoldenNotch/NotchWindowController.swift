@@ -376,6 +376,7 @@ final class NotchWindowController: NSObject {
             services.timer.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             services.nowPlaying.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             services.buddy.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            DrawingBoard.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             services.shelf.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             services.caffeinate.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             services.eyeBreak.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
@@ -620,9 +621,11 @@ final class NotchWindowController: NSObject {
     }
 
     @objc private func dismissRequested() { dismiss() }
+    @objc private func keyboardNeeded() { collapseForPaste() }
 
     private func observeSystem() {
         NotificationCenter.default.addObserver(self, selector: #selector(dismissRequested), name: .notchDismiss, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardNeeded), name: .buddyNeedsKeyboard, object: nil)
         let workspace = NSWorkspace.shared.notificationCenter
         workspace.addObserver(self, selector: #selector(frontAppChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
         workspace.addObserver(self, selector: #selector(frontAppChanged), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
@@ -840,8 +843,12 @@ final class NotchWindowController: NSObject {
         // With Buddy shown beside the pointer, "Listening" and "Thinking" appear there, not at the notch.
         // What Buddy can see (the screen, a window) is always shown here.
         let beside = Prefs.buddyCompanion
-        if buddy.controlling {
-            candidates.append(NotchActivity(symbol: "cursorarrow.motionlines", text: "Buddy is in control · Esc stops", tint: .privacy, wide: true, kind: .buddy))
+        if buddy.review != nil {
+            candidates.append(NotchActivity(symbol: "hand.raised.fill", text: "Buddy asks first", tint: .needsYou, wide: true, kind: .buddy))
+        } else if buddy.controlling {
+            candidates.append(NotchActivity(symbol: buddy.isWaitingForYou ? "pause.fill" : "cursorarrow.motionlines",
+                                            text: buddy.isWaitingForYou ? "Paused · you're using the Mac" : "Buddy is in control · Esc stops",
+                                            tint: .privacy, wide: true, kind: .buddy))
         } else if buddy.phase == .listening, !beside {
             candidates.append(NotchActivity(symbol: "mic.fill", text: "Listening", tint: .privacy, wide: true, kind: .buddy))
         } else if buddy.isReadingWindow {
@@ -854,6 +861,9 @@ final class NotchWindowController: NSObject {
             candidates.append(NotchActivity(symbol: "sparkles", text: "Thinking", tint: .purple, wide: true, kind: .buddy))
         }
         if let ask = agentActivity?(.urgent) { candidates.append(ask) }
+        if DrawingBoard.shared.isShowing {
+            candidates.append(NotchActivity(symbol: "scribble", text: "Drawing · Esc clears", tint: .info, wide: true, kind: .buddy))
+        }
         if services.eyeBreak.isOnBreak {
             candidates.append(NotchActivity(
                 symbol: "eye.fill",
@@ -875,6 +885,10 @@ final class NotchWindowController: NSObject {
         }
         if let working = agentActivity?(.ongoing) { candidates.append(working) }
         candidates.append(DownloadWatcher.activity(for: DownloadWatcher.shared.items))
+        // The microphone is on for as long as this shows.
+        if buddy.handsFree {
+            candidates.append(NotchActivity(symbol: "waveform", text: "Hands-free", tint: .privacy, wide: true, kind: .buddy))
+        }
         if SystemSignals.shared.isRecording {
             candidates.append(NotchActivity(symbol: "record.circle", text: "Recording", tint: .red, wide: true, kind: .status))
         }

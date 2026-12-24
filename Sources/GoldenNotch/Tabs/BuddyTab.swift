@@ -4,7 +4,14 @@ import SwiftUI
 struct BuddyTab: View {
     @ObservedObject var buddy: BuddyController
     @ObservedObject var model: NotchViewModel
+    @ObservedObject private var board = DrawingBoard.shared
     var openSettings: () -> Void
+
+    init(buddy: BuddyController, model: NotchViewModel, openSettings: @escaping () -> Void) {
+        self.buddy = buddy
+        self.model = model
+        self.openSettings = openSettings
+    }
 
     @AppStorage(Prefs.Key.buddyEnabled) private var enabled = false
     @AppStorage(Prefs.Key.buddyIncludeScreen) private var includeScreen = true
@@ -40,7 +47,7 @@ struct BuddyTab: View {
                 FadingScroll(top: 16) {
                     VStack(alignment: .leading, spacing: 6) {
                         if buddy.turns.isEmpty {
-                            HintText(text: "Hold Control and Option (or Command and Option) and ask out loud, or type below. Claude sees the screen under your pointer and can point at things for you.")
+                            HintText(text: "Hold Control and Option (or Command and Option) and ask out loud, or type below. Claude sees the screen under your pointer, and can point at things, draw on it, or do things for you.")
                         }
                         ForEach(buddy.turns.suffix(8)) { turn in
                             TurnBubble(turn: turn, onWorked: buddy.canSaveRecipe(turn) ? { buddy.markWorked(turn.id) } : nil)
@@ -66,7 +73,9 @@ struct BuddyTab: View {
                 }
             }
 
-            if let walk = buddy.walkthrough {
+            if let question = buddy.review {
+                ReviewBar(question: question, answer: buddy.finishReview)
+            } else if let walk = buddy.walkthrough {
                 WalkthroughBar(walk: walk, next: buddy.nextStep, stop: buddy.endWalkthrough)
             } else {
                 inputRow
@@ -90,7 +99,16 @@ struct BuddyTab: View {
                 .buttonStyle(.plain)
                 .help("Talk (or hold Control and Option)")
 
-                TextField("Ask Claude about your screen", text: $draft)
+                Button(action: buddy.toggleHandsFree) {
+                    Image(systemName: buddy.handsFree ? "waveform.circle.fill" : "waveform")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(buddy.handsFree ? ActivityTint.privacy.color() : Color(white: 0.6))
+                        .frame(width: 22, height: 22)
+                }
+                .buttonStyle(.plain)
+                .help(buddy.handsFree ? "Stop listening (Control-Option-B)" : "Hands-free: keep listening and answer when you stop talking (Control-Option-B)")
+
+                TextField(buddy.controlling ? "Tell Buddy something while it works" : "Ask Claude about your screen", text: $draft)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
                     .focused($fieldFocused)
@@ -121,6 +139,17 @@ struct BuddyTab: View {
                 .buttonStyle(.plain)
                 .help("New chat")
 
+                if board.isShowing {
+                    Button("Clear Drawings") { board.clear() }
+                        .buttonStyle(PillButtonStyle())
+                        .help("Takes Buddy's drawings off the screen (Escape)")
+                }
+                if buddy.controlling {
+                    Button("Stop", action: buddy.stopForEscape)
+                        .buttonStyle(PillButtonStyle(tint: ActivityTint.needsYou.color()))
+                        .help("Stops Buddy at once (Escape)")
+                }
+
                 let hasText = !draft.trimmingCharacters(in: .whitespaces).isEmpty
                 Button(action: send) {
                     Image(systemName: "arrow.up")
@@ -143,6 +172,38 @@ struct BuddyTab: View {
         guard !text.isEmpty else { return }
         draft = ""
         buddy.ask(text)
+    }
+}
+
+/// Shown in place of the text field while Buddy waits for your yes.
+struct ReviewBar: View {
+    let question: String
+    let answer: (Bool) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "hand.raised.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(ActivityTint.needsYou.color())
+            Text(question)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(Color.white.opacity(0.95))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .help(question)
+            Spacer(minLength: 6)
+            Button("Don't") { answer(false) }
+                .buttonStyle(PillButtonStyle())
+            Button("Allow") { answer(true) }
+                .buttonStyle(PillButtonStyle(prominent: true))
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 6)
+        .padding(.vertical, 5)
+        .frame(minHeight: 32)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.09)))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Buddy asks: \(question)")
     }
 }
 

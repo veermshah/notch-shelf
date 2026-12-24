@@ -157,7 +157,20 @@ enum SnapshotRenderer {
         model.tab = .buddy
         render(root(), size: panelSize, name: "open-buddy-walkthrough", into: out)
         services.buddy.endWalkthrough()
+        // Buddy waiting for a yes, and what it draws on the screen.
+        services.buddy.preview(turns: [
+            .init(isUser: true, text: "Tell Sam I'm running ten minutes late", appName: "Messages"),
+            .init(isUser: false, text: "Send \"Running about ten minutes late, sorry!\" to Sam?"),
+        ], review: "Send \"Running about ten minutes late, sorry!\" to Sam?")
+        render(root(), size: panelSize, name: "open-buddy-review", into: out)
         services.buddy.preview(turns: savedTurns)
+        let board = CGRect(x: 0, y: 0, width: 1000, height: 560)
+        render(DrawingBoard.preview([
+            ScreenMark(kind: .circle, from: CGPoint(x: 80, y: 500), to: CGPoint(x: 190, y: 470), label: "Export"),
+            ScreenMark(kind: .box, from: CGPoint(x: 300, y: 430), to: CGPoint(x: 620, y: 250), label: "This quarter", tint: .blue),
+            ScreenMark(kind: .arrow, from: CGPoint(x: 860, y: 180), to: CGPoint(x: 640, y: 330), label: "Sales start falling here", tint: .red),
+            ScreenMark(kind: .text, from: CGPoint(x: 180, y: 150), to: CGPoint(x: 180, y: 150), label: "⌘E does the same", tint: .white),
+        ], in: board).background(Color(white: 0.55)), size: board.size, name: "buddy-drawings", into: out)
         model.tab = .home
 
         // The teleprompter strip, paused partway into a script.

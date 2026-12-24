@@ -10,6 +10,8 @@ extension Notification.Name {
     static let notchFieldEscape = Notification.Name("GoldenNotchFieldEscape")
     /// Search opened something; the panel can close.
     static let notchDismiss = Notification.Name("GoldenNotchDismiss")
+    /// Buddy is about to press keys, so the notch lets go of the keyboard.
+    static let buddyNeedsKeyboard = Notification.Name("GoldenNotchBuddyNeedsKeyboard")
 }
 
 @MainActor
