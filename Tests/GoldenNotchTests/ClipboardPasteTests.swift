@@ -223,53 +223,28 @@ final class PasteEndToEndTests: XCTestCase {
     func testOneClickInTheClipboardWindow() throws {
         let services = SnapshotRenderer.makeServices()
         let window = ClipboardPanelController(clipboard: services.clipboard)
-        window.show()
-        spin(1)
-        let panel = try XCTUnwrap(NSApp.windows.first { $0 is ClipboardFloatingPanel && $0.isVisible })
-        // The first row, under the search bar and the "Pinned" heading.
-        let top = (NSScreen.screens.first?.frame.height ?? 0) - panel.frame.maxY
-        keepPicture("clipboard-window-before-click")
-        click(at: CGPoint(x: panel.frame.minX + 150, y: top + 112))
-        let expected = services.clipboard.ordered.first?.text
-        spin(4) { self.typed == expected }
-        keepPicture("clipboard-window-after-click")
-        let story = "window \(panel.frame), screen \(NSScreen.screens.first?.frame ?? .zero), clicks seen: \(seen), paste \(ClipboardPaster.lastOutcome)"
-        XCTAssertEqual(typed, expected, story)
-        XCTAssertFalse(window.isShown, story)
+        let expected = try XCTUnwrap(services.clipboard.ordered.first?.text)
+        // Twice: a paste must leave nothing behind that changes what the next click does.
+        for time in 1...2 {
+            window.show()
+            spin(1)
+            let panel = try XCTUnwrap(NSApp.windows.first { $0 is ClipboardFloatingPanel && $0.isVisible })
+            // The first row, under the search bar and the "Pinned" heading.
+            let top = (NSScreen.screens.first?.frame.height ?? 0) - panel.frame.maxY
+            keepPicture("clipboard-window-before-click-\(time)")
+            click(at: CGPoint(x: panel.frame.minX + 150, y: top + 112))
+            let wanted = String(repeating: expected, count: time)
+            spin(4) { self.typed == wanted }
+            keepPicture("clipboard-window-after-click-\(time)")
+            let story = "time \(time), window \(panel.frame), clicks seen: \(seen), paste \(ClipboardPaster.lastOutcome)"
+            XCTAssertEqual(typed, wanted, story)
+            XCTAssertFalse(window.isShown, story)
+        }
     }
 
-    /// TEMPORARY: when does Command-V reach the app after our window lets go of the keyboard?
-    func testProbeFocusDelay() throws {
-        var story: [String] = []
-        for clicks in [false, true] {
-            for delay in [0.0, 0.03, 0.06, 0.1, 0.2, 0.4, 0.8] {
-                let panel = ClipboardFloatingPanel(contentRect: NSRect(x: 200, y: 250, width: 300, height: 200))
-                panel.contentView = NSView()
-                panel.makeKeyAndOrderFront(nil)
-                spin(0.5)
-                if clicks { click(at: CGPoint(x: 300, y: (NSScreen.screens.first?.frame.height ?? 0) - 300)) }
-                let word = "w\(clicks ? 1 : 0)d\(Int(delay * 1000)) "
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(word, forType: .string)
-                let system = AXUIElementCreateSystemWide()
-                func focusedApp() -> String {
-                    var value: CFTypeRef?
-                    let status = AXUIElementCopyAttributeValue(system, kAXFocusedApplicationAttribute as CFString, &value)
-                    guard status == .success, let value else { return "error \(status.rawValue)" }
-                    var pid: pid_t = 0
-                    AXUIElementGetPid(value as! AXUIElement, &pid)
-                    return pid == getpid() ? "us" : (NSRunningApplication(processIdentifier: pid)?.localizedName ?? "\(pid)")
-                }
-                let before = focusedApp()
-                panel.orderOut(nil)
-                let after = focusedApp()
-                spin(delay)
-                let later = focusedApp()
-                ClipboardPaster.pressCommandV()
-                spin(1.5) { self.typed?.contains(word) == true }
-                story.append("\(word)landed=\(typed?.contains(word) == true) focus \(before)/\(after)/\(later)")
-            }
-        }
-        XCTFail(story.joined(separator: "; "))
+    func testCommandIsUpAfterPasting() {
+        ClipboardPaster.pressCommandV()
+        spin(0.5)
+        XCTAssertFalse(NSEvent.modifierFlags.contains(.command), "macOS still thinks Command is held")
     }
 }

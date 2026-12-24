@@ -116,15 +116,19 @@ enum ClipboardPaster {
         }
     }
 
+    /// Command goes down, V is pressed, and Command comes up again, as on a keyboard. Sending only V "with
+    /// Command held" pastes too, but macOS then believes Command is still down: the next click on an item
+    /// counted as a Command-click, which copies instead of pasting.
     static func pressCommandV() {
         let source = CGEventSource(stateID: .hidSystemState)
-        let key = pasteKeyCode()
+        let v = pasteKeyCode()
         // Command, as the left Command key (NX_DEVICELCMDKEYMASK): some remote desktop and virtual
         // machine apps look for the side.
-        let command = CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | 0x8)
-        for down in [true, false] {
+        let held = CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | 0x8)
+        let command = CGKeyCode(kVK_Command)
+        for (key, down, flags) in [(command, true, held), (v, true, held), (v, false, held), (command, false, [])] {
             guard let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down) else { continue }
-            event.flags = command
+            event.flags = flags
             event.setIntegerValueField(.eventSourceUserData, value: ComputerInput.marker)
             event.post(tap: .cghidEventTap)
         }

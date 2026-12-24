@@ -174,7 +174,7 @@ final class DownloadWatcher: ObservableObject {
         let known = items.compactMap(\.fraction)
         let together = known.count == items.count ? known.reduce(0, +) / Double(known.count) : nil
         let text = together.map { "\(Int(($0 * 100).rounded(.down)))%" } ?? (items.count == 1 ? "Loading" : "\(items.count) files")
-        return NotchActivity(symbol: "arrow.down.circle.fill", text: text, tint: .blue, wide: true, level: together, kind: .downloads)
+        return NotchActivity(symbol: "arrow.down.to.line", text: text, tint: .blue, wide: true, level: together, kind: .downloads)
     }
 }
 
