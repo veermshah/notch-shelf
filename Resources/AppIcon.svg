@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <path id="tile" d="M383.41,100 L640.59,100 C722.19,100 763.00,100 806.92,113.89 C854.88,131.34 892.66,169.12 910.11,217.08 C924,261.00 924,301.81 924,383.41 L924,640.59 C924,722.19 924,763.00 910.11,806.92 C892.66,854.88 854.88,892.66 806.92,910.11 C763.00,924 722.19,924 640.59,924 L383.41,924 C301.81,924 261.00,924 217.08,910.11 C169.12,892.66 131.34,854.88 113.89,806.92 C100,763.00 100,722.19 100,640.59 L100,383.41 C100,301.81 100,261.00 113.89,217.08 C131.34,169.12 169.12,131.34 217.08,113.89 C261.00,100 301.81,100 383.41,100 Z"/>
+    <path id="apple" d="M512,328 C552.0,290.0 606.0,268.0 664.0,268.0 C766.3,268.0 829.0,360.7 829.0,474.0 C829.0,666.0 740.0,822.0 640.0,822.0 C594.0,822.0 554.0,797.0 512.0,797.0 C470.0,797.0 430.0,822.0 384.0,822.0 C284.0,822.0 195.0,666.0 195.0,474.0 C195.0,360.7 257.7,268.0 360.0,268.0 C418.0,268.0 472.0,290.0 512.0,328.0 Z"/>
+    <path id="leaf" d="M662,248 C655,180 702,142 772,142 C780,142 785,147 785,155 C785,224 741,262 676,262 C667,262 663,257 662,248 Z"/>
+    <path id="notch" d="M364.0,98 L364.0,100 C380.8,100 392.0,111.2 392.0,128 L392.0,298 C392.0,323.52 410.48,342 436.0,342 L588.0,342 C613.52,342 632.0,323.52 632.0,298 L632.0,128 C632.0,111.2 643.2,100 660.0,100 L660.0,98 Z"/>
+    <clipPath id="inTile"><use href="#tile"/></clipPath>
+    <clipPath id="inApple"><use href="#apple"/></clipPath>
+    <clipPath id="inLeaf"><use href="#leaf"/></clipPath>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1B2B80" stop-opacity="1"/><stop offset="0.42" stop-color="#5A3CAE" stop-opacity="1"/><stop offset="0.76" stop-color="#D9568F" stop-opacity="1"/><stop offset="1" stop-color="#FF9F5F" stop-opacity="1"/></linearGradient>
+    <linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="400" y1="240" x2="600" y2="850"><stop offset="0" stop-color="#FFEA8A" stop-opacity="1"/><stop offset="0.36" stop-color="#FFCB2B" stop-opacity="1"/><stop offset="0.78" stop-color="#FFA914" stop-opacity="1"/><stop offset="1" stop-color="#FF8E12" stop-opacity="1"/></linearGradient>
+    <linearGradient id="leafGold" gradientUnits="userSpaceOnUse" x1="780" y1="130" x2="700" y2="250"><stop offset="0" stop-color="#FFE680" stop-opacity="1"/><stop offset="1" stop-color="#FFB01F" stop-opacity="1"/></linearGradient>
+    <radialGradient id="warm" gradientUnits="userSpaceOnUse" cx="420" cy="380" r="520"><stop offset=".55" stop-color="#E8481E" stop-opacity="0"/><stop offset="1" stop-color="#E8481E" stop-opacity="0.36"/></radialGradient>
+    <linearGradient id="sheen" gradientUnits="userSpaceOnUse" x1="330" y1="250" x2="420" y2="560"><stop offset="0" stop-color="#fff" stop-opacity="0.55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="300" y1="250" x2="730" y2="840"><stop offset="0" stop-color="#fff" stop-opacity="1"/><stop offset=".32" stop-color="#fff" stop-opacity=".18"/><stop offset=".68" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#FFE9B8" stop-opacity=".85"/></linearGradient>
+    <linearGradient id="leafRim" gradientUnits="userSpaceOnUse" x1="720" y1="130" x2="790" y2="250"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#fff" stop-opacity=".1"/></linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".42"/><stop offset=".3" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity=".3"/></linearGradient>
+    <filter id="tileShadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#000" flood-opacity=".3"/></filter>
+    <filter id="appleShadow" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="30" stdDeviation="30" flood-color="#2B0838" flood-opacity="0.55"/></filter>
+    <filter id="leafShadow" x="-60%" y="-60%" width="220%" height="240%"><feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#2B0838" flood-opacity="0.44000000000000006"/></filter>
+    <filter id="soft"><feGaussianBlur stdDeviation="14"/></filter>
+    <filter id="wide" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="80"/></filter>
+  </defs>
+  <use href="#tile" fill="#FF9F5F" filter="url(#tileShadow)"/>
+  <g clip-path="url(#inTile)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#sky)"/><ellipse cx="512" cy="890" rx="430" ry="150" fill="#FFC36B" opacity=".5" filter="url(#wide)"/>
+    <use href="#apple" fill="url(#gold)" filter="url(#appleShadow)"/>
+    <g clip-path="url(#inApple)">
+      <use href="#apple" fill="url(#warm)"/>
+      <path d="M208,440 C208,310 290,236 400,240 C470,244 500,270 560,300 C480,330 330,400 262,640 C226,570 208,500 208,440 Z" fill="url(#sheen)" filter="url(#soft)"/>
+      <use href="#notch" fill="#5A1E00" opacity=".5" filter="url(#soft)" transform="translate(0,16)"/>
+      <use href="#apple" fill="none" stroke="url(#rim)" stroke-width="10"/>
+    </g>
+    <use href="#leaf" fill="url(#leafGold)" filter="url(#leafShadow)"/>
+    <use href="#leaf" fill="none" stroke="url(#leafRim)" stroke-width="7" clip-path="url(#inLeaf)"/>
+    <use href="#notch" fill="#000"/>
+    <circle cx="512" cy="190" r="17" fill="#171A24"/><circle cx="512" cy="190" r="8" fill="#33488A"/><circle cx="508.500" cy="186" r="2.800" fill="#B9CCFF"/>
+  </g>
+  <use href="#tile" fill="none" stroke="url(#edge)" stroke-width="5" clip-path="url(#inTile)"/>
+</svg>
