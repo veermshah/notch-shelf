@@ -245,6 +245,60 @@ final class AlwaysOnTests: XCTestCase {
         XCTAssertEqual(judge("Buddy, yes", .init(isAsking: true)).first, .request("yes", named: true))
     }
 
+    func testTheNameCanBeLeftOutOnlyForAWhile() {
+        let start = Date()
+        func later(_ seconds: TimeInterval) -> Date { start.addingTimeInterval(seconds) }
+        var talk = RoomConversation()
+        talk.heard(1, isWorking: false, at: start)
+        XCTAssertFalse(talk.isOpen, "nobody has called it")
+        talk.stayOpen(from: start)
+        talk.heard(1, isWorking: false, at: later(1))
+        XCTAssertFalse(talk.isOpen, "talk that began before the answer")
+        talk.heard(2, isWorking: false, at: later(7))
+        XCTAssertTrue(talk.isOpen)
+        talk.heard(2, isWorking: false, at: later(12))
+        XCTAssertTrue(talk.isOpen, "it began in time")
+        talk.heard(3, isWorking: false, at: later(13))
+        XCTAssertFalse(talk.isOpen)
+        XCTAssertTrue(talk.isOver(at: later(13)))
+    }
+
+    /// "Hey buddy, how was school?" "It was fine." The reply comes while Claude still works out that this isn't for it.
+    func testAReplyToSomebodyElseIsNotAFollowUp() {
+        let start = Date()
+        var talk = RoomConversation()
+        talk.heard(1, isWorking: false, at: start)
+        talk.asked()
+        talk.stayOpen(from: start) // As it does for as long as it thinks.
+        talk.heard(2, isWorking: true, at: start.addingTimeInterval(1))
+        XCTAssertFalse(talk.isOpen)
+        talk.end() // Claude: not for me.
+        talk.heard(2, isWorking: false, at: start.addingTimeInterval(3))
+        talk.heard(3, isWorking: false, at: start.addingTimeInterval(4))
+        XCTAssertFalse(talk.isOpen, "nor is anything after it")
+
+        talk.stayOpen(from: start)
+        talk.heard(4, isWorking: false, at: start.addingTimeInterval(1))
+        XCTAssertTrue(talk.isOpen)
+        talk.asked() // Typed in the meantime.
+        talk.heard(4, isWorking: false, at: start.addingTimeInterval(5))
+        XCTAssertFalse(talk.isOpen, "old talk doesn't answer a new answer")
+    }
+
+    func testTheNameAloneOpensTheWayDuringAJob() {
+        let start = Date()
+        var talk = RoomConversation()
+        talk.stayOpen(from: start)
+        talk.heard(1, isWorking: true, at: start)
+        XCTAssertFalse(talk.isTheRequest)
+        talk.call(at: start)
+        talk.heard(2, isWorking: true, at: start.addingTimeInterval(2))
+        XCTAssertTrue(talk.isOpen && talk.isTheRequest, "\"Buddy.\" \"Use the blue one.\"")
+        talk.asked()
+        talk.heard(3, isWorking: true, at: start.addingTimeInterval(4))
+        XCTAssertFalse(talk.isOpen || talk.isTheRequest, "once")
+    }
+
     func testKeepsTheNameWhenTheRecognizerStartsOver() {
         let paused = WakeWord.join(before: "", last: "Buddy open the", new: "Notes")
         XCTAssertEqual(paused.words, "Buddy open the Notes")

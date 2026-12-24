@@ -47,6 +47,49 @@ enum WakeWord {
     }
 }
 
+/// When the name can be left out: for a few seconds after Buddy answered, asked something or was called.
+/// It counts when somebody starts talking, not when they finish.
+struct RoomConversation {
+    private var until = Date.distantPast
+    /// Only the name was said, and what it was said for is still to come.
+    private var isCalled = false
+    private var number = 0
+    /// Whether the talking being heard now could leave the name out.
+    private(set) var isOpen = false
+    /// Whether it is what Buddy was called for, so it may also change what Buddy is doing.
+    private(set) var isTheRequest = false
+
+    func isOver(at now: Date = Date()) -> Bool { now > until }
+
+    mutating func stayOpen(from now: Date = Date()) { until = now.addingTimeInterval(WakeWord.staysOpen) }
+
+    mutating func call(at now: Date = Date()) {
+        stayOpen(from: now)
+        isCalled = true
+    }
+
+    /// Words of stretch `number` came in. What begins while Buddy is still working something out isn't a
+    /// follow-up: there is no answer yet, and it may be somebody replying to "hey buddy".
+    mutating func heard(_ number: Int, isWorking: Bool, at now: Date = Date()) {
+        guard number != self.number else { return }
+        self.number = number
+        isTheRequest = isCalled && !isOver(at: now)
+        isOpen = !isOver(at: now) && (!isWorking || isTheRequest)
+    }
+
+    /// Something was asked. Talk that is already under way has nothing to do with the answer to it.
+    mutating func asked() {
+        isCalled = false
+        isTheRequest = false
+        isOpen = false
+    }
+
+    mutating func end() {
+        asked()
+        until = .distantPast
+    }
+}
+
 /// What becomes of words heard in the room. Everything that isn't for Buddy ends here.
 enum RoomTalk {
     struct Situation {
