@@ -285,11 +285,12 @@ final class LyricsService: ObservableObject {
     }
 
     private static func url(_ path: String, _ items: [URLQueryItem]) -> URL? {
-        var parts = URLComponents(string: "https://lrclib.net/api/\(path)")
-        parts?.queryItems = items
+        guard var parts = URLComponents(string: "https://lrclib.net/api/\(path)") else { return nil }
+        parts.queryItems = items
         // URLComponents leaves "+" alone, and servers read a bare "+" as a space.
-        parts?.percentEncodedQuery = parts?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-        return parts?.url
+        let query = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        parts.percentEncodedQuery = query
+        return parts.url
     }
 
     /// Players label songs differently: a YouTube tab says "Artist - Song (Official Video)" by a channel

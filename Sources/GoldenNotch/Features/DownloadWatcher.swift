@@ -22,12 +22,12 @@ final class DownloadWatcher: ObservableObject {
     private var folder: URL?
     private var subscriber: Any?
     private var watcher: DispatchSourceFileSystemObject?
-    private var published: [ObjectIdentifier: Published] = [:]
+    private var published: [ObjectIdentifier: Told] = [:]
     /// Unfinished files seen in the folder, by their finished name.
     private var partial: Set<String> = []
     private var scanTimer: Timer?
 
-    private final class Published {
+    private final class Told {
         let name: String
         let url: URL
         var fraction: Double
@@ -84,7 +84,7 @@ final class DownloadWatcher: ObservableObject {
 
     private func began(_ progress: Progress, _ url: URL) {
         guard folder != nil else { return }
-        let entry = Published(name: Self.finishedName(url.lastPathComponent), url: url, fraction: progress.fractionCompleted)
+        let entry = Told(name: Self.finishedName(url.lastPathComponent), url: url, fraction: progress.fractionCompleted)
         published[ObjectIdentifier(progress)] = entry
         entry.observation = progress.observe(\.fractionCompleted) { [weak self, weak entry] progress, _ in
             let fraction = progress.fractionCompleted
