@@ -46,6 +46,11 @@ enum SnapshotRenderer {
             ("closed-timer", NotchActivity(symbol: "timer", text: "17:42", tint: .info, kind: .timer)),
             ("closed-event", NotchActivity(symbol: "calendar", text: "Now", tint: .needsYou, wide: true, detail: "Design review", kind: .events)),
             ("closed-volume", NotchActivity(symbol: "speaker.wave.2.fill", tint: .white, wide: true, level: 0.62)),
+            ("closed-brightness", SystemHUD.activity(for: .brightness(0.75))),
+            ("closed-download", DownloadWatcher.activity(for: [.init(name: "Xcode_16.4.xip", fraction: 0.42)]) ?? NotchActivity(symbol: "arrow.down")),
+            ("closed-lyrics", NotchActivity(symbol: "music.note", tint: .accent, showsBars: true, showsArtwork: true, detail: "Midnight on the overpass, the signal coming through", kind: .music)),
+            ("closed-focus", NotchActivity(symbol: "moon.fill", text: "Focus on", tint: .purple, wide: true, kind: .status)),
+            ("closed-recording", NotchActivity(symbol: "record.circle", text: "Recording", tint: .red, wide: true, kind: .status)),
             ("closed-charging", NotchActivity(symbol: "bolt.fill", text: "84%", tint: .green, wide: true, level: 0.84)),
             ("closed-airpods", NotchActivity(symbol: "airpodspro", text: "85%", tint: .info, wide: true, level: 0.85, detail: "Veer's AirPods Pro", subtitle: "L 85 · R 90 · Case 70%", kind: .devices)),
             ("closed-meeting", NotchActivity(symbol: "video.fill", text: "in 4 min", tint: .blue, wide: true, kind: .meeting)),
@@ -89,6 +94,36 @@ enum SnapshotRenderer {
             render(root(), size: size, name: "open-\(tab.rawValue)", into: out)
             model.roomyTabs = []
         }
+        // Lyrics that follow the song, with the taller panel they get.
+        if let track = services.nowPlaying.track {
+            LyricsService.shared.preview(lrc: sampleLyrics, track: track)
+            LyricsService.shared.isShown = true
+            model.tab = .music
+            model.roomyTabs = [.music]
+            render(root(), size: CGSize(width: panelSize.width, height: model.expandedSize.height + pad), name: "open-music-lyrics", into: out)
+            model.roomyTabs = []
+            LyricsService.shared.isShown = false
+        }
+        // The other side of the Timer section, and a level over the open panel.
+        let stopwatch = Stopwatch.shared
+        stopwatch.toggle(at: Date().addingTimeInterval(-94.3))
+        stopwatch.lap(at: Date().addingTimeInterval(-61))
+        stopwatch.lap(at: Date().addingTimeInterval(-28.6))
+        stopwatch.toggle()
+        shown["timerCard"] = "stopwatch"
+        shown["timerSideCard"] = "world"
+        shown[Prefs.Extra.worldClocks] = "Europe/London,Asia/Kolkata,Asia/Tokyo"
+        UserDefaults.standard.setVolatileDomain(shown, forName: UserDefaults.argumentDomain)
+        model.tab = .timer
+        render(root(), size: panelSize, name: "open-timer-stopwatch", into: out)
+        stopwatch.reset()
+        model.tab = .home
+        model.activity = SystemHUD.activity(for: .volume(0.56, muted: false))
+        render(root(), size: panelSize, name: "open-home-volume", into: out)
+        model.activity = nil
+        render(SnapZones.preview(hovered: .rightHalf), size: SnapZones.size, name: "snap-zones", into: out)
+        render(LockScreenPlayer.preview(services.nowPlaying), size: LockScreenPlayer.size, name: "lock-screen-player", into: out)
+
         // The shelf's Recently Removed list.
         model.tab = .shelf
         model.shelfShowsRecent = true
@@ -168,6 +203,7 @@ enum SnapshotRenderer {
         let settings: [(String, AnyView)] = [
             ("settings-general", AnyView(SettingsView(weather: services.weather, calendar: services.calendar, buddy: services.buddy, bluetooth: services.bluetooth, dataFolder: FileManager.default.temporaryDirectory, onShelfRetentionChange: {}, agents: services.agents, updates: UpdateService(), category: .general))),
             ("settings-notch", AnyView(SettingsView(weather: services.weather, calendar: services.calendar, buddy: services.buddy, bluetooth: services.bluetooth, dataFolder: FileManager.default.temporaryDirectory, onShelfRetentionChange: {}, agents: services.agents, updates: UpdateService(), category: .notch))),
+            ("settings-sound", AnyView(SettingsView(weather: services.weather, calendar: services.calendar, buddy: services.buddy, bluetooth: services.bluetooth, dataFolder: FileManager.default.temporaryDirectory, onShelfRetentionChange: {}, agents: services.agents, updates: UpdateService(), category: .sound))),
             ("settings-tools", AnyView(SettingsView(weather: services.weather, calendar: services.calendar, buddy: services.buddy, bluetooth: services.bluetooth, dataFolder: FileManager.default.temporaryDirectory, onShelfRetentionChange: {}, agents: services.agents, updates: UpdateService(), category: .tools))),
             ("settings-layout", AnyView(SettingsView(weather: services.weather, calendar: services.calendar, buddy: services.buddy, bluetooth: services.bluetooth, dataFolder: FileManager.default.temporaryDirectory, onShelfRetentionChange: {}, agents: services.agents, updates: UpdateService(), category: .layout))),
             ("settings-displays", AnyView(SettingsView(weather: services.weather, calendar: services.calendar, buddy: services.buddy, bluetooth: services.bluetooth, dataFolder: FileManager.default.temporaryDirectory, onShelfRetentionChange: {}, agents: services.agents, updates: UpdateService(), category: .displays))),
@@ -238,7 +274,15 @@ enum SnapshotRenderer {
 
     // MARK: Sample data
 
-    private static func makeServices() -> NotchServices {
+    private static let sampleLyrics = """
+    [01:04.00] Static on the radio, the city's half asleep
+    [01:11.20] I keep your frequency, the one I couldn't keep
+    [01:19.40] Midnight on the overpass, the signal coming through
+    [01:27.80] Every song is someone else, and every one is you
+    [01:36.00] So turn it up, turn it up
+    """
+
+    static func makeServices() -> NotchServices {
         let now = Date()
         let calendar = Calendar.current
         func today(_ hour: Int, _ minute: Int) -> Date {

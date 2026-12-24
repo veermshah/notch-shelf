@@ -1,3 +1,4 @@
+import AppKit
 import AudioToolbox
 import CoreAudio
 import Foundation
@@ -75,12 +76,37 @@ final class AudioService: ObservableObject {
         if level > 0 && isMuted { setMuted(false) }
     }
 
+    /// Whether the current output has a volume macOS can change. A TV or monitor often keeps that to itself.
+    var canSetVolume: Bool {
+        canSet(kAudioHardwareServiceDeviceProperty_VirtualMainVolume)
+    }
+
+    /// Some outputs, mostly USB ones, have a volume but nothing to mute.
+    var canMute: Bool { canSet(kAudioDevicePropertyMute) }
+
+    private func canSet(_ property: AudioObjectPropertySelector) -> Bool {
+        guard defaultOutput != 0 else { return false }
+        var address = Self.address(property, scope: kAudioObjectPropertyScopeOutput)
+        var settable: DarwinBoolean = false
+        return AudioObjectHasProperty(defaultOutput, &address)
+            && AudioObjectIsPropertySettable(defaultOutput, &address, &settable) == noErr && settable.boolValue
+    }
+
+    private lazy var tickSound = NSSound(contentsOfFile: "/System/Library/LoginPlugins/BezelServices.loginPlugin/Contents/Resources/volume.aiff", byReference: true)
+
+    /// The little pop macOS makes with the volume keys, if you have it turned on in Sound settings.
+    func playVolumeTick() {
+        guard UserDefaults.standard.integer(forKey: "com.apple.sound.beep.feedback") == 1 else { return }
+        tickSound?.stop()
+        tickSound?.play()
+    }
+
     func setMuted(_ muted: Bool) {
         ignoreChangesUntil = Date().addingTimeInterval(0.5)
         var value: UInt32 = muted ? 1 : 0
         var address = Self.address(kAudioDevicePropertyMute, scope: kAudioObjectPropertyScopeOutput)
-        AudioObjectSetPropertyData(defaultOutput, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value)
-        isMuted = muted
+        let result = AudioObjectSetPropertyData(defaultOutput, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value)
+        if result == noErr { isMuted = muted }
     }
 
     // MARK: Listening

@@ -451,6 +451,8 @@ struct ClipboardSection: View {
     @AppStorage(Prefs.Extra.clipboardHotKey) private var hotKey = HotKeySpec.clipboardDefault.stored
     @AppStorage(Prefs.Extra.clipboardPersist) private var persist = true
     @AppStorage(Prefs.Extra.clipboardSaveSecrets) private var saveSecrets = true
+    @AppStorage(Prefs.Extra.clipboardPlain) private var alwaysPlain = false
+    @State private var canPaste = ClipboardPaster.isAllowed
     @AppStorage(Prefs.Extra.clipboardInNotch) private var inNotch = false
     @AppStorage(Prefs.Extra.clipboardKeepDays) private var keepDays = 0
     @AppStorage(Prefs.Extra.cleanLinks) private var cleanLinks = false
@@ -480,6 +482,16 @@ struct ClipboardSection: View {
             }
             if autoClear > 0 { Caption("Also emptied when the screen locks. Your clipboard history is kept.") }
             Toggle("Keep clipboard history", isOn: $enabled)
+            if enabled, !canPaste {
+                HStack {
+                    Caption("To paste with one click, allow GoldenNotch in System Settings, Privacy & Security, Accessibility. If it's already on there but pasting still doesn't work, turn it off and on again.")
+                    Button("Allow…") { ClipboardPaster.openAccessSettings() }
+                }
+                .padding(.leading, 18)
+            }
+            Toggle("Paste without formatting", isOn: $alwaysPlain)
+                .disabled(!enabled)
+                .padding(.leading, 18)
             Toggle("Keep history after quitting, restarts and updates", isOn: $persist)
                 .disabled(!enabled)
                 .padding(.leading, 18)
@@ -540,9 +552,12 @@ struct ClipboardSection: View {
         } header: {
             Text("Clipboard")
         } footer: {
-            Caption("In the window, Return pastes into the app you were using, Shift-Return pastes as plain text, Command-Return only copies, Command-1 to 9 pastes that item, Shift-Command-P pins, Command-P filters by type and Command-K shows every action. Text in copied images is read on this Mac so you can search it. Pressing Command-V for you needs Accessibility permission; without it, the item is copied and you paste. History is saved on this Mac only, readable by your account only. With Keep history after quitting off, only pinned items are saved.")
+            Caption("Click an item to paste it into the app you were using. Shift-click pastes plain text and Command-click only copies. With the keyboard: Return pastes, Shift-Return pastes as plain text, Command-Return only copies, Command-1 to 9 pastes that item, Shift-Command-P pins, Command-P filters by type and Command-K shows every action. Text in copied images is read on this Mac so you can search it. Pressing Command-V for you needs Accessibility permission; without it, the item is copied and you paste. History is saved on this Mac only, readable by your account only. With Keep history after quitting off, only pinned items are saved.")
         }
         .onDisappear(perform: stopRecording)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            canPaste = ClipboardPaster.isAllowed
+        }
     }
 
     private func startRecording() {

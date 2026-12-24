@@ -67,6 +67,7 @@ struct ClipboardTab: View {
     var paste: (ClipboardHistory.Entry, Bool) -> Void = { _, _ in }
     @AppStorage(Prefs.Key.clipboardEnabled) private var enabled = false
     @State private var copiedID: UUID?
+    @State private var canPaste = true
     @State private var query = ""
     @State private var kind: ClipboardHistory.Kind?
     @State private var selected = 0
@@ -119,6 +120,13 @@ struct ClipboardTab: View {
             } else if clipboard.entries.isEmpty {
                 HintText(text: "Copy something and it shows up here. \(Prefs.clipboardHotKey.title) opens this from anywhere; Return pastes, Shift-Return pastes as plain text.")
             } else {
+                if !canPaste {
+                    HStack(spacing: 8) {
+                        HintText(text: "A click only copies for now. Allow Accessibility and one click pastes.")
+                        Spacer(minLength: 4)
+                        Button("Allow…") { ClipboardPaster.openAccessSettings() }.buttonStyle(PillButtonStyle())
+                    }
+                }
                 ScrollViewReader { proxy in
                     FadingScroll(bottom: 16) {
                         LazyVStack(alignment: .leading, spacing: 4) {
@@ -127,10 +135,15 @@ struct ClipboardTab: View {
                                     entry: entry,
                                     index: index,
                                     isSelected: index == selected,
-                                    copied: copiedID == entry.id,
+                                    note: copiedID == entry.id ? (canPaste ? "Pasted" : "Copied") : nil,
                                     onPaste: { plain in
                                         copiedID = entry.id
                                         paste(entry, plain)
+                                    },
+                                    onCopy: {
+                                        copiedID = nil
+                                        clipboard.copy(entry)
+                                        QuickTools.note("Copied", symbol: "doc.on.clipboard")
                                     },
                                     clipboard: clipboard
                                 )
@@ -152,7 +165,17 @@ struct ClipboardTab: View {
             searching = true
             selected = 0
         }
-        .onAppear { if model.clipboardFocusRequest > 0 { searching = true } }
+        .onAppear {
+            if model.clipboardFocusRequest > 0 { searching = true }
+            guard !SnapshotMode.isActive else { return }
+            clipboard.refresh()
+            canPaste = ClipboardPaster.isAllowed
+        }
+        .onReceive(model.$isExpanded) { open in
+            guard open, !SnapshotMode.isActive else { return }
+            copiedID = nil
+            canPaste = ClipboardPaster.isAllowed
+        }
         .onDisappear { model.isTyping = false }
         .background(ClipboardKeys(
             isActive: { searching },
@@ -203,15 +226,20 @@ private struct ClipRow: View {
     let entry: ClipboardHistory.Entry
     let index: Int
     let isSelected: Bool
-    let copied: Bool
+    /// "Pasted" or "Copied", after a click.
+    let note: String?
     var onPaste: (Bool) -> Void
+    var onCopy: () -> Void
     @ObservedObject var clipboard: ClipboardHistory
     @State private var hover = false
 
     var body: some View {
-        Button { onPaste(NSEvent.modifierFlags.contains(.shift)) } label: {
+        Button {
+            let flags = NSEvent.modifierFlags
+            if flags.contains(.command) { onCopy() } else { onPaste(flags.contains(.shift)) }
+        } label: {
             HStack(spacing: 8) {
-                if entry.kind == .image, let data = entry.imageData, let image = NSImage(data: data) {
+                if entry.kind == .image, let image = ClipImageCache.thumbnail(entry) {
                     Image(nsImage: image)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
@@ -245,9 +273,9 @@ private struct ClipRow: View {
                 } else if entry.pinned {
                     Image(systemName: "pin.fill").foregroundStyle(Theme.tertiary)
                 }
-                Text(copied ? "Pasted" : (index < 9 ? "⌘\(index + 1)" : (entry.sourceApp ?? "")))
+                Text(note ?? (index < 9 ? "⌘\(index + 1)" : (entry.sourceApp ?? "")))
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(copied ? ActivityTint.good.color() : Theme.tertiary)
+                    .foregroundStyle(note != nil ? ActivityTint.good.color() : Theme.tertiary)
                     .lineLimit(1)
             }
             .font(.system(size: 10.5, weight: .semibold))
@@ -259,9 +287,10 @@ private struct ClipRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
-        .help("Click to paste. Shift-click pastes as plain text.")
+        .help("Click to paste. Shift-click pastes as plain text, Command-click only copies.")
         .contextMenu {
             Button("Paste") { onPaste(false) }
+            Button("Copy") { onCopy() }
             Button("Paste as Plain Text") { onPaste(true) }
             Button(entry.pinned ? "Unpin" : "Pin") { clipboard.togglePin(entry) }
             Divider()
@@ -318,127 +347,289 @@ private struct ClipboardKeys: NSViewRepresentable {
     }
 }
 
-// MARK: Timer and eye breaks
+// MARK: Timer, stopwatch, eye breaks and world clocks
 
 struct TimerTab: View {
     @ObservedObject var timer: TimerService
     @ObservedObject var eyeBreak: EyeBreakService
     @AppStorage(Prefs.Key.eyeBreaks) private var eyeBreaks = false
+    /// Which of the two each card shows, remembered between visits.
+    @AppStorage("timerCard") private var clock = "timer"
+    @AppStorage("timerSideCard") private var side = "eyes"
 
     private let presets: [Int] = [1, 3, 5, 10, 15, 25, 45, 60]
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             NotchCard {
-                HStack(alignment: .top, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        CardTitle(text: "Timer", symbol: "timer")
-                            .frame(height: 14)
-                        ZStack {
-                            Circle().stroke(Color.white.opacity(0.14), lineWidth: 6)
-                            Circle()
-                                .trim(from: 0, to: progress)
-                                .stroke(Color.white.opacity(0.9), style: StrokeStyle(lineWidth: 6, lineCap: .round))
-                                .rotationEffect(.degrees(-90))
-                                .animation(.linear(duration: 1), value: progress)
-                            Text(timer.isRunning ? timer.displayText : "0:00")
-                                .font(.system(size: 20, weight: .semibold, design: .rounded).monospacedDigit())
-                                .contentTransition(.numericText(countsDown: true))
-                        }
-                        .padding(3)
-                        .frame(width: 96, height: 96)
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        if timer.isRunning {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(timer.isPaused ? "Paused" : "Ends at \(TimeText.shortTime(Date().addingTimeInterval(timer.remaining)))")
-                                    .font(.system(size: 15, weight: .semibold))
-                                Text(timer.pomodoro.map { "Pomodoro · \($0.title)" } ?? "\(Int((timer.total / 60).rounded())) minute timer")
-                                    .font(.system(size: 11.5))
-                                    .foregroundStyle(Theme.secondary)
-                            }
-                            .padding(.bottom, 6)
-                            HStack(spacing: 6) {
-                                Button(timer.isPaused ? "Resume" : "Pause") { timer.togglePause() }
-                                    .buttonStyle(PillButtonStyle(prominent: true, tint: Color.white, width: 84))
-                                if timer.pomodoro != nil {
-                                    Button("Skip") { timer.skipStage() }
-                                        .buttonStyle(PillButtonStyle(width: 84))
-                                        .help("Go to the next break or focus block now")
-                                } else {
-                                    Button("+1 min") { timer.addMinute() }
-                                        .buttonStyle(PillButtonStyle(width: 84))
-                                }
-                                Button(timer.pomodoro != nil ? "Stop" : "Cancel") { timer.cancel() }
-                                    .buttonStyle(PillButtonStyle(width: 84))
-                            }
-                        } else {
-                            LazyVGrid(columns: Array(repeating: GridItem(.fixed(58), spacing: 6), count: 4), spacing: 6) {
-                                ForEach(presets, id: \.self) { minutes in
-                                    Button("\(minutes)m") { timer.start(minutes: Double(minutes)) }
-                                        .buttonStyle(PillButtonStyle())
-                                }
-                            }
-                            Button { timer.startPomodoro() } label: {
-                                Label("Pomodoro", systemImage: "leaf.fill")
-                            }
-                            .buttonStyle(PillButtonStyle(prominent: true, tint: Color.white, width: 250))
-                            .help("25 minutes of focus, 5 minute breaks, a 15 minute break after four")
-                        }
-                    }
-                    .padding(.top, 26)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                if clock == "stopwatch" {
+                    StopwatchCard(stopwatch: .shared, clock: $clock)
+                } else {
+                    countdown
                 }
             }
             .frame(maxWidth: 410)
 
             NotchCard {
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack {
-                        CardTitle(text: "Eye Breaks", symbol: "eye")
-                            .frame(height: 14)
-                        Spacer()
-                        Toggle("", isOn: $eyeBreaks)
-                            .toggleStyle(NotchSwitchStyle())
-                            .labelsHidden()
-                    }
-                    Text("20-20-20")
-                        .font(.system(size: 22, weight: .semibold, design: .rounded))
-                    Text("Every 20 minutes at your Mac, look at something 20 feet away for 20 seconds.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    if eyeBreaks {
-                        HStack {
-                            if eyeBreak.isOnBreak {
-                                Text("Break: \(eyeBreak.breakSecondsLeft)s")
-                                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                                Spacer()
-                                Button("Skip") { eyeBreak.skipBreak() }
-                                    .buttonStyle(PillButtonStyle())
-                            } else {
-                                if let next = eyeBreak.nextBreak {
-                                    Text("Next in \(max(Int(next.timeIntervalSinceNow / 60), 0)) min")
-                                        .font(.system(size: 11.5))
-                                        .foregroundStyle(Theme.secondary)
-                                }
-                                Spacer()
-                                Button("Break Now") { eyeBreak.startBreakNow() }
-                                    .buttonStyle(PillButtonStyle())
-                            }
-                        }
-                    }
+                if side == "world" {
+                    WorldClockCard(side: $side)
+                } else {
+                    eyes
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
+    private var countdown: some View {
+        HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                CardPicker(selection: $clock, options: [("timer", "Timer"), ("stopwatch", "Stopwatch")])
+                ZStack {
+                    Circle().stroke(Color.white.opacity(0.14), lineWidth: 6)
+                    Circle()
+                        .trim(from: 0, to: progress)
+                        .stroke(Color.white.opacity(0.9), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .animation(.linear(duration: 1), value: progress)
+                    Text(timer.isRunning ? timer.displayText : "0:00")
+                        .font(.system(size: 20, weight: .semibold, design: .rounded).monospacedDigit())
+                        .contentTransition(.numericText(countsDown: true))
+                }
+                .padding(3)
+                .frame(width: 96, height: 96)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                if timer.isRunning {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(timer.isPaused ? "Paused" : "Ends at \(TimeText.shortTime(Date().addingTimeInterval(timer.remaining)))")
+                            .font(.system(size: 15, weight: .semibold))
+                        Text(timer.pomodoro.map { "Pomodoro · \($0.title)" } ?? "\(Int((timer.total / 60).rounded())) minute timer")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Theme.secondary)
+                    }
+                    .padding(.bottom, 6)
+                    HStack(spacing: 6) {
+                        Button(timer.isPaused ? "Resume" : "Pause") { timer.togglePause() }
+                            .buttonStyle(PillButtonStyle(prominent: true, tint: Color.white, width: 84))
+                        if timer.pomodoro != nil {
+                            Button("Skip") { timer.skipStage() }
+                                .buttonStyle(PillButtonStyle(width: 84))
+                                .help("Go to the next break or focus block now")
+                        } else {
+                            Button("+1 min") { timer.addMinute() }
+                                .buttonStyle(PillButtonStyle(width: 84))
+                        }
+                        Button(timer.pomodoro != nil ? "Stop" : "Cancel") { timer.cancel() }
+                            .buttonStyle(PillButtonStyle(width: 84))
+                    }
+                } else {
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(58), spacing: 6), count: 4), spacing: 6) {
+                        ForEach(presets, id: \.self) { minutes in
+                            Button("\(minutes)m") { timer.start(minutes: Double(minutes)) }
+                                .buttonStyle(PillButtonStyle())
+                        }
+                    }
+                    Button { timer.startPomodoro() } label: {
+                        Label("Pomodoro", systemImage: "leaf.fill")
+                    }
+                    .buttonStyle(PillButtonStyle(prominent: true, tint: Color.white, width: 250))
+                    .help("25 minutes of focus, 5 minute breaks, a 15 minute break after four")
+                }
+            }
+            .padding(.top, 26)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+    }
+
+    private var eyes: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                CardPicker(selection: $side, options: [("eyes", "Eye Breaks"), ("world", "World Clock")])
+                Spacer()
+                Toggle("", isOn: $eyeBreaks)
+                    .toggleStyle(NotchSwitchStyle())
+                    .labelsHidden()
+            }
+            Text("20-20-20")
+                .font(.system(size: 22, weight: .semibold, design: .rounded))
+            Text("Every 20 minutes at your Mac, look at something 20 feet away for 20 seconds.")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if eyeBreaks {
+                HStack {
+                    if eyeBreak.isOnBreak {
+                        Text("Break: \(eyeBreak.breakSecondsLeft)s")
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        Spacer()
+                        Button("Skip") { eyeBreak.skipBreak() }
+                            .buttonStyle(PillButtonStyle())
+                    } else {
+                        if let next = eyeBreak.nextBreak {
+                            Text("Next in \(max(Int(next.timeIntervalSinceNow / 60), 0)) min")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(Theme.secondary)
+                        }
+                        Spacer()
+                        Button("Break Now") { eyeBreak.startBreakNow() }
+                            .buttonStyle(PillButtonStyle())
+                    }
+                }
+            }
+        }
+    }
+
     private var progress: CGFloat {
         guard timer.isRunning, timer.total > 0 else { return 0 }
         return CGFloat(timer.remaining / timer.total)
     }
+}
+
+/// Two names in a card's corner; the lit one is what the card shows.
+struct CardPicker: View {
+    @Binding var selection: String
+    let options: [(id: String, title: String)]
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.id) { option in
+                let current = selection == option.id
+                Button {
+                    withAnimation(Motion.spring(response: 0.3, dampingFraction: 0.85)) { selection = option.id }
+                } label: {
+                    Text(option.title)
+                        .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .foregroundStyle(Color.white.opacity(current ? 0.95 : 0.55))
+                        .padding(.horizontal, 8)
+                        .frame(height: 20)
+                        .background(Capsule().fill(Color.white.opacity(current ? 0.14 : 0)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(current ? .isSelected : [])
+            }
+        }
+        .padding(.leading, -8)
+    }
+}
+
+private struct StopwatchCard: View {
+    @ObservedObject var stopwatch: Stopwatch
+    @Binding var clock: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 0) {
+                CardPicker(selection: $clock, options: [("timer", "Timer"), ("stopwatch", "Stopwatch")])
+                Spacer(minLength: 0)
+                // Only redrawn while it runs, and only while this card is on screen.
+                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !stopwatch.isRunning)) { context in
+                    Text(Stopwatch.format(stopwatch.elapsed(at: stopwatch.isRunning ? context.date : Date())))
+                        .font(.system(size: 38, weight: .semibold, design: .rounded).monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 6) {
+                    Button(stopwatch.isRunning ? "Stop" : (stopwatch.isActive ? "Resume" : "Start")) { stopwatch.toggle() }
+                        .buttonStyle(PillButtonStyle(prominent: true, tint: Color.white, width: 84))
+                    if stopwatch.isRunning {
+                        Button("Lap") { stopwatch.lap() }.buttonStyle(PillButtonStyle(width: 84))
+                    } else if stopwatch.isActive {
+                        Button("Reset") { stopwatch.reset() }.buttonStyle(PillButtonStyle(width: 84))
+                    }
+                }
+            }
+            .frame(width: 200, alignment: .leading)
+            if stopwatch.laps.isEmpty {
+                Text(stopwatch.isRunning ? "Press Lap to note a time." : "Laps show up here.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Theme.tertiary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                FadingScroll(bottom: 10) {
+                    VStack(spacing: 6) {
+                        ForEach(Array(stopwatch.laps.enumerated().reversed()), id: \.offset) { index, lap in
+                            HStack {
+                                Text("Lap \(index + 1)").foregroundStyle(Theme.secondary)
+                                Spacer()
+                                Text(Stopwatch.format(lap)).fontWeight(.semibold)
+                            }
+                            .font(.system(size: 12, design: .rounded).monospacedDigit())
+                        }
+                    }
+                    .padding(.bottom, 8)
+                }
+                .padding(.top, 4)
+            }
+        }
+    }
+}
+
+private struct WorldClockCard: View {
+    @Binding var side: String
+    @AppStorage(Prefs.Extra.worldClocks) private var stored = Prefs.Extra.worldClocksDefault
+
+    private var zones: [String] { stored.split(separator: ",").map(String.init).filter { TimeZone(identifier: $0) != nil } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                CardPicker(selection: $side, options: [("eyes", "Eye Breaks"), ("world", "World Clock")])
+                Spacer()
+                Menu {
+                    ForEach(WorldClock.choices.filter { !zones.contains($0) }.sorted { WorldClock.city($0) < WorldClock.city($1) }, id: \.self) { id in
+                        Button(WorldClock.city(id)) { save(zones + [id]) }
+                    }
+                } label: {
+                    Image(systemName: "plus").font(.system(size: 11, weight: .bold))
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .disabled(zones.count >= WorldClock.limit)
+                .help(zones.count >= WorldClock.limit ? "Remove a city to add another" : "Add a city")
+            }
+            if zones.isEmpty {
+                Text("Add a city with the plus button.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Theme.secondary)
+            }
+            TimelineView(.everyMinute) { context in
+                VStack(spacing: 7) {
+                    ForEach(zones, id: \.self) { id in
+                        if let zone = TimeZone(identifier: id) { row(id, zone, context.date) }
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func row(_ id: String, _ zone: TimeZone, _ now: Date) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: WorldClock.isDay(zone, at: now) ? "sun.max.fill" : "moon.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(WorldClock.isDay(zone, at: now) ? ActivityTint.yellow.color() : Color(white: 0.6))
+                .frame(width: 16)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(WorldClock.city(id)).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+                Text(WorldClock.difference(zone, at: now)).font(.system(size: 10)).foregroundStyle(Theme.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Text(WorldClock.time(zone, at: now))
+                .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
+        }
+        .contentShape(Rectangle())
+        .contextMenu { Button("Remove \(WorldClock.city(id))") { save(zones.filter { $0 != id }) } }
+        .help("Right-click to remove")
+    }
+
+    private func save(_ list: [String]) { stored = list.prefix(WorldClock.limit).joined(separator: ",") }
 }
 
 // MARK: Mirror

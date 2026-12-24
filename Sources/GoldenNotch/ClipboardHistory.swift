@@ -1,5 +1,4 @@
 import AppKit
-import ApplicationServices
 import Carbon.HIToolbox
 import Security
 import Vision
@@ -43,6 +42,22 @@ final class ClipboardHistory: ObservableObject {
         }
     }
 
+    /// The formatted versions that came with copied text, so pasting it keeps bold, links and tables.
+    struct Rich: Codable, Equatable {
+        var rtf: Data?
+        var html: Data?
+
+        /// Formatting bigger than this (a whole web page) isn't kept; the text still is.
+        static let limit = 256 * 1024
+
+        init?(rtf: Data?, html: Data?) {
+            func fits(_ data: Data?) -> Data? { data.flatMap { !$0.isEmpty && $0.count <= Self.limit ? $0 : nil } }
+            self.rtf = fits(rtf)
+            self.html = fits(html)
+            if self.rtf == nil, self.html == nil { return nil }
+        }
+    }
+
     struct Entry: Identifiable, Equatable {
         var id = UUID()
         var kind: Kind = .text
@@ -55,6 +70,8 @@ final class ClipboardHistory: ObservableObject {
         var sourceBundle: String? = nil
         /// PNG data for copied images (kept in memory, at most a few MB each).
         var imageData: Data? = nil
+        /// The text's formatting, when it had any. Never kept for keys and tokens.
+        var rich: Rich? = nil
         var pinned = false
         /// How many times the same thing was copied, and when it was first.
         var copies = 1
@@ -87,7 +104,8 @@ final class ClipboardHistory: ObservableObject {
             switch kind {
             case .image: return [preview, imageText ?? ""].joined(separator: " ")
             case .file: return preview + " " + text
-            default: return preview
+            // Enough to find it by; matching every letter of a huge copy would make typing lag.
+            default: return String(text.prefix(20_000)).replacingOccurrences(of: "\n", with: " ")
             }
         }
 
@@ -100,7 +118,9 @@ final class ClipboardHistory: ObservableObject {
             case .image:
                 return text.isEmpty ? "Image" : text
             default:
-                return text.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+                // A row shows one line, so only the start of a long copy is needed.
+                return String(text.drop(while: \.isWhitespace).prefix(400))
+                    .replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
             }
         }
 
@@ -119,6 +139,8 @@ final class ClipboardHistory: ObservableObject {
     private var lastChangeCount: Int
     private var timer: Timer?
     static let limit = 200
+    /// Longer copies than this (about 200 KB of text) aren't kept.
+    static let longestText = 200_000
     private var maxEntries: Int { Prefs.clipboardLimit }
     private let pinsURL: URL
     private let historyURL: URL
@@ -186,8 +208,16 @@ final class ClipboardHistory: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.recognizeMissingText() }
     }
 
+    /// Looks at the clipboard right now, so something copied a moment ago is already in the list.
+    func refresh() {
+        guard !SnapshotMode.isActive else { return }
+        poll()
+    }
+
     /// Puts an entry back on the clipboard. Plain text drops any formatting.
     func copy(_ entry: Entry, plainText: Bool = false) {
+        // Anything copied since the last look goes into the history before it's replaced.
+        refresh()
         pasteboard.clearContents()
         switch entry.kind {
         case .image:
@@ -199,7 +229,15 @@ final class ClipboardHistory: ObservableObject {
                 pasteboard.writeObjects(entry.fileURLs as [NSURL])
             }
         default:
-            pasteboard.setString(entry.text, forType: .string)
+            if !plainText, !Prefs.clipboardPlain, let rich = entry.rich {
+                let item = NSPasteboardItem()
+                if let rtf = rich.rtf { item.setData(rtf, forType: .rtf) }
+                if let html = rich.html { item.setData(html, forType: .html) }
+                item.setString(entry.text, forType: .string)
+                pasteboard.writeObjects([item])
+            } else {
+                pasteboard.setString(entry.text, forType: .string)
+            }
             if entry.isSecret {
                 // Tells other clipboard managers not to keep their own copy.
                 pasteboard.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
@@ -333,7 +371,12 @@ final class ClipboardHistory: ObservableObject {
         var imageText: String?
         /// The text is in the Keychain; `text` is empty.
         var secret: Bool?
+        /// Its formatting is in a file beside the images.
+        var hasRich: Bool?
     }
+
+    /// Formatting already written to disk, so a save only rewrites what changed.
+    private var savedRich: [UUID: Rich] = [:]
 
     private static let keychainService = "GoldenNotch clipboard secrets"
     /// Ids whose text is in the Keychain right now.
@@ -406,10 +449,19 @@ final class ClipboardHistory: ObservableObject {
                     }
                     hasImage = true
                 }
+                var hasRich: Bool?
+                if let rich = entry.rich, !entry.isSecret {
+                    let file = richURL(entry.id)
+                    if savedRich[entry.id] == rich || Self.write(rich, to: file) {
+                        savedRich[entry.id] = rich
+                        wanted.insert(file.lastPathComponent)
+                        hasRich = true
+                    }
+                }
                 return Saved(id: entry.id, kind: entry.kind, text: entry.isSecret ? "" : entry.text, date: entry.date,
                              sourceApp: entry.sourceApp, pinned: entry.pinned, hasImage: hasImage,
                              sourceBundle: entry.sourceBundle, copies: entry.copies, firstDate: entry.firstDate,
-                             imageText: entry.imageText, secret: entry.isSecret ? true : nil)
+                             imageText: entry.imageText, secret: entry.isSecret ? true : nil, hasRich: hasRich)
             }
             // Secrets go to the Keychain; a secret whose write fails isn't saved at all.
             var keptSecrets = Set<UUID>()
@@ -427,7 +479,9 @@ final class ClipboardHistory: ObservableObject {
             encoder.dateEncodingStrategy = .secondsSince1970
             try encoder.encode(saved2).write(to: historyURL, options: [.atomic])
             try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: historyURL.path)
-            // Images of items that are gone are deleted.
+            let keptIDs = Set(keep.map(\.id))
+            savedRich = savedRich.filter { keptIDs.contains($0.key) }
+            // Images and formatting of items that are gone are deleted.
             for name in (try? fm.contentsOfDirectory(atPath: imagesFolder.path)) ?? [] where !wanted.contains(name) {
                 try? fm.removeItem(at: imagesFolder.appendingPathComponent(name))
             }
@@ -440,6 +494,18 @@ final class ClipboardHistory: ObservableObject {
 
     private func imageURL(_ id: UUID) -> URL {
         imagesFolder.appendingPathComponent(id.uuidString + ".png")
+    }
+
+    private func richURL(_ id: UUID) -> URL {
+        imagesFolder.appendingPathComponent(id.uuidString + ".rich")
+    }
+
+    private static func write(_ rich: Rich, to file: URL) -> Bool {
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        guard let data = try? encoder.encode(rich) else { return false }
+        try? FileManager.default.removeItem(at: file)
+        return FileManager.default.createFile(atPath: file.path, contents: data, attributes: [.posixPermissions: 0o600])
     }
 
     /// Returns false when there's no saved history yet (then pins from older versions are loaded).
@@ -465,6 +531,11 @@ final class ClipboardHistory: ObservableObject {
                 // Mapped, not read: the picture stays on disk and macOS pages it in only when it is shown.
                 guard let image = try? Data(contentsOf: imageURL(item.id), options: .alwaysMapped) else { return nil }
                 entry.imageData = image
+            }
+            if item.hasRich == true, let data = try? Data(contentsOf: richURL(item.id)),
+               let rich = try? PropertyListDecoder().decode(Rich.self, from: data) {
+                entry.rich = rich
+                savedRich[item.id] = rich
             }
             return entry
         }
@@ -625,11 +696,14 @@ final class ClipboardHistory: ObservableObject {
             entry = Entry(text: "Image, \(Int(size.width)) by \(Int(size.height))", date: Date(), sourceApp: app, kind: .image, imageData: png)
         } else if let text = pasteboard.string(forType: .string) {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty, text.count <= 20_000 else { return }
+            guard !trimmed.isEmpty, text.utf8.count <= Self.longestText else { return }
             let secret = Self.looksSecret(trimmed)
             if secret, !Prefs.clipboardSaveSecrets { return }
             entry = Entry(text: text, date: Date(), sourceApp: app, kind: secret ? .text : nil)
             entry.isSecret = secret
+            if !secret {
+                entry.rich = Rich(rtf: pasteboard.data(forType: .rtf), html: pasteboard.data(forType: .html))
+            }
         } else {
             return
         }
@@ -645,6 +719,7 @@ final class ClipboardHistory: ObservableObject {
             entries[index].copies += 1
             entries[index].firstDate = entries[index].firstDate ?? entries[index].date
             entries[index].date = entry.date
+            entries[index].rich = entry.rich
             scheduleSave()
             return
         }
@@ -676,31 +751,6 @@ final class ClipboardHistory: ObservableObject {
 
 extension ClipboardHistory {
     func preview(_ sample: [Entry]) { entries = sample }
-}
-
-/// Pastes a history item into the app you were using: puts it on the clipboard, closes the notch,
-/// then presses Command-V for you if GoldenNotch has Accessibility access. Without it, the item is
-/// just copied and you press Command-V yourself.
-enum ClipboardPaster {
-    static func paste(_ entry: ClipboardHistory.Entry, plain: Bool, clipboard: ClipboardHistory, model: NotchViewModel) {
-        paste(entry, plain: plain, clipboard: clipboard, close: { model.requestCollapse?() })
-    }
-
-    static func paste(_ entry: ClipboardHistory.Entry, plain: Bool, clipboard: ClipboardHistory, close: () -> Void) {
-        clipboard.copy(entry, plainText: plain)
-        close()
-        guard AXIsProcessTrusted() else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            let source = CGEventSource(stateID: .combinedSessionState)
-            let vKey: CGKeyCode = 9
-            let down = CGEvent(keyboardEventSource: source, virtualKey: vKey, keyDown: true)
-            let up = CGEvent(keyboardEventSource: source, virtualKey: vKey, keyDown: false)
-            down?.flags = .maskCommand
-            up?.flags = .maskCommand
-            down?.post(tap: .cghidEventTap)
-            up?.post(tap: .cghidEventTap)
-        }
-    }
 }
 
 /// A global shortcut stored as "keyCode:carbonModifiers".

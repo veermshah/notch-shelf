@@ -52,6 +52,7 @@ extension Prefs {
         static let typeAhead = "typeAhead"
         static let graphCalcHotKey = "graphCalcHotKey"
         static let clipboardAutoClear = "clipboardAutoClear"
+        static let clipboardPlain = "clipboardPlain"
         static let plainPasteHotKey = "plainPasteHotKey"
         static let buddyWorkspaceID = "buddyWorkspaceID"
         static let redactShots = "redactShots"
@@ -65,6 +66,19 @@ extension Prefs {
         static let snapCommandArrows = "snapCommandArrows"
         static let redactKeep = "redactKeep"
         static let redactAlways = "redactAlways"
+        static let systemHUD = "systemHUD"
+        static let notchGestures = "notchGestures"
+        static let onlineLyrics = "onlineLyrics"
+        static let lyricsInNotch = "lyricsInNotch"
+        static let showLyrics = "showLyrics"
+        static let downloads = "downloads"
+        static let downloadsToShelf = "downloadsToShelf"
+        static let signals = "signals"
+        static let snapZones = "snapZones"
+        static let lockScreenPlayer = "lockScreenPlayer"
+        static let worldClocks = "worldClocks"
+        static let worldClocksDefault = "Europe/London,Asia/Tokyo"
+        static var signalsDefault: String { StatusSignal.onByDefault.map(\.rawValue).joined(separator: ",") }
     }
 
     enum FullScreenMode: String, CaseIterable, Identifiable {
@@ -186,7 +200,9 @@ extension Prefs {
     }
 
     static func activityAllowed(_ kind: ActivityKind) -> Bool {
-        kind == .other || !list(Extra.blockedActivities).contains(kind.rawValue)
+        // With the macOS pop-ups replaced, the notch is the only place a level shows.
+        if kind == .volume || kind == .brightness, systemHUD { return true }
+        return kind == .other || !list(Extra.blockedActivities).contains(kind.rawValue)
     }
 
     static var agentsEnabled: Bool { bool(Extra.agentsEnabled, default: false) }
@@ -216,6 +232,8 @@ extension Prefs {
     /// Calendars (by identifier) left out of the Calendar tab and event heads-ups.
     static var hiddenCalendars: Set<String> { Set(list(Extra.hiddenCalendars)) }
 
+    /// Always paste from the history without formatting.
+    static var clipboardPlain: Bool { bool(Extra.clipboardPlain, default: false) }
     /// Keep clipboard history after quitting, restarting or updating. On by default.
     static var clipboardPersist: Bool { bool(Extra.clipboardPersist, default: true) }
     /// Keep API keys and tokens (masked, text in the Keychain) instead of skipping them.
@@ -284,12 +302,34 @@ extension Prefs {
     static var plainPasteHotKey: HotKeySpec? { defaults.string(forKey: Extra.plainPasteHotKey).flatMap(HotKeySpec.init(stored:)) }
     /// A shake opens a small drop square beside the pointer instead of the shelf in the notch.
     static var shakeSquare: Bool { bool(Extra.shakeSquare, default: true) }
+    /// Volume, brightness and the keyboard light show in the notch instead of the macOS pop-ups; off until you turn it on.
+    static var systemHUD: Bool { bool(Extra.systemHUD, default: false) }
+    /// Swipes with two fingers on the closed notch.
+    static var notchGestures: Bool { bool(Extra.notchGestures, default: true) }
+    /// Look up lyrics at lrclib.net; off until you turn it on (it sends the song's title and artist).
+    static var onlineLyrics: Bool { bool(Extra.onlineLyrics, default: false) }
+    /// The line being sung, under the closed notch.
+    static var lyricsInNotch: Bool { bool(Extra.lyricsInNotch, default: false) }
+    static var showLyrics: Bool { bool(Extra.showLyrics, default: false) }
+    /// Progress of files on their way into Downloads; off until you turn it on (macOS asks about the folder).
+    static var downloads: Bool { bool(Extra.downloads, default: false) }
+    static var downloadsToShelf: Bool { bool(Extra.downloadsToShelf, default: false) }
+    /// The small system changes that show in the notch for a moment.
+    static var signals: Set<StatusSignal> {
+        guard let stored = defaults.string(forKey: Extra.signals) else { return Set(StatusSignal.onByDefault) }
+        return Set(stored.split(separator: ",").compactMap { StatusSignal(rawValue: String($0)) })
+    }
+    /// Drag a window to the notch to pick a layout; part of window snapping.
+    static var snapZones: Bool { bool(Extra.snapZones, default: true) }
+    /// Experimental: what's playing on the lock screen.
+    static var lockScreenPlayer: Bool { bool(Extra.lockScreenPlayer, default: false) }
     static var lowDeviceBattery: Double { defaults.object(forKey: Extra.lowDeviceBattery) as? Double ?? 20 }
 }
 
 /// What a closed-notch live activity is about, so each kind can be turned off in Settings.
 enum ActivityKind: String, CaseIterable, Identifiable {
     case music, timer, charging, lowBattery, bluetooth, devices, events, meeting, volume
+    case brightness, downloads, status
     case shelf, screenshots, awake, eyeBreak, buddy, agents, privacy, windows, claude, other
 
     var id: String { rawValue }
@@ -305,6 +345,9 @@ enum ActivityKind: String, CaseIterable, Identifiable {
         case .events: return "Events starting"
         case .meeting: return "Meeting countdown"
         case .volume: return "Volume"
+        case .brightness: return "Brightness"
+        case .downloads: return "Downloads"
+        case .status: return "Focus, recording and other status changes"
         case .shelf: return "Shelf"
         case .screenshots: return "New screenshots"
         case .awake: return "Keep Awake"

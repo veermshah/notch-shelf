@@ -1,12 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// The full player: big album art, a progress bar you can drag, lyrics when Apple Music has them, and the output device.
+/// The full player: big album art, a progress bar you can drag, lyrics that follow the song, and the output device.
 struct MusicTab: View {
     @ObservedObject var nowPlaying: NowPlayingService
     @ObservedObject var audio: AudioService
+    @ObservedObject private var lyrics = LyricsService.shared
     @AppStorage(Prefs.Key.showMusic) private var showMusic = true
-    @State private var showLyrics = false
 
     var body: some View {
         let tint = ActivityTint.accent.color(accent: nowPlaying.accent)
@@ -31,9 +31,13 @@ struct MusicTab: View {
                         .lineLimit(1)
                         .padding(.top, 3)
 
-                    if showLyrics, let lyrics = nowPlaying.lyrics {
+                    if lyrics.isShown, let synced = lyrics.synced {
+                        FollowingLyrics(lyrics: synced, track: track, tint: tint) { seconds in nowPlaying.seek(to: seconds) }
+                            .padding(.top, 6)
+                            .transition(.opacity)
+                    } else if lyrics.isShown, let plain = lyrics.plain {
                         ScrollView(.vertical, showsIndicators: false) {
-                            Text(lyrics)
+                            Text(plain)
                                 .font(.system(size: 13, weight: .semibold, design: .rounded))
                                 .foregroundStyle(tint)
                                 .lineSpacing(3)
@@ -69,15 +73,17 @@ struct MusicTab: View {
                     }
                     .overlay(alignment: .trailing) {
                         HStack(spacing: 6) {
-                            if nowPlaying.lyrics != nil {
+                            if lyrics.isLoading {
+                                ProgressView().controlSize(.mini).frame(width: 26, height: 26).help("Looking for lyrics")
+                            } else if lyrics.hasLyrics {
                                 Button {
-                                    withAnimation(Theme.spring) { showLyrics.toggle() }
+                                    withAnimation(Theme.spring) { lyrics.isShown.toggle() }
                                 } label: {
                                     Image(systemName: "quote.bubble.fill")
                                         .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(showLyrics ? tint : Color(white: 0.7))
+                                        .foregroundStyle(lyrics.isShown ? tint : Color(white: 0.7))
                                         .frame(width: 26, height: 26)
-                                        .background(Circle().fill(Color.white.opacity(showLyrics ? 0.16 : 0)))
+                                        .background(Circle().fill(Color.white.opacity(lyrics.isShown ? 0.16 : 0)))
                                 }
                                 .buttonStyle(.plain)
                                 .help("Lyrics")
@@ -117,6 +123,72 @@ struct MusicTab: View {
                     .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+/// Lyrics that keep the line being sung in the middle. Click a line to jump to it.
+struct FollowingLyrics: View {
+    let lyrics: SyncedLyrics
+    let track: NowPlayingService.Track
+    let tint: Color
+    let seek: (Double) -> Void
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.2)) { context in
+            // A touch early, so the line has lit up by the time it is sung.
+            Lines(lyrics: lyrics, current: lyrics.index(at: track.elapsed(at: context.date) + 0.15), tint: tint, seek: seek)
+                .equatable()
+        }
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.18),
+                                     .init(color: .black, location: 0.82), .init(color: .clear, location: 1)],
+                             startPoint: .top, endPoint: .bottom))
+    }
+
+    /// Redrawn only when another line starts, not with every tick of the clock.
+    private struct Lines: View, Equatable {
+        let lyrics: SyncedLyrics
+        let current: Int?
+        let tint: Color
+        let seek: (Double) -> Void
+
+        static func == (a: Lines, b: Lines) -> Bool { a.current == b.current && a.lyrics == b.lyrics && a.tint == b.tint }
+
+        var body: some View {
+            ScrollViewReader { proxy in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        ForEach(lyrics.lines) { line in row(line) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // Room for the first and last lines to reach the middle too.
+                    .padding(.vertical, 56)
+                }
+                .onAppear { proxy.scrollTo(current ?? 0, anchor: .center) }
+                .onChange(of: current) { line in
+                    withAnimation(Motion.spring(response: 0.5, dampingFraction: 0.86)) { proxy.scrollTo(line ?? 0, anchor: .center) }
+                }
+                .onChange(of: lyrics) { _ in proxy.scrollTo(current ?? 0, anchor: .center) }
+            }
+        }
+
+        private func row(_ line: SyncedLyrics.Line) -> some View {
+            let isCurrent = line.id == current
+            let isPast = current.map { line.id < $0 } ?? false
+            return Button { seek(line.time) } label: {
+                Text(line.text.isEmpty ? "♪" : line.text)
+                    .font(.system(size: 15.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(isCurrent ? Color.white : Color.white.opacity(isPast ? 0.28 : 0.45))
+                    .shadow(color: isCurrent ? tint.opacity(0.7) : .clear, radius: 9)
+                    .scaleEffect(isCurrent || Motion.reduced ? 1 : 0.94, anchor: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .id(line.id)
+            .animation(Motion.spring(response: 0.4, dampingFraction: 0.8), value: isCurrent)
+            .accessibilityLabel(line.text.isEmpty ? "Music" : line.text)
         }
     }
 }

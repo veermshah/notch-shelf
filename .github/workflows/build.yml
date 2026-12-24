@@ -1,7 +1,7 @@
 name: Build
 
-# Compile check on a macOS runner. Kept to one job because macOS minutes
-# count 10x against a private repo's free Actions allowance.
+# Builds the app, runs the tests (including one that really pastes into TextEdit) and renders the
+# views to pictures you can download from the run's page.
 on:
   push:
     branches: [main]
@@ -10,9 +10,19 @@ on:
     paths-ignore: ["**.md", "site/**"]
   workflow_dispatch:
 
+# A newer push to the same branch replaces the run before it.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# Two jobs side by side: one builds the real app and renders its views, the other runs the tests.
 jobs:
   build:
     runs-on: macos-15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - name: Swift version
@@ -23,3 +33,37 @@ jobs:
         run: |
           plutil -lint "build/GoldenNotch.app/Contents/Info.plist"
           codesign --verify --verbose "build/GoldenNotch.app"
+      - name: Render views
+        run: |
+          mkdir -p shots
+          ( build/GoldenNotch.app/Contents/MacOS/GoldenNotch --render-snapshots "$PWD/shots" & pid=$!; \
+            for i in $(seq 1 180); do kill -0 $pid 2>/dev/null || break; sleep 1; done; \
+            kill $pid 2>/dev/null || true; wait $pid || true )
+          test "$(ls shots | wc -l)" -gt 10
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: views
+          path: shots
+          retention-days: 7
+          if-no-files-found: ignore
+
+  test:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tests
+        env:
+          GOLDENNOTCH_E2E: "1"
+          GOLDENNOTCH_PICTURES: ${{ github.workspace }}/pictures
+        run: |
+          mkdir -p pictures
+          swift test
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: test-pictures
+          path: pictures
+          retention-days: 7
+          if-no-files-found: ignore

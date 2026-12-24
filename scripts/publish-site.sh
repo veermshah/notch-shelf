@@ -17,7 +17,7 @@ git checkout -B main origin/main
 # 1. Screenshots: render the views, compose them on a desktop, crop for the site.
 mkdir -p build/shots build/composed
 ( build/GoldenNotch.app/Contents/MacOS/GoldenNotch --render-snapshots "$ROOT/build/shots" & pid=$!
-  for i in $(seq 1 180); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+  for i in $(seq 1 600); do kill -0 $pid 2>/dev/null || break; sleep 1; done
   kill $pid 2>/dev/null || true; wait $pid || true )
 python3 -m venv build/venv
 build/venv/bin/pip install --quiet pillow

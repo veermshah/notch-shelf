@@ -149,6 +149,15 @@ enum ComputerInput {
         let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: end, mouseButton: .left)
         up?.flags = flags
         post(up)
+        if !flags.isEmpty { releaseModifiers() }
+    }
+
+    /// Keys sent "with Command held" leave macOS believing it still is, and the next click then counts as
+    /// a Command-click. Letting go of Command, with nothing else held, clears that.
+    private static func releaseModifiers() {
+        let up = CGEvent(keyboardEventSource: nil, virtualKey: 55, keyDown: false)
+        up?.flags = []
+        post(up)
     }
 
     static func button(down: Bool) {

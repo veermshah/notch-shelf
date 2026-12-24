@@ -39,6 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var buddy = BuddyController()
     private var buddyCompanion: BuddyCompanion?
     private lazy var snapper = WindowSnapper()
+    private lazy var snapZones = SnapZones()
+    private lazy var lockScreenPlayer = LockScreenPlayer(nowPlaying: nowPlaying)
     private lazy var circleSearch = CircleSearchController(buddy: buddy)
 
     private var notchController: NotchWindowController?
@@ -145,8 +147,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(forName: .notchNote, object: nil, queue: .main) { [weak self] note in
             let text = note.userInfo?["text"] as? String ?? ""
             let symbol = note.userInfo?["symbol"] as? String ?? "checkmark"
+            let detail = note.userInfo?["detail"] as? String
             MainActor.assumeIsolated {
-                self?.notchController?.showPeek(NotchActivity(symbol: symbol, text: text, tint: .info, wide: true, kind: .other), for: 2)
+                self?.notchController?.showPeek(NotchActivity(symbol: symbol, text: text, tint: .info, wide: true, detail: detail, kind: .other),
+                                                for: detail == nil ? 2 : 4)
             }
         }
         clipboard.onLinkCleaned = { [weak self] in
@@ -175,7 +179,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         snapper.onSnap = { [weak self] layout in
             self?.notchController?.showPeek(NotchActivity(symbol: "rectangle.split.2x1.fill", text: layout.title, tint: .white, wide: true, kind: .windows), for: 1.2)
         }
+        snapZones.onPick = { [weak self] layout in self?.snapper.snap(layout) }
+        snapZones.isShown = { [weak self] screen in
+            guard let self, let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return false }
+            return self.notchController?.screenID == id || self.mirrors.contains { $0.screenID == id }
+        }
         circleSearch.updateHotKey()
+        updateWatchers()
+        // Allowing Accessibility in System Settings turns on what was waiting for it, without a restart.
+        DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.apple.accessibility.api"), object: nil, queue: .main) { [weak self] _ in
+            // The new answer isn't readable until a moment after the news.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                MainActor.assumeIsolated { self?.updateWatchers() }
+            }
+        }
 
         // Settings changed in the Settings window or the welcome tour take effect right away.
         NotificationCenter.default.addObserver(self, selector: #selector(defaultsChanged), name: UserDefaults.didChangeNotification, object: nil)
@@ -183,6 +200,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !Prefs.onboardingDone {
             showOnboarding()
         }
+    }
+
+    /// Features that watch something on the Mac: each starts or stops to match its setting and permission.
+    private func updateWatchers() {
+        SystemHUD.shared.update()
+        DownloadWatcher.shared.update()
+        SystemSignals.shared.update()
+        snapZones.update()
+        lockScreenPlayer.update()
+        QuitGuard.shared.update()
+        SnippetService.shared.update()
+        TypeAheadService.shared.update()
     }
 
     private var escapeMonitors: [Any] = []
@@ -300,6 +329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         devices.update(connectedCount: Prefs.deviceBatteries ? bluetooth.devices.filter(\.isConnected).count : 0)
         agents.update()
         privacy.update()
+        updateWatchers()
         updates.applySettings()
         meeting.update(events: calendar.events)
         notchController?.settingsChanged()

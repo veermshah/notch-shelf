@@ -186,6 +186,8 @@ struct CollapsedActivityView: View {
             .font(.system(size: 12))
             .foregroundColor(Color.white.opacity(0.6)))
             .lineLimit(1)
+            // A line of a song reads better a little smaller than cut off.
+            .minimumScaleFactor(activity.kind == .music ? 0.72 : 1)
             .truncationMode(.tail)
     }
 
@@ -455,6 +457,14 @@ struct ExpandedView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .foregroundStyle(Color.white)
+        .overlay(alignment: .bottom) {
+            // The closed notch would show this; with the panel open there is no closed notch.
+            if let level = model.activity, level.level != nil, level.kind == .volume || level.kind == .brightness {
+                LevelPill(activity: level)
+                    .padding(.bottom, 14)
+                    .transition(Motion.reduced ? .opacity : .opacity.combined(with: .offset(y: 10)))
+            }
+        }
         .onChange(of: model.isExpanded) { open in if !open { model.showingSections = false } }
         .onChange(of: model.tab) { _ in model.showingSections = false }
         .onAppear { swipes.start(model: model) }
@@ -509,6 +519,31 @@ struct ExpandedView: View {
             model.tab = tab
             model.showingSections = false
         }
+    }
+}
+
+/// The volume or brightness, over the bottom of the open panel.
+struct LevelPill: View {
+    let activity: NotchActivity
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: activity.symbol)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(activity.tint.color())
+                .frame(width: 20)
+            LevelMeter(level: activity.level ?? 0, tint: activity.tint.color())
+                .frame(width: 150, height: 6)
+            Text("\(Int(((activity.level ?? 0) * 100).rounded()))")
+                .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
+                .frame(width: 26, alignment: .trailing)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 34)
+        .background(Capsule().fill(Color(white: 0.16)))
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+        .shadow(color: .black.opacity(0.5), radius: 10, y: 4)
+        .allowsHitTesting(false)
     }
 }
 
@@ -801,7 +836,7 @@ final class SectionSwipes: ObservableObject {
             yields = window.map { Self.sidewaysScroller(under: event, in: $0) } ?? false
         }
         guard !yields else { return false }
-        guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return false }
+        guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return followUpward(event, over: window) }
         travelled += event.scrollingDeltaX
         if let direction = Self.direction(travelled: travelled, alreadyFired: fired) {
             fired = true
@@ -814,15 +849,37 @@ final class SectionSwipes: ObservableObject {
     }
 
     private var yields = false
+    private var lifted: CGFloat = 0
+
+    /// Pushing the panel back up into the notch closes it, unless the pointer is on something that scrolls.
+    private func followUpward(_ event: NSEvent, over window: NSWindow?) -> Bool {
+        if event.phase.contains(.began) { lifted = 0 }
+        // Without a window the pointer is against the top of the screen, where nothing scrolls.
+        let scrolls = window.map { Self.scroller(under: event, in: $0) { document, visible in document.height > visible.height + 1 } } ?? false
+        guard Prefs.notchGestures, event.hasPreciseScrollingDeltas, !scrolls else { return false }
+        lifted += event.scrollingDeltaY * (event.isDirectionInvertedFromDevice ? 1 : -1)
+        guard lifted < -Self.liftToClose, !fired else { return false }
+        fired = true
+        lifted = 0
+        NotificationCenter.default.post(name: .notchDismiss, object: nil)
+        return true
+    }
+
+    /// Further than a sideways swipe, because closing by accident is more annoying than swiping again.
+    static let liftToClose: CGFloat = 70
 
     /// True when the pointer is over something that has more to show sideways.
     private static func sidewaysScroller(under event: NSEvent, in window: NSWindow) -> Bool {
+        scroller(under: event, in: window) { document, visible in document.width > visible.width + 1 }
+    }
+
+    private static func scroller(under event: NSEvent, in window: NSWindow, where moves: (CGSize, CGSize) -> Bool) -> Bool {
         guard let content = window.contentView else { return false }
         let point = content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
         var view = content.hitTest(point)
         while let current = view {
             if let scroll = current as? NSScrollView, let document = scroll.documentView,
-               document.frame.width > scroll.contentSize.width + 1 {
+               moves(document.frame.size, scroll.contentSize) {
                 return true
             }
             view = current.superview

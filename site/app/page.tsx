@@ -1,632 +1,257 @@
-import type { ReactNode } from "react";
 import { APP_NAME, DOWNLOAD_URL, VERSION } from "./brand";
-import HeroDevice from "./components/HeroDevice";
-import { Icon } from "./components/Icon";
-import RevealObserver from "./components/RevealObserver";
-import SectionNav, { type SectionNavItem } from "./components/SectionNav";
-import {
-  BatteryVisual,
-  BuddyVisual,
-  CalendarVisual,
-  CircleVisual,
-  ControlsVisual,
-  ExtrasVisual,
-  FocusVisual,
-  LiveVisual,
-  MusicVisual,
-  ShelfVisual,
-  SnapVisual,
-  WeatherVisual,
-} from "./components/Visuals";
+import { Glyph } from "./demo/glyphs";
+import { AgentsScene, BuddyScene, ClipboardScene, GlanceScene, KeysScene, MusicScene, ShelfScene, SnapScene } from "./demo/Scenes";
+import Stage from "./demo/Stage";
 
-type Feature = {
-  id: string;
-  icon: string;
-  badges: string[];
-  title: string;
-  sub: string;
-  body: ReactNode;
-  points: string[];
-  visual: ReactNode;
-  accent: [string, string];
-};
-
-const BYOK = "Bring your own key";
-
-const features: Feature[] = [
+const lists: { title: string; items: string[] }[] = [
   {
-    id: "live",
-    icon: "pill",
-    badges: ["Free"],
-    title: "Alive, even when it's closed.",
-    sub: "Small live activities wrap around the notch.",
-    body: "You don't have to open anything to know what's going on. GoldenNotch tucks tiny activities on either side of the notch, then gets out of the way when they're done.",
-    points: [
-      "Album art and a dancing equalizer while music plays",
-      "A timer counting down, a flash when you plug in, a heads-up when battery runs low",
-      "Shelf and AirDrop counts, volume, a Bluetooth device connecting, an event starting",
+    title: "Your day",
+    items: [
+      "Weather, your next event and battery time left on one page",
+      "Join a video call from the notch, after a look in the mirror",
+      "Timers, a stopwatch, focus rounds and world clocks",
+      "Notes, to-dos, and a teleprompter right under the camera",
+      "Reminders to rest your eyes",
     ],
-    visual: <LiveVisual />,
-    accent: ["#7c5cff", "#ff6a3d"],
   },
   {
-    id: "shelf",
-    icon: "tray",
-    badges: ["Free"],
-    title: "A shelf for your files.",
-    sub: "Drop it on the notch. Pick it up anywhere.",
-    body: "Drag any file to the top of your screen and the notch opens to hold it. Later, drag one file out, or grab the whole stack and drop every file at once, like Dropover. Took something off by mistake? It's under Recently Removed. The shelf points to your file instead of copying it, so nothing is duplicated.",
-    points: ["Drag every file out at once", "AirDrop, zip or copy paths for the whole shelf", "Recently Removed, with Restore"],
-    visual: <ShelfVisual />,
-    accent: ["#5b7cff", "#b14dff"],
-  },
-  {
-    id: "music",
-    icon: "music",
-    badges: ["Free"],
-    title: "Now playing, front and center.",
-    sub: "Big art, real controls, colors that match.",
-    body: "Hover the notch to see what's playing in Music, Spotify or YouTube in your browser, with large album art and a progress bar tinted to match the cover. Scrub to any point, skip or pause without switching apps.",
-    points: ["Works with Music, Spotify and browser videos", "Drag the progress bar to scrub", "A line of lyrics for Apple Music when one is available"],
-    visual: <MusicVisual />,
-    accent: ["#ff4fa3", "#7c5cff"],
-  },
-  {
-    id: "weather",
-    icon: "cloudSun",
-    badges: ["Free"],
-    title: "Weather, one glance up.",
-    sub: "No weather app, no browser tab.",
-    body: "See the current temperature and conditions with today's high and low. GoldenNotch rounds your location to about 1 km before asking for the forecast, or you can pick a city and skip location entirely.",
-    points: ["Current temperature and conditions", "Today's high and low", "Approximate location, or a city you choose"],
-    visual: <WeatherVisual />,
-    accent: ["#3fb6ff", "#ffb547"],
-  },
-  {
-    id: "calendar",
-    icon: "calendar",
-    badges: ["Free"],
-    title: "Know what's next.",
-    sub: "Today's events and the whole month, under the notch.",
-    body: "GoldenNotch shows the rest of today from your calendars, plus a month grid when you want the bigger picture. When an event starts, the closed notch gives you a quick heads-up so nothing sneaks past.",
-    points: ["The rest of today's events", "A month grid", "A heads-up in the notch when an event begins"],
-    visual: <CalendarVisual />,
-    accent: ["#ff5c8a", "#5b7cff"],
-  },
-  {
-    id: "battery",
-    icon: "battery",
-    badges: ["Free"],
-    title: "Battery, in hours.",
-    sub: "Not just a percent.",
-    body: "See your battery percent next to the time left on battery, or the time until full while you charge, straight from macOS. Open the details for battery health and cycle count.",
-    points: ["Percent and time left", "Time to full while charging", "Battery health and cycle count"],
-    visual: <BatteryVisual />,
-    accent: ["#2fd27a", "#5b7cff"],
-  },
-  {
-    id: "buddy",
-    icon: "sparkle",
-    badges: ["Free", BYOK],
-    title: "Ask Claude about your screen.",
-    sub: "Hold a shortcut, say what you need, see where to click.",
-    body: `Hold Control and Option (or Command and Option) and ask out loud, like "where do I turn on dark mode?" Buddy reads the answer aloud for the app and version you're using, and a cursor flies to the button you need and circles it. The notch stays closed while it talks; open it to read along. For longer tasks it walks you through each click, or does them for you with a pointer of its own.`,
-    points: [
-      "Off until you turn it on",
-      "Walks you through steps, or does them for you if you allow it",
-      "Picks the cheapest Claude model that fits each question",
-      "Uses your own Anthropic API key, stored in your Keychain",
-      "Your voice is transcribed on your Mac",
+    title: "Files and screenshots",
+    items: [
+      "Watch a download fill up, then find it on the shelf",
+      "AirDrop, zip or convert what’s on the shelf",
+      "Your latest screenshots, ready to drag out",
+      "Emails, card numbers and keys blacked out before you share one",
+      "Copy text straight off the screen",
     ],
-    visual: <BuddyVisual />,
-    accent: ["#9b6bff", "#ff7a45"],
   },
   {
-    id: "circle",
-    icon: "lasso",
-    badges: ["Free", BYOK],
-    title: "Circle it. Get it explained.",
-    sub: "Draw a loop around anything on screen.",
-    body: "Hold Control, Option and Command, then drag around anything you see: a chart, an error message, a word you don't know. Buddy explains what you circled, right in the notch.",
-    points: ["Works anywhere on screen", "Uses the same Buddy setup and your own key"],
-    visual: <CircleVisual />,
-    accent: ["#d24cff", "#ff7a45"],
+    title: "Around the Mac",
+    items: [
+      "One field for apps, files, commands and sums",
+      "A volume slider for each app that’s making sound",
+      "Bluetooth devices with their battery",
+      "Processor, memory, network and heat",
+      "Keep the Mac awake while something runs",
+    ],
   },
   {
-    id: "snap",
-    icon: "layout",
-    badges: ["Free"],
-    title: "Snap windows into place.",
-    sub: "Halves, thirds or full screen, from the keyboard.",
-    body: "Hold Control and Option and tap an arrow key to send the front window to a half, a third or the full screen. No dragging edges, no resizing by hand.",
-    points: ["Halves, thirds and full screen", "Opt in. Needs the Accessibility permission"],
-    visual: <SnapVisual />,
-    accent: ["#3fb6ff", "#7c5cff"],
-  },
-  {
-    id: "controls",
-    icon: "sliders",
-    badges: ["Free"],
-    title: "Quick controls, one hover away.",
-    sub: "The toggles you reach for, right in the notch.",
-    body: "Keep your Mac awake with Caffeinate, connect paired Bluetooth devices, switch where your audio plays and run your Shortcuts, all without digging through menus.",
-    points: ["Caffeinate keeps your Mac awake", "Quick connect for paired Bluetooth devices", "Switch audio output", "Run your Shortcuts"],
-    visual: <ControlsVisual />,
-    accent: ["#ffb547", "#7c5cff"],
-  },
-  {
-    id: "focus",
-    icon: "eye",
-    badges: ["Free"],
-    title: "Focus, then rest your eyes.",
-    sub: "One-click timers and 20-20-20 reminders.",
-    body: "Start a timer in one click and watch it count down beside the notch. Turn on eye breaks and every 20 minutes GoldenNotch reminds you to look about 20 feet away for 20 seconds.",
-    points: ["One-click timers", "Eye breaks every 20 minutes"],
-    visual: <FocusVisual />,
-    accent: ["#2fd27a", "#ffb547"],
-  },
-  {
-    id: "extras",
-    icon: "note",
-    badges: ["Free"],
-    title: "The small stuff, handled.",
-    sub: "Notes, clipboard history and a mirror.",
-    body: "Jot a quick note without opening an app. Find something you copied an hour ago with clipboard history: search, pins, images and a shortcut you choose. It skips passwords and stays off until you turn it on. Check your hair before a call with the camera mirror.",
-    points: ["Quick notes", "Clipboard history with search and pins, off by default", "Camera mirror"],
-    visual: <ExtrasVisual />,
-    accent: ["#ff5c8a", "#3fb6ff"],
+    title: "How it feels",
+    items: [
+      "Swipe down to open, up to close, sideways to change songs",
+      "Your sections, in the order you use them",
+      "On every display, with or without a notch",
+      "Text snippets and window shortcuts for the keyboard",
+      "A player on the lock screen, still experimental",
+    ],
   },
 ];
 
-const moreRowA = [
-  { icon: "note", label: "Quick notes" },
-  { icon: "clipboard", label: "Clipboard history" },
-  { icon: "grid", label: "Month calendar" },
-  { icon: "camera", label: "Camera mirror" },
-  { icon: "cloudSun", label: "Live weather" },
-  { icon: "bluetooth", label: "Bluetooth connect" },
-  { icon: "bell", label: "Notch alerts" },
-  { icon: "command", label: "Shortcuts" },
-  { icon: "grid", label: "Graphing calculator" },
-  { icon: "pulse", label: "Claude and OpenAI usage" },
-];
-
-const moreRowB = [
-  { icon: "eye", label: "Eye breaks" },
-  { icon: "coffee", label: "Caffeinate" },
-  { icon: "speaker", label: "Audio output" },
-  { icon: "volume", label: "Volume HUD" },
-  { icon: "pulse", label: "Battery health" },
-  { icon: "columns", label: "Window snapping" },
-  { icon: "airdrop", label: "AirDrop" },
-  { icon: "power", label: "Launch at login" },
-  { icon: "key", label: "Text snippets" },
-  { icon: "cursor", label: "Autocomplete as you type" },
-  { icon: "bolt", label: "System monitor" },
-  { icon: "check", label: "App uninstaller" },
+const online: { name: string; to: string; what: string; on: boolean }[] = [
+  { name: "Weather", to: "Open-Meteo", what: "Your location rounded to about 1 km, or the city you typed instead.", on: true },
+  { name: "Update check", to: "this website", what: "The app’s name and version, when it opens and every three hours.", on: true },
+  { name: "Claude usage", to: "Anthropic", what: "The sign-in Claude Code keeps on your Mac, to read how much of your plan is left. Only if you use Claude Code.", on: true },
+  { name: "Connection time", to: "1.1.1.1", what: "An empty connection, to time it, while you look at the System section.", on: true },
+  { name: "Lyrics", to: "lrclib.net", what: "The song’s title, artist, album and length.", on: false },
+  { name: "Spotify covers", to: "Spotify", what: "A request for the album’s picture.", on: false },
+  { name: "Buddy", to: "Anthropic", what: "What you ask, your screen or the part you circled, and which app you’re in, with your own API key.", on: false },
+  { name: "Autocomplete", to: "Anthropic", what: "The text just before your cursor, with your own API key.", on: false },
+  { name: "Buddy’s ElevenLabs voice", to: "ElevenLabs", what: "The words Buddy says out loud, with your own key.", on: false },
+  { name: "Buddy’s natural voice", to: "GitHub", what: "One download of the voice. After that it speaks on your Mac.", on: false },
 ];
 
 const steps = [
-  { title: "Download", body: "Get the .dmg and open it." },
-  { title: "Drag to Applications", body: "Drop GoldenNotch on the Applications folder." },
+  { title: "Open the download", body: `GoldenNotch-${VERSION}.dmg opens a small window.` },
+  { title: "Drag it into Applications", body: "Drop the golden apple on the folder beside it." },
   {
-    title: "Open it once",
-    body: "macOS will warn you the first time because this early version isn't notarized yet. Go to System Settings, Privacy & Security and click Open Anyway.",
+    title: "Let it open the first time",
+    body: "macOS stops it once, because this early version isn’t notarized by Apple yet. Go to System Settings, Privacy & Security and click Open Anyway.",
   },
-  { title: "Take the tour", body: "A short welcome walks you through each permission. Every one is optional." },
+  { title: "Pick what you want", body: "A short tour asks about the main permissions, and you can say no to all of them. Anything else asks when you first use it." },
 ];
 
-const faqs = [
-  {
-    q: "Can I drag files onto my notch?",
-    a: "Yes. Drag a file to the top of your screen and the notch opens and holds it. The shelf keeps a reference to your file, not a copy, so nothing is duplicated. Drag it back out whenever you need it.",
-  },
-  {
-    q: "Does it show how many hours my battery will last?",
-    a: "Yes. It shows the time left on battery straight from macOS, or the time until full while you're charging, along with battery health and cycle count.",
-  },
-  {
-    q: "What leaves my Mac?",
-    a: "Only two things, and only when the feature is on. Weather sends a forecast request with your location rounded to about 1 km to Open-Meteo. Buddy, if you turn it on, sends your question, a screenshot and which app you're using to Anthropic with your own API key when you ask. There are no accounts, analytics or tracking.",
-  },
+const questions = [
   {
     q: "Which Macs does it work on?",
-    a: "Any Mac on macOS 13 or later: Apple silicon or Intel, with a notch or without one. The download is one app for both kinds of processor. A few extras need newer hardware or software: Buddy's natural Kokoro voice needs Apple silicon (Intel Macs use the Mac's own voice or ElevenLabs), Buddy's screenshots need macOS 14, and per-app volume needs macOS 14.2.",
+    a: "Any Mac with macOS 13 or later, Apple silicon or Intel. Without a notch, a thin black lip at the top of the screen does the same job. A few extras need more: a volume slider for each app needs macOS 14.2, letting Buddy see the screen needs macOS 14, and Buddy’s natural voice needs Apple silicon.",
   },
   {
-    q: "What if my Mac doesn't have a notch?",
-    a: "It still works. A thin lip at the top center of the screen stands in for the notch and opens the same panel.",
+    q: "Is it really free?",
+    a: "Yes. There’s nothing to buy and no account to make. Buddy and autocomplete use your own Anthropic API key, so Anthropic bills you for what you ask. Both stay off until you turn them on and add a key.",
   },
   {
-    q: "Why does macOS warn me the first time?",
-    a: "This early version isn't notarized by Apple yet, so macOS asks you to confirm. Open System Settings, Privacy & Security and click Open Anyway once. After that it opens normally.",
+    q: "Why does it ask for Accessibility?",
+    a: "macOS wants that permission before an app may press keys or move windows for you. GoldenNotch uses it to paste what you click, and, if you turn them on, for the volume and brightness keys, window snapping, snippets, autocomplete, Hold Command-Q and what Buddy reads or does. Without it, clicking a clipboard item copies it and you press Command-V yourself.",
   },
   {
-    q: "Does Buddy cost anything?",
-    a: "GoldenNotch is free. Buddy and Circle to search use your own Anthropic API key, so any usage is billed to your Anthropic account. Both stay off until you turn them on.",
+    q: "Where does my clipboard history go?",
+    a: "Into a file on your Mac that only your account can read. Keys and tokens are kept in your Keychain instead and shown masked. Copies from password managers are skipped, and you can add any app to that list. Clipboard history is off until you turn it on.",
   },
-];
-
-const navItems: SectionNavItem[] = [
-  { id: "top", label: "Top", icon: "home" },
-  { id: "live", label: "Live activities", icon: "pill" },
-  { id: "shelf", label: "File shelf", icon: "tray" },
-  { id: "music", label: "Music", icon: "music" },
-  { id: "weather", label: "Weather", icon: "cloudSun" },
-  { id: "calendar", label: "Calendar", icon: "calendar" },
-  { id: "battery", label: "Battery", icon: "battery" },
-  { id: "buddy", label: "Buddy", icon: "sparkle" },
-  { id: "snap", label: "Window snapping", icon: "layout" },
-  { id: "controls", label: "Quick controls", icon: "sliders" },
-  { id: "privacy", label: "Privacy", icon: "shield" },
-  { id: "faq", label: "FAQ", icon: "help" },
-];
-
-function Chip({ icon, label }: { icon: string; label: string }) {
-  return (
-    <li className="m-chip">
-      <Icon name={icon} size={18} />
-      <span>{label}</span>
-    </li>
-  );
-}
-
-function MarqueeRow({ items, reverse }: { items: { icon: string; label: string }[]; reverse?: boolean }) {
-  return (
-    <div className={`marquee${reverse ? " reverse" : ""}`}>
-      <div className="marquee-track">
-        <ul className="marquee-set">
-          {items.map((c) => (
-            <Chip key={c.label} {...c} />
-          ))}
-        </ul>
-        <ul className="marquee-set" aria-hidden="true">
-          {items.map((c) => (
-            <Chip key={c.label} {...c} />
-          ))}
-        </ul>
-      </div>
-    </div>
-  );
-}
-
-const screens = [
-  { src: "/screens/home.jpg", w: 1864, h: 560, caption: "Home: what's playing, the weather, today and your battery.", alt: "The open notch on the Home tab with a music player, weather, the next event and battery time left" },
-  { src: "/screens/live.jpg", w: 1640, h: 192, caption: "Live activities: a song change drops a banner from the notch.", alt: "The closed notch showing album art, an equalizer and the new song's title" },
-  { src: "/screens/music.jpg", w: 1864, h: 560, caption: "Music: big art, a progress bar you can drag, lyrics and the output picker.", alt: "The Music tab with album art, a scrubber and playback controls" },
-  { src: "/screens/calendar.jpg", w: 1864, h: 560, caption: "Calendar: a month you can click through and the day's events.", alt: "The Calendar tab with a month grid and a list of today's events" },
-  { src: "/screens/shelf.jpg", w: 1864, h: 560, caption: "Shelf: drop files on the notch and drag them out later.", alt: "The File Shelf tab holding six files" },
-  { src: "/screens/controls.jpg", w: 1864, h: 560, caption: "Controls: keep awake, sound, Bluetooth and your Shortcuts.", alt: "The Controls tab with keep awake, a volume slider, Bluetooth devices and Shortcuts" },
-  { src: "/screens/buddy.jpg", w: 1864, h: 560, caption: "Buddy: ask Claude about your screen, with your own key.", alt: "The Buddy tab showing a short chat with Claude about a build error" },
-  { src: "/screens/agents.jpg", w: 1864, h: 560, caption: "Claude Code: allow once or deny its requests from the notch, never automatically.", alt: "The Coding Agents tab showing a request to run a build command with Allow Once and Deny" },
-  { src: "/screens/prompter.jpg", w: 1640, h: 400, caption: "Teleprompter: read your notes right under the camera, hidden from screen shares.", alt: "A teleprompter strip under the notch showing a script with playback controls" },
+  {
+    q: "Does the shelf copy my files?",
+    a: "No. It remembers where each file is, so nothing is doubled and nothing moves until you drop it somewhere.",
+  },
+  {
+    q: "Does it drain the battery?",
+    a: "It’s built not to. The music bars don’t keep the processor busy, the system numbers are read only while you look at them, and the app keeps a log of its own energy use so a costly feature gets found.",
+  },
 ];
 
 export default function Home() {
   return (
     <>
       <a className="skip" href="#features">
-        Skip to features
+        Skip to the features
       </a>
-
-      <header className="topbar">
-        <nav className="glass-nav" aria-label="Main">
-          <a className="brand" href="#top">
-            <img src="/icon.png" alt="" width={30} height={30} />
-            <span>{APP_NAME}</span>
-          </a>
-          <ul className="nav-links">
-            <li>
-              <a href="#features">Features</a>
-            </li>
-            <li>
-              <a href="#privacy">Privacy</a>
-            </li>
-            <li>
-              <a href="#faq">FAQ</a>
-            </li>
-          </ul>
-          <a className="btn btn-grad btn-sm" href={DOWNLOAD_URL} download>
-            <Icon name="download" size={16} strokeWidth={2.2} />
-            Download
-          </a>
-        </nav>
-      </header>
-
-      <main>
-        <section className="hero" id="top">
-          <div className="hero-glow" aria-hidden="true">
-            <span className="g1" />
-            <span className="g2" />
-            <span className="g3" />
+      <Stage />
+      <main id="top">
+        <header className="hero" data-time="day">
+          <div className="hero-top">
+            <img src="/icon.png" alt="" width={34} height={34} />
+            {APP_NAME}
           </div>
-          <p className="eyebrow">
-            <span className="eyebrow-dot" aria-hidden="true" />A free notch app for Mac
-          </p>
-          <h1 className="display">
-            <span>Your notch,</span>
-            <span>put to work.</span>
-          </h1>
-          <p className="hero-sub">
-            {APP_NAME} turns the MacBook notch into a drop-down panel for your music, files, weather, calendar and
-            battery. Hover to open it, take a look, and get back to what you were doing.
-          </p>
-          <div className="hero-cta">
-            <a className="btn btn-grad btn-lg" href={DOWNLOAD_URL} download>
-              <Icon name="download" size={18} strokeWidth={2.2} />
+          <div className="hero-text">
+            <h1>Give your notch something to do</h1>
+            <p>
+              GoldenNotch puts your music, clipboard, files, timers and coding agents around the camera on your Mac. Point at the notch and it opens.
+              Try it on this one.
+            </p>
+            <a className="get" href={DOWNLOAD_URL} download>
+              <Glyph name="apple" size={20} />
               Download for Mac
             </a>
-            <a className="btn btn-dark btn-lg" href="#features">
-              See features
-              <Icon name="arrowRight" size={18} strokeWidth={2} />
-            </a>
+            <p className="fine">Free, for macOS 13 or later</p>
           </div>
-          <p className="hero-meta">
-            Free. Version {VERSION}. macOS 13 or later, Apple silicon and Intel.
-          </p>
+        </header>
 
-          <HeroDevice />
-        </section>
+        <div id="features">
+          <MusicScene />
+          <ClipboardScene />
+          <ShelfScene />
+          <KeysScene />
+          <SnapScene />
+          <AgentsScene />
+          <BuddyScene />
+          <GlanceScene />
+        </div>
 
-        <div id="features" className="features">
-          <header className="section-head reveal">
-            <span className="badge">
-              <Icon name="sparkle" size={14} />
-              Everything in the notch
-            </span>
-            <h2 className="display-md">One hover. Twelve kinds of useful.</h2>
-            <p className="section-sub">
-              Every feature below comes with the free app. Turn on the ones you want and leave the rest alone.
-            </p>
-          </header>
-
-          {features.map((f, i) => (
-            <section
-              key={f.id}
-              id={f.id}
-              className={`feature reveal${i % 2 === 1 ? " flip" : ""}`}
-              aria-labelledby={`${f.id}-title`}
-              style={{ ["--a1" as string]: f.accent[0], ["--a2" as string]: f.accent[1] }}
-            >
-              <div className="feature-copy">
-                <div className="badges">
-                  {f.badges.map((b) => (
-                    <span key={b} className={`badge${b === BYOK ? " badge-key" : ""}`}>
-                      <Icon name={b === BYOK ? "key" : f.icon} size={14} />
-                      {b}
-                    </span>
-                  ))}
-                </div>
-                <h2 id={`${f.id}-title`} className="feature-title">
-                  {f.title}
-                </h2>
-                <p className="feature-sub">{f.sub}</p>
-                <p className="feature-body">{f.body}</p>
-                <ul className="points">
-                  {f.points.map((p) => (
-                    <li key={p}>
-                      <Icon name="check" size={16} strokeWidth={2.4} />
-                      {p}
-                    </li>
+        <section className="sheet" id="more" data-time="night" aria-labelledby="more-title">
+          <h2 id="more-title">There’s more in there</h2>
+          <p>Turn on what you’ll use and leave the rest off.</p>
+          <div className="lists">
+            {lists.map((list) => (
+              <div key={list.title}>
+                <h3>{list.title}</h3>
+                <ul>
+                  {list.items.map((item) => (
+                    <li key={item}>{item}</li>
                   ))}
                 </ul>
               </div>
-              <div className="feature-visual">{f.visual}</div>
-            </section>
-          ))}
-        </div>
+            ))}
+          </div>
+        </section>
 
-        <section className="screens reveal" id="screens" aria-labelledby="screens-title">
-          <header className="section-head">
-            <span className="badge">
-              <Icon name="sparkle" size={14} />
-              The real thing
-            </span>
-            <h2 id="screens-title" className="display-md">
-              What it looks like.
-            </h2>
-            <p className="section-sub">
-              Rendered from the app&apos;s own views with sample data, under a drawn menu bar.
+        <section className="sheet privacy" id="privacy" data-time="night" aria-labelledby="privacy-title">
+          <div>
+            <h2 id="privacy-title">You decide what goes online</h2>
+            <p>
+              There’s no account, no analytics and no tracking. This is everything GoldenNotch can send, and how each one is set when you install it.
+              Your files, notes, clipboard, calendar and voice stay on your Mac.
             </p>
-          </header>
-          <div className="shots">
-            {screens.map((s) => (
-              <figure key={s.src} className="shot">
-                <img src={s.src} alt={s.alt} loading="lazy" width={s.w} height={s.h} />
-                <figcaption>{s.caption}</figcaption>
-              </figure>
-            ))}
+          </div>
+          <div className="window settings">
+            <div className="window-bar">
+              <i />
+              <i />
+              <i />
+              <span>What goes online</span>
+            </div>
+            <dl className="settings-rows">
+              {online.map((row) => (
+                <div key={row.name}>
+                  <dt>
+                    {row.name}
+                    <span>to {row.to}</span>
+                  </dt>
+                  <dd>{row.what}</dd>
+                  <dd className="state">
+                    {row.on ? "On" : "Off"}
+                    <span className={row.on ? "switch on" : "switch"} aria-hidden="true" />
+                  </dd>
+                </div>
+              ))}
+            </dl>
           </div>
         </section>
 
-        <section className="more reveal" id="more" aria-labelledby="more-title">
-          <header className="section-head">
-            <span className="badge">
-              <Icon name="sparkle" size={14} />
-              And then some
-            </span>
-            <h2 id="more-title" className="display-md">
-              And so much more.
-            </h2>
-            <p className="section-sub">Little things that add up, all tucked into the same notch.</p>
-          </header>
-          <MarqueeRow items={moreRowA} />
-          <MarqueeRow items={moreRowB} reverse />
-        </section>
-
-        <section className="privacy reveal" id="privacy" aria-labelledby="privacy-title">
-          <div className="privacy-card">
-            <div className="privacy-head">
-              <span className="privacy-icon" aria-hidden="true">
-                <Icon name="shield" size={30} strokeWidth={1.6} />
-              </span>
-              <span className="badge">
-                <Icon name="lock" size={14} />
-                Private by design
-              </span>
-              <h2 id="privacy-title" className="display-md">
-                No account, no analytics, no tracking.
-              </h2>
-              <p className="section-sub">
-                Your shelf, notes, clipboard, settings and history stay on your Mac. Only two features ever talk to the
-                internet, and you can see exactly what they send.
-              </p>
+        <section className="sheet install" id="install" data-time="night" aria-labelledby="install-title">
+          <div>
+            <h2 id="install-title">Set up in about a minute</h2>
+            <ol className="steps">
+              {steps.map((step) => (
+                <li key={step.title}>
+                  <h3>{step.title}</h3>
+                  <p>{step.body}</p>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <div className="window disk" aria-hidden="true">
+            <div className="window-bar">
+              <i />
+              <i />
+              <i />
+              <span>{APP_NAME}</span>
             </div>
-            <div className="privacy-grid">
-              <article className="pv-item">
-                <div className="pv-top">
-                  <Icon name="cloudSun" size={22} />
-                  <h3>Weather</h3>
-                  <span className="pv-to">to Open-Meteo</span>
-                </div>
-                <p>A forecast request with your location rounded to about 1 km. Pick a city instead and no location is used at all.</p>
-              </article>
-              <article className="pv-item">
-                <div className="pv-top">
-                  <Icon name="sparkle" size={22} />
-                  <h3>Buddy</h3>
-                  <span className="pv-to">to Anthropic</span>
-                </div>
-                <p>
-                  Only if you turn it on, and only when you ask: your question, a screenshot and which app you're using, sent with your own API key.
-                  Your voice is transcribed on your Mac.
-                </p>
-              </article>
-              <article className="pv-item pv-stay">
-                <div className="pv-top">
-                  <Icon name="lock" size={22} />
-                  <h3>Everything else</h3>
-                  <span className="pv-to">stays on your Mac</span>
-                </div>
-                <p>Files on the shelf, notes, clipboard history, calendar, battery, timers and the camera mirror never leave it.</p>
-              </article>
+            <div className="disk-body">
+              <div className="disk-app">
+                <img src="/icon.png" alt="" width={96} height={96} />
+                {APP_NAME}
+              </div>
+              <div>
+                <svg className="folder" viewBox="0 0 96 96">
+                  <path d="M8 22a8 8 0 0 1 8-8h19c3 0 5 1 7 3l5 5h33a8 8 0 0 1 8 8v8H8z" fill="#2f8fe0" />
+                  <rect x="6" y="29" width="84" height="54" rx="8" fill="#5bb6f7" />
+                  <path d="M6 37a8 8 0 0 1 8-8h68a8 8 0 0 1 8 8v2H6z" fill="#8ccffc" />
+                  <path d="m48 40 6 28m-6-28-14 28m-3-9h34" fill="none" stroke="#2c86d3" strokeWidth="5" strokeLinecap="round" />
+                </svg>
+                Applications
+              </div>
             </div>
           </div>
         </section>
 
-        <section className="install reveal" id="install" aria-labelledby="install-title">
-          <header className="section-head">
-            <span className="badge">
-              <Icon name="download" size={14} />
-              Install
-            </span>
-            <h2 id="install-title" className="display-md">
-              Up and running in a minute.
-            </h2>
-          </header>
-          <ol className="steps">
-            {steps.map((s, i) => (
-              <li key={s.title} className="step">
-                <span className="step-num" aria-hidden="true">
-                  {i + 1}
-                </span>
-                <h3>{s.title}</h3>
-                <p>{s.body}</p>
-              </li>
-            ))}
-          </ol>
-        </section>
-
-        <section className="faq reveal" id="faq" aria-labelledby="faq-title">
-          <header className="section-head">
-            <span className="badge">
-              <Icon name="help" size={14} />
-              FAQ
-            </span>
-            <h2 id="faq-title" className="display-md">
-              Questions, answered.
-            </h2>
-          </header>
-          <div className="faq-list">
-            {faqs.map((f) => (
-              <details key={f.q}>
-                <summary>
-                  <span>{f.q}</span>
-                  <Icon name="chevron" size={20} className="faq-chev" />
-                </summary>
-                <p>{f.a}</p>
+        <section className="sheet questions" id="questions" data-time="night" aria-labelledby="questions-title">
+          <h2 id="questions-title">Questions</h2>
+          <div>
+            {questions.map((item) => (
+              <details key={item.q}>
+                <summary>{item.q}</summary>
+                <p>{item.a}</p>
               </details>
             ))}
           </div>
         </section>
 
-        <section className="closing reveal" aria-labelledby="closing-title">
-          <div className="closing-glow" aria-hidden="true" />
-          <img className="closing-icon" src="/icon.png" alt="" width={96} height={96} />
-          <h2 id="closing-title" className="display">
-            <span>Give your notch</span>
-            <span>something to do.</span>
-          </h2>
-          <p className="hero-sub">Free to download. No account to make. Every permission optional.</p>
-          <div className="hero-cta">
-            <a className="btn btn-grad btn-lg" href={DOWNLOAD_URL} download>
-              <Icon name="download" size={18} strokeWidth={2.2} />
-              Download for Mac
-            </a>
-          </div>
-          <p className="hero-meta">
-            Version {VERSION}. macOS 13 or later, Apple silicon and Intel.
-          </p>
+        <section className="closing" data-time="day" aria-labelledby="closing-title">
+          <img src="/icon.png" alt="" width={210} height={210} />
+          <h2 id="closing-title">Good morning, notch</h2>
+          <a className="get" href={DOWNLOAD_URL} download>
+            <Glyph name="apple" size={20} />
+            Download for Mac
+          </a>
+          <p>Version {VERSION}, free, for macOS 13 or later</p>
         </section>
       </main>
-
-      <footer className="footer">
-        <div className="footer-inner">
-          <div className="footer-brand">
-            <a className="brand" href="#top">
-              <img src="/icon.png" alt="" width={30} height={30} />
-              <span>{APP_NAME}</span>
-            </a>
-            <p>The notch, put to work. A free menu bar app for Mac.</p>
-          </div>
-          <nav className="footer-col" aria-label="Product">
-            <h3>Product</h3>
-            <ul>
-              <li>
-                <a href="#features">Features</a>
-              </li>
-              <li>
-                <a href="#buddy">Buddy</a>
-              </li>
-              <li>
-                <a href="#more">And more</a>
-              </li>
-            </ul>
-          </nav>
-          <nav className="footer-col" aria-label="Help">
-            <h3>Help</h3>
-            <ul>
-              <li>
-                <a href="#install">Install</a>
-              </li>
-              <li>
-                <a href="#privacy">Privacy</a>
-              </li>
-              <li>
-                <a href="#faq">FAQ</a>
-              </li>
-            </ul>
-          </nav>
-          <div className="footer-col">
-            <h3>Get it</h3>
-            <ul>
-              <li>
-                <a href={DOWNLOAD_URL} download>
-                  Download for Mac
-                </a>
-              </li>
-              <li className="muted">Version {VERSION}</li>
-              <li className="muted">macOS 13 or later</li>
-            </ul>
-          </div>
-        </div>
-        <p className="footer-legal">
-          {APP_NAME} by Veer Shah. Not affiliated with Apple, Anthropic or any other notch app.
-        </p>
+      <footer>
+        <p>{APP_NAME} by Veer Shah. Not affiliated with Apple, Anthropic or any other notch app.</p>
+        <nav aria-label="Footer">
+          <a href="#features">Features</a>
+          <a href="#privacy">Privacy</a>
+          <a href="#install">Install</a>
+          <a href="#questions">Questions</a>
+        </nav>
       </footer>
-
-      <SectionNav items={navItems} />
-      <RevealObserver />
     </>
   );
 }
