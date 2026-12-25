@@ -5,6 +5,8 @@ import SwiftUI
 struct AgentsTab: View {
     @ObservedObject var agents: AgentCenter
     var openSettings: () -> Void
+    /// Told how tall the panel has to be for a request.
+    var fit: (CGFloat) -> Void = { _ in }
     @AppStorage(Prefs.Extra.agentsEnabled) private var enabled = false
 
     var body: some View {
@@ -19,8 +21,10 @@ struct AgentsTab: View {
             }
         } else if let request = agents.requests.first {
             // A waiting request takes the space; the other sessions shrink to one row of chips under it.
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: RequestCard.gap) {
                 RequestCard(request: request, more: agents.requests.count - 1, agents: agents)
+                    // Another request is another card: its own countdown, its own reading.
+                    .id(request.id)
                 if !agents.sessions.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
@@ -31,6 +35,10 @@ struct AgentsTab: View {
                     }
                 }
             }
+            // As tall as it is, whatever the panel's height, so the buttons are never cut off.
+            .fixedSize(horizontal: false, vertical: true)
+            .background(GeometryReader { Color.clear.preference(key: CardHeightKey.self, value: $0.size.height) })
+            .onPreferenceChange(CardHeightKey.self) { if $0 > 0 { fit(($0 + NotchViewModel.contentMargins).rounded(.up)) } }
         } else {
             NotchCard(padding: 12) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -64,12 +72,13 @@ private struct SessionChip: View {
         Button(action: focus) {
             HStack(spacing: 6) {
                 Circle().fill(SessionRow.color(for: session.state)).frame(width: 6, height: 6)
-                Text(label).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
-                Text(session.state.title).font(.system(size: 10.5)).foregroundStyle(Theme.tertiary)
+                Text(label).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Color.white.opacity(0.92)).lineLimit(1)
+                Text(session.state.title).font(.system(size: 11)).foregroundStyle(Theme.tertiary)
             }
-            .padding(.horizontal, 10)
-            .frame(height: 24)
-            .background(Capsule().fill(Color.white.opacity(hover ? 0.12 : 0.06)))
+            .padding(.horizontal, 11)
+            .frame(height: RequestCard.chips)
+            .background(Capsule().fill(Color.white.opacity(hover ? 0.13 : 0.07)))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
@@ -119,9 +128,9 @@ private struct SessionRow: View {
 
     static func color(for state: AgentCenter.State) -> Color {
         switch state {
-        case .working: return ActivityTint.info.color().opacity(0.9)
-        case .waiting: return ActivityTint.needsYou.color()
-        case .idle: return ActivityTint.green.color()
+        case .working: return Color.white.opacity(0.95)
+        case .waiting: return Theme.gold
+        case .idle: return Color.white.opacity(0.32)
         }
     }
 }
@@ -131,7 +140,6 @@ struct RequestCard: View {
     let request: AgentCenter.Request
     let more: Int
     @ObservedObject var agents: AgentCenter
-    @State private var remaining: CGFloat = 1
     /// Requests whose whole text has been on screen (short ones at once, long ones after scrolling).
     @State private var readToEnd: Set<UUID> = []
     @State private var askHover = false
@@ -140,38 +148,78 @@ struct RequestCard: View {
 
     static let boxSpace = "request-box"
     static let boxHeight: CGFloat = 160
+    static let gap: CGFloat = 13
+    static let chips: CGFloat = 26
+    private static let header: CGFloat = 34
+    private static let answers: CGFloat = 28
+    private static let inset: CGFloat = 11
+    private static let top: CGFloat = 4
+    private static let lineSpacing: CGFloat = 2.5
+    private static let fontSize: CGFloat = 12
+
     /// The end of the text counts as seen once it is inside the box (a few points of slack for rounding).
     static func endIsVisible(_ end: CGFloat, boxHeight: CGFloat = RequestCard.boxHeight) -> Bool {
         end > 0 && end <= boxHeight + 4
     }
 
+    /// The text as it is shown: a shell command has each of its commands on a line of its own.
+    static func shown(_ request: AgentCenter.Request) -> AttributedString {
+        let detail = CommandLook.visible(request.detail.isEmpty ? request.tool : request.detail)
+        if request.tool == "Bash" { return CommandLook.styled(detail, size: fontSize) }
+        var plain = AttributedString(detail)
+        plain.font = .system(size: fontSize, design: .monospaced)
+        plain.foregroundColor = Color.white.opacity(0.9)
+        return plain
+    }
+
+    /// How tall the open panel will have to be for it, so it opens at the right size.
+    static func height(for request: AgentCenter.Request, width: CGFloat, hasSessions: Bool) -> CGFloat {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = lineSpacing
+        // More than fits in the box doesn't make it taller.
+        let text = String(String(shown(request).characters).prefix(4_000))
+        let lines = (text as NSString).boundingRect(with: CGSize(width: width - 90, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                                    attributes: [.font: NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular), .paragraphStyle: paragraph])
+        let box = min(boxHeight, lines.height + inset * 2)
+        return (top + header + gap + box + gap + answers + (hasSessions ? gap + chips : 0) + NotchViewModel.contentMargins).rounded(.up)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: "hand.raised.fill")
-                    .foregroundStyle(ActivityTint.needsYou.color())
-                Text("\(agents.label(for: request)) \(AgentCenter.verb(for: request.tool))")
-                    .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
-                Text(request.tool)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.tertiary)
-                Spacer()
-                if more > 0 {
-                    Text("+\(more) more")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.secondary)
+        VStack(alignment: .leading, spacing: Self.gap) {
+            HStack(spacing: 11) {
+                ClaudeMark().fill(ClaudeMark.color)
+                    .frame(width: 17, height: 17)
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(ClaudeMark.color.opacity(0.14)))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Claude \(AgentCenter.verb(for: request.tool))")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                        .lineLimit(1)
+                    Text("\(agents.label(for: request))  ·  \(request.tool)" + (more > 0 ? "  ·  \(more) more waiting" : ""))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.tertiary)
+                        .lineLimit(1)
                 }
+                Spacer(minLength: 12)
+                // Time left to answer before Claude Code asks in its terminal instead.
+                (Text(moveText) + Text(timerInterval: Date()...max(Date(), deadline), countsDown: true))
+                    .font(.system(size: 11.5).monospacedDigit())
+                    .foregroundStyle(Theme.secondary)
+                    .lineLimit(1)
+                CountdownRing(deadline: deadline, total: Prefs.agentsTimeout)
             }
+            .frame(height: Self.header)
+
             // The whole command or path, scrollable past 160 points, never cut short.
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(request.detail.isEmpty ? request.tool : request.detail)
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(Color.white.opacity(0.92))
+                    Text(Self.shown(request))
+                        .lineSpacing(Self.lineSpacing)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(8)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, Self.inset)
                     // Where the end of the text sits inside the box: Allow Once waits until it has been
                     // on screen. Measured, because an "appeared" callback here didn't fire reliably.
                     GeometryReader { proxy in
@@ -186,70 +234,54 @@ struct RequestCard: View {
             }
             .frame(maxHeight: Self.boxHeight)
             .fixedSize(horizontal: false, vertical: true)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.35)))
+            .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color.white.opacity(0.07)))
 
-            Spacer(minLength: 0)
-
-            // Time left to answer before Claude Code asks in its terminal instead.
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.1))
-                    Capsule()
-                        .fill(ActivityTint.needsYou.color().opacity(0.8))
-                        .frame(width: proxy.size.width * remaining)
-                }
-            }
-            .frame(height: 2)
-            .onAppear {
-                // Starts at the real time left, so reopening the panel doesn't refill it.
-                let left = deadline.timeIntervalSinceNow
-                remaining = left > 0 ? CGFloat(left / Prefs.agentsTimeout) : 0
-                if left > 0 { withAnimation(.linear(duration: left)) { remaining = 0 } }
-            }
-
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 let read = readToEnd.contains(request.id)
-                Button(read ? "Allow Once" : "Scroll to Read It All") { agents.decide(request, .allow) }
-                    .buttonStyle(PillButtonStyle(prominent: read, tint: ActivityTint.good.color()))
-                    .disabled(!read)
-                    .help(read ? "Lets Claude Code do this once." : "Scroll to the end of the request first, so nothing is approved unseen.")
-                if agents.answerKeysWork, read, AgentCenter.review(request.detail.isEmpty ? request.tool : request.detail).shown { keyHint("⌃⌥⌘Y") }
-                Button("Deny") { agents.decide(request, .deny) }
-                    .buttonStyle(PillButtonStyle())
-                    .padding(.leading, 4)
-                if agents.answerKeysWork { keyHint("⌃⌥⌘N") }
+                let byKey = agents.answerKeysWork && read && AgentCenter.review(request.detail.isEmpty ? request.tool : request.detail).shown
+                Button { if agents.canBeAnswered { agents.decide(request, .allow) } } label: {
+                    HStack(spacing: 8) {
+                        Text(read ? "Allow Once" : "Scroll to Read It All")
+                        if byKey { KeyCaps(keys: "⌃⌥⌘Y", onGold: true) }
+                    }
+                }
+                .buttonStyle(AnswerButtonStyle(isYes: true))
+                .disabled(!read)
+                .help(read ? "Lets Claude Code do this once." : "Scroll to the end of the request first, so nothing is approved unseen.")
+                Button { if agents.canBeAnswered { agents.decide(request, .deny) } } label: {
+                    HStack(spacing: 8) {
+                        Text("Deny")
+                        if agents.answerKeysWork { KeyCaps(keys: "⌃⌥⌘N") }
+                    }
+                }
+                .buttonStyle(AnswerButtonStyle())
                 Spacer(minLength: 8)
-                (Text(moveText) + Text(timerInterval: Date()...max(Date(), deadline), countsDown: true))
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(Theme.secondary)
-                    .lineLimit(1)
-                Text("·").font(.system(size: 11)).foregroundStyle(Theme.tertiary)
                 Button { agents.askInTerminal(request) } label: {
-                    Label("Move now", systemImage: "arrow.up.forward.app")
+                    HStack(spacing: 5) {
+                        Text("Answer there now")
+                        Image(systemName: "arrow.up.forward").font(.system(size: 9.5, weight: .semibold))
+                    }
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(askHover ? Color.white : Theme.secondary)
                 .onHover { askHover = $0 }
                 .help("Claude Code asks in the \(agents.terminalName(for: request)) window running \(agents.folder(for: request)) instead.")
             }
+            .frame(height: Self.answers)
         }
-        .padding(12)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Color.white.opacity(0.07)))
+        .padding(.top, Self.top)
     }
 
     private var moveText: String {
         let name = agents.terminalName(for: request)
         return name == "Your terminal" ? "Moves to your terminal in " : "Moves to \(name) in "
     }
+}
 
-    private func keyHint(_ keys: String) -> some View {
-        Text(keys)
-            .font(.system(size: 10.5))
-            .foregroundStyle(Theme.tertiary)
-            .fixedSize()
-    }
+private struct CardHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 /// Bottom edge of a request's text, in its scroll box.

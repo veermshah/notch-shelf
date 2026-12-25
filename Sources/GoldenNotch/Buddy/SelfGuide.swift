@@ -17,7 +17,8 @@ enum SelfGuide {
             if line.hasPrefix("## ") {
                 keeping = !skipped.contains(String(line.dropFirst(3)).trimmingCharacters(in: .whitespaces))
             }
-            if keeping { kept.append(line) }
+            // Pictures and the links under them say nothing in words.
+            if keeping, !line.hasPrefix("[!["), !line.hasPrefix("!["), !line.hasPrefix("[Watch") { kept.append(line) }
         }
         return String(kept.joined(separator: "\n").prefix(limit))
     }

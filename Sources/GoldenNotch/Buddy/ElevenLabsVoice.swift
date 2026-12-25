@@ -6,7 +6,7 @@ import Foundation
 /// Only the words Buddy says out loud are sent to ElevenLabs. If a request fails, Buddy falls back
 /// to the Mac voice for that answer.
 @MainActor
-final class ElevenLabsVoice: NSObject, AVAudioPlayerDelegate {
+final class ElevenLabsVoice: NSObject {
     static let shared = ElevenLabsVoice()
     static let keyAccount = "elevenlabs-api-key"
     /// Flash is ElevenLabs' fastest and cheapest model, so answers start talking quickly.
@@ -18,7 +18,7 @@ final class ElevenLabsVoice: NSObject, AVAudioPlayerDelegate {
         let detail: String
     }
 
-    private var player: AVAudioPlayer?
+    private var player: VoicePlayer?
     private var queue: [String] = []
     private var task: Task<Void, Never>?
     private var session: URLSession = {
@@ -33,6 +33,9 @@ final class ElevenLabsVoice: NSObject, AVAudioPlayerDelegate {
 
     static var isOn: Bool { Prefs.buddyVoiceEngine == "elevenlabs" && Keychain.exists(account: keyAccount) }
     var isSpeaking: Bool { player?.isPlaying == true || task != nil || !queue.isEmpty }
+
+    /// How loud it is right now, for the light around the notch; nil while nothing plays.
+    var loudness: Float? { player?.loudness }
 
     func speak(_ text: String) {
         let clean = BuddyVoice.spoken(text).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -57,25 +60,24 @@ final class ElevenLabsVoice: NSObject, AVAudioPlayerDelegate {
             do {
                 let audio = try await self.fetchAudio(text, voice: Prefs.elevenLabsVoice)
                 try Task.checkCancellation()
-                let player = try AVAudioPlayer(data: audio)
-                player.delegate = self
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent("buddy-\(UUID().uuidString).mp3")
+                defer { try? FileManager.default.removeItem(at: file) }
+                try audio.write(to: file)
+                let player = try VoicePlayer(file: file)
+                player.onFinish = { [weak self] in
+                    self?.player = nil
+                    self?.playNextIfIdle()
+                }
                 self.player = player
                 self.task = nil
                 player.play()
-            } catch is CancellationError {
-                self.task = nil
             } catch {
+                // Told to stop, or to say something else.
+                if Task.isCancelled { return }
                 self.task = nil
                 self.onFailure?(text, error.localizedDescription)
                 self.playNextIfIdle()
             }
-        }
-    }
-
-    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        Task { @MainActor in
-            self.player = nil
-            self.playNextIfIdle()
         }
     }
 

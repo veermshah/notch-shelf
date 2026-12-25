@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import ImageIO
 import Security
 import Vision
 
@@ -70,6 +71,8 @@ final class ClipboardHistory: ObservableObject {
         var sourceBundle: String? = nil
         /// PNG data for copied images (kept in memory, at most a few MB each).
         var imageData: Data? = nil
+        /// The picture is still as it was copied (a TIFF, usually) and being packed as a PNG. Not saved until then.
+        var isRaw = false
         /// The text's formatting, when it had any. Never kept for keys and tokens.
         var rich: Rich? = nil
         var pinned = false
@@ -113,8 +116,8 @@ final class ClipboardHistory: ObservableObject {
             if isSecret { return ClipboardHistory.mask(text) }
             switch kind {
             case .file:
-                let names = text.split(separator: "\n").map { URL(fileURLWithPath: String($0)).lastPathComponent }
-                return names.count == 1 ? names[0] : "\(names.count) files: " + names.prefix(3).joined(separator: ", ")
+                let names = firstPaths(3).map { ($0 as NSString).lastPathComponent }
+                return fileCount == 1 ? names.first ?? "" : "\(fileCount) files: " + names.joined(separator: ", ")
             case .image:
                 return text.isEmpty ? "Image" : text
             default:
@@ -123,6 +126,13 @@ final class ClipboardHistory: ObservableObject {
                     .replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
             }
         }
+
+        /// Enough to show, without taking a list of a thousand files apart each time.
+        func firstPaths(_ count: Int) -> [String] {
+            kind == .file ? text.split(separator: "\n", maxSplits: count).prefix(count).map(String.init) : []
+        }
+
+        var fileCount: Int { kind == .file ? text.utf8.reduce(1) { $1 == 10 ? $0 + 1 : $0 } : 0 }
 
         var fileURLs: [URL] {
             kind == .file ? text.split(separator: "\n").map { URL(fileURLWithPath: String($0)) } : []
@@ -133,7 +143,9 @@ final class ClipboardHistory: ObservableObject {
         }
     }
 
-    @Published private(set) var entries: [Entry] = []
+    @Published private(set) var entries: [Entry] = [] { didSet { version &+= 1 } }
+    /// Goes up with every change, so what is worked out from the history is worked out once.
+    private(set) var version = 0
 
     private let pasteboard = NSPasteboard.general
     private var lastChangeCount: Int
@@ -164,11 +176,12 @@ final class ClipboardHistory: ObservableObject {
         "com.apple.Passwords", "org.keepassxc.keepassxc", "com.nordpass.macos.NordPass", "in.sinew.Enpass-Desktop",
     ]
 
-    init() {
+    /// `folder`: where it's saved, for tests; normally the app's own folder.
+    init(folder: URL? = nil) {
         lastChangeCount = NSPasteboard.general.changeCount
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        let folder = base.appendingPathComponent("GoldenNotch", isDirectory: true)
+        let folder = folder ?? base.appendingPathComponent("GoldenNotch", isDirectory: true)
         pinsURL = folder.appendingPathComponent("clipboard-pins.json")
         historyURL = folder.appendingPathComponent("clipboard-history.json")
         imagesFolder = folder.appendingPathComponent("clipboard-images", isDirectory: true)
@@ -176,7 +189,7 @@ final class ClipboardHistory: ObservableObject {
         if !Prefs.clipboardEnabled { entries.removeAll { !$0.pinned } }
         quitObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
-        ) { [weak self] _ in self?.saveNow() }
+        ) { [weak self] _ in self?.saveNow(wait: true) }
         // Turning "Keep history after quitting" off removes the saved history right away.
         lastPersist = Prefs.clipboardPersist
         defaultsObserver = NotificationCenter.default.addObserver(
@@ -221,7 +234,7 @@ final class ClipboardHistory: ObservableObject {
         pasteboard.clearContents()
         switch entry.kind {
         case .image:
-            if let data = entry.imageData { pasteboard.setData(data, forType: .png) }
+            if let data = entry.imageData { pasteboard.setData(data, forType: entry.isRaw ? .tiff : .png) }
         case .file:
             if plainText {
                 pasteboard.setString(entry.text, forType: .string)
@@ -332,24 +345,9 @@ final class ClipboardHistory: ObservableObject {
 
     // MARK: Search
 
-    /// Fuzzy match: every typed letter appears in order. Closer, earlier matches rank higher.
+    /// How well a text matches what was typed; higher is better, nil is not at all.
     static func score(_ text: String, _ query: String) -> Int? {
-        let needle = query.lowercased().filter { !$0.isWhitespace }
-        guard !needle.isEmpty else { return 0 }
-        let hay = text.lowercased()
-        if let range = hay.range(of: query.lowercased()) {
-            return 1000 - hay.distance(from: hay.startIndex, to: range.lowerBound)
-        }
-        var score = 0
-        var lastIndex: String.Index?
-        var search = hay.startIndex
-        for char in needle {
-            guard let found = hay[search...].firstIndex(of: char) else { return nil }
-            if let lastIndex, hay.index(after: lastIndex) == found { score += 5 } else { score += 1 }
-            lastIndex = found
-            search = hay.index(after: found)
-        }
-        return score
+        ClipSearch.score(ClipSearch.Prepared(text), ClipSearch.Query(query))
     }
 
     // MARK: Saving (on this Mac only)
@@ -376,7 +374,10 @@ final class ClipboardHistory: ObservableObject {
     }
 
     /// Formatting already written to disk, so a save only rewrites what changed.
+    /// This and what is in the Keychain are only touched on `disk`.
     private var savedRich: [UUID: Rich] = [:]
+    /// Saving a full history takes a while, so never on the main thread.
+    private let disk = DispatchQueue(label: "com.goldennotch.clipboard", qos: .utility)
 
     private static let keychainService = "GoldenNotch clipboard secrets"
     /// Ids whose text is in the Keychain right now.
@@ -419,24 +420,45 @@ final class ClipboardHistory: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
     }
 
-    private func saveNow() {
+    /// `wait`: until it's on disk, when the app quits.
+    private func saveNow(wait: Bool = false) {
         guard !SnapshotMode.isActive else { return }
         pendingSave?.cancel()
         pendingSave = nil
+        if wait {
+            // Quitting: a picture that is still being packed is finished now, or it would be lost.
+            for entry in entries where entry.isRaw { packed(entry.id, entry.imageData.flatMap(Self.picture(from:))) }
+            pendingSave?.cancel()
+            pendingSave = nil
+        }
+        let keep = (Prefs.clipboardPersist ? entries : entries.filter(\.pinned)).filter { !$0.isRaw }
+        // Keys still waiting in the Keychain (not read yet, or macOS wouldn't hand them over) stay saved.
+        let waiting = unreadSecrets.filter { Prefs.clipboardPersist || $0.pinned }
+        if wait {
+            disk.sync { write(keep, waiting: waiting) }
+        } else {
+            disk.async { self.write(keep, waiting: waiting) }
+        }
+    }
+
+    /// Once a picture is on disk, hold the file mapped instead of a second copy in memory.
+    private func useSavedPictures(_ ids: [UUID]) {
+        for id in ids {
+            guard let index = entries.firstIndex(where: { $0.id == id }),
+                  let mapped = try? Data(contentsOf: imageURL(id), options: .alwaysMapped),
+                  mapped.count == entries[index].imageData?.count else { continue }
+            entries[index].imageData = mapped
+        }
+    }
+
+    private func write(_ keep: [Entry], waiting: [Saved]) {
         let fm = FileManager.default
-        let keep = Prefs.clipboardPersist ? entries : entries.filter(\.pinned)
         do {
             try fm.createDirectory(at: imagesFolder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             var wanted = Set<String>()
             var newlySaved: [UUID] = []
-            // Once a picture is on disk, hold the file mapped instead of a second copy in memory.
             defer {
-                for id in newlySaved {
-                    guard let index = entries.firstIndex(where: { $0.id == id }),
-                          let mapped = try? Data(contentsOf: imageURL(id), options: .alwaysMapped),
-                          mapped.count == entries[index].imageData?.count else { continue }
-                    entries[index].imageData = mapped
-                }
+                if !newlySaved.isEmpty { DispatchQueue.main.async { [newlySaved] in self.useSavedPictures(newlySaved) } }
             }
             let saved: [Saved] = keep.map { entry in
                 var hasImage = false
@@ -470,8 +492,6 @@ final class ClipboardHistory: ObservableObject {
                     keptSecrets.insert(entry.id)
                 }
             }
-            // Keys still waiting in the Keychain (not read yet, or macOS wouldn't hand them over) stay saved.
-            let waiting = unreadSecrets.filter { Prefs.clipboardPersist || $0.pinned }
             let saved2 = saved.filter { $0.secret != true || keptSecrets.contains($0.id) } + waiting
             for id in secretsInKeychain.subtracting(keptSecrets) { Self.keychainDelete(id) }
             secretsInKeychain = keptSecrets
@@ -563,7 +583,7 @@ final class ClipboardHistory: ObservableObject {
                 guard let self else { return }
                 let ids = Set(loaded.map(\.id))
                 self.unreadSecrets.removeAll { ids.contains($0.id) }
-                self.secretsInKeychain.formUnion(ids)
+                self.disk.async { self.secretsInKeychain.formUnion(ids) }
                 if !self.unreadSecrets.isEmpty {
                     Log.warn("clipboard", "\(self.unreadSecrets.count) saved key(s) couldn't be read from the Keychain; kept for next time")
                 }
@@ -690,10 +710,10 @@ final class ClipboardHistory: ObservableObject {
         if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
             entry = Entry(text: urls.map(\.path).joined(separator: "\n"), date: Date(), sourceApp: app, kind: .file)
         } else if pasteboard.canReadItem(withDataConformingToTypes: [NSPasteboard.PasteboardType.png.rawValue, NSPasteboard.PasteboardType.tiff.rawValue]),
-                  pasteboard.string(forType: .string) == nil,
-                  let image = NSImage(pasteboard: pasteboard), let png = Self.png(image), png.count <= 8_000_000 {
-            let size = image.size
-            entry = Entry(text: "Image, \(Int(size.width)) by \(Int(size.height))", date: Date(), sourceApp: app, kind: .image, imageData: png)
+                  pasteboard.string(forType: .string) == nil, let data = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff),
+                  let size = Self.pictureSize(data) {
+            entry = Entry(text: "Image, \(Int(size.width)) by \(Int(size.height))", date: Date(), sourceApp: app, kind: .image, imageData: data)
+            entry.isRaw = !Self.isPackedPicture(data)
         } else if let text = pasteboard.string(forType: .string) {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty, text.utf8.count <= Self.longestText else { return }
@@ -709,6 +729,52 @@ final class ClipboardHistory: ObservableObject {
         }
 
         entry.sourceBundle = front?.bundleIdentifier
+        add(entry)
+        if entry.isRaw, let data = entry.imageData {
+            // Packing a big screenshot takes a good part of a second. It's in the list already.
+            let id = entry.id
+            DispatchQueue.global(qos: .userInitiated).async {
+                let result = Self.picture(from: data)
+                DispatchQueue.main.async { [weak self] in self?.packed(id, result) }
+            }
+        }
+    }
+
+    /// A copied picture is a PNG now, or turned out to be too big to keep.
+    private func packed(_ id: UUID, _ png: Data?) {
+        guard let index = entries.firstIndex(where: { $0.id == id && $0.isRaw }) else { return }
+        guard let png else {
+            entries.remove(at: index)
+            return
+        }
+        var entry = entries[index]
+        entry.imageData = png
+        entry.isRaw = false
+        // Only now does it show that it's the same as an earlier one.
+        if let old = entries.firstIndex(where: { $0.id != id && $0.kind == .image && !$0.isRaw && $0.imageData?.count == png.count && $0.imageData == png }) {
+            if entries[old].pinned {
+                entries[old].copies += entry.copies
+                entries[old].firstDate = entries[old].firstDate ?? entries[old].date
+                entries[old].date = entry.date
+                entries.remove(at: index)
+                scheduleSave()
+                return
+            }
+            entry.copies += entries[old].copies
+            entry.firstDate = entries[old].firstDate ?? entries[old].date
+            entry.imageText = entries[old].imageText
+            entries[index] = entry
+            entries.remove(at: old)
+        } else {
+            entries[index] = entry
+        }
+        scheduleSave()
+        if entry.imageText == nil { recognizeText(entry) }
+    }
+
+    /// Something was copied: on top, or counted when it was there already.
+    private func add(_ new: Entry) {
+        var entry = new
         // Copying the same thing again moves it to the top and counts it, like Raycast.
         func same(_ old: Entry) -> Bool {
             guard old.kind == entry.kind else { return false }
@@ -730,7 +796,7 @@ final class ClipboardHistory: ObservableObject {
             entry.imageText = old.imageText
             entries.removeAll { $0.id == old.id }
         }
-        let isNewImage = entry.kind == .image && entry.imageText == nil
+        let isNewImage = entry.kind == .image && entry.imageText == nil && !entry.isRaw
         let firstUnpinned = entries.firstIndex { !$0.pinned } ?? entries.count
         entries.insert(entry, at: firstUnpinned)
         let unpinned = entries.filter { !$0.pinned }
@@ -741,9 +807,140 @@ final class ClipboardHistory: ObservableObject {
         if isNewImage { recognizeText(entry) }
     }
 
-    private static func png(_ image: NSImage) -> Data? {
-        guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return nil }
-        return rep.representation(using: .png, properties: [:])
+    /// The most a copied picture may take, as a PNG.
+    private static let largestPicture = 8_000_000
+
+    static func isPackedPicture(_ data: Data) -> Bool { data.count <= largestPicture && data.starts(with: [0x89, 0x50, 0x4E, 0x47]) }
+
+    /// A copied picture as a PNG; nil when that is too big to keep.
+    static func picture(from data: Data) -> Data? {
+        if isPackedPicture(data) { return data }
+        guard let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]), png.count <= largestPicture else { return nil }
+        return png
+    }
+
+    /// In points, read from the first few bytes.
+    static func pictureSize(_ data: Data) -> NSSize? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let about = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = about[kCGImagePropertyPixelWidth] as? Double, let height = about[kCGImagePropertyPixelHeight] as? Double else { return nil }
+        let dpi = about[kCGImagePropertyDPIWidth] as? Double ?? 72, scale = dpi > 0 ? 72 / dpi : 1
+        return NSSize(width: (width * scale).rounded(), height: (height * scale).rounded())
+    }
+}
+
+/// Finds copies while you type. Texts are prepared once and searched as plain bytes, so a letter takes a moment
+/// however long the history is.
+enum ClipSearch {
+    struct Prepared {
+        let bytes: [UInt8]
+        /// Letters in any order fit almost any long text, so that is only tried on the start: what a row shows.
+        let start: Int
+
+        init(_ text: String) {
+            bytes = Array(ClipSearch.plain(text).utf8)
+            start = min(bytes.count, 400)
+        }
+    }
+
+    struct Query {
+        let whole: [UInt8]
+        /// The bytes of each letter: one in English, three in Chinese.
+        let letters: [[UInt8]]
+
+        init(_ text: String) {
+            let plain = ClipSearch.plain(text)
+            whole = Array(plain.utf8)
+            letters = plain.filter { !$0.isWhitespace }.map { Array(String($0).utf8) }
+        }
+    }
+
+    /// Small letters, and one way of writing accents: file names have "é" as e and an accent, the keyboard types it as one.
+    private static func plain(_ text: String) -> String {
+        let small = text.lowercased()
+        return small.utf8.allSatisfy { $0 < 128 } ? small : small.precomposedStringWithCanonicalMapping
+    }
+
+    /// What was typed as it stands, the earlier the better; otherwise its letters in order, better side by side.
+    static func score(_ text: Prepared, _ query: Query) -> Int? {
+        guard !query.letters.isEmpty else { return 0 }
+        return text.bytes.withUnsafeBufferPointer { hay in
+            query.whole.withUnsafeBufferPointer { needle -> Int? in
+                if let base = hay.baseAddress, let first = needle.baseAddress, let found = memmem(base, hay.count, first, needle.count) {
+                    return 1_000 - UnsafeRawPointer(base).distance(to: UnsafeRawPointer(found))
+                }
+                var score = 0, at = 0, last = -1
+                for letter in query.letters {
+                    let size = letter.count
+                    while at + size <= text.start, !(0..<size).allSatisfy({ hay[at + $0] == letter[$0] }) { at += 1 }
+                    guard at + size <= text.start else { return nil }
+                    score += last == at ? 5 : 1
+                    at += size
+                    last = at
+                }
+                return score
+            }
+        }
+    }
+}
+
+/// The list for what is typed and picked. Worked out once, until that or the history changes.
+@MainActor
+final class ClipFilter {
+    private var prepared: [UUID: (imageText: Int, text: ClipSearch.Prepared)] = [:]
+    private var key: (version: Int, query: String, kind: ClipboardHistory.Kind?)?
+    private var result: [ClipboardHistory.Entry] = []
+    /// Goes up when the list is another one.
+    private(set) var version = 0
+
+    func list(_ clipboard: ClipboardHistory, query: String, kind: ClipboardHistory.Kind?) -> [ClipboardHistory.Entry] {
+        let typed = query.trimmingCharacters(in: .whitespaces)
+        if let key, key.version == clipboard.version, key.query == typed, key.kind == kind { return result }
+        key = (clipboard.version, typed, kind)
+        version += 1
+        // What was deleted is forgotten here too.
+        if prepared.count > clipboard.entries.count {
+            let ids = Set(clipboard.entries.map(\.id))
+            prepared = prepared.filter { ids.contains($0.key) }
+        }
+        var list = clipboard.ordered
+        if let kind { list = list.filter { $0.kind == kind } }
+        guard !typed.isEmpty else {
+            result = list
+            return result
+        }
+        let wanted = ClipSearch.Query(typed)
+        var found: [(entry: ClipboardHistory.Entry, score: Int)] = []
+        for entry in list {
+            if let score = ClipSearch.score(text(of: entry), wanted) { found.append((entry, score)) }
+        }
+        result = found.enumerated().sorted { $0.element.score != $1.element.score ? $0.element.score > $1.element.score : $0.offset < $1.offset }.map(\.element.entry)
+        return result
+    }
+
+    private func text(of entry: ClipboardHistory.Entry) -> ClipSearch.Prepared {
+        let imageText = entry.imageText?.utf8.count ?? 0
+        if let known = prepared[entry.id], known.imageText == imageText { return known.text }
+        let text = ClipSearch.Prepared(entry.searchText)
+        prepared[entry.id] = (imageText, text)
+        return text
+    }
+
+    /// Gets the texts ready while the window opens, so the first letter is as quick as the rest.
+    func warmUp(_ clipboard: ClipboardHistory) {
+        let entries = clipboard.entries, known = Set(prepared.keys)
+        let gone = known.subtracting(entries.map(\.id))
+        gone.forEach { prepared[$0] = nil }
+        let missing = entries.filter { !known.contains($0.id) }
+        guard !missing.isEmpty else { return }
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let ready = missing.map { ($0.id, $0.imageText?.utf8.count ?? 0, ClipSearch.Prepared($0.searchText)) }
+            await self?.keep(ready)
+        }
+    }
+
+    private func keep(_ ready: [(UUID, Int, ClipSearch.Prepared)]) {
+        for (id, imageText, text) in ready where prepared[id] == nil { prepared[id] = (imageText, text) }
     }
 }
 

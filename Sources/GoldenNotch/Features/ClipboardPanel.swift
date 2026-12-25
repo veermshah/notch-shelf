@@ -38,6 +38,7 @@ final class ClipboardPanelController: NSObject, NSWindowDelegate {
         target = front
         state.targetApp = front?.bundleIdentifier == Bundle.main.bundleIdentifier ? nil : front?.localizedName
         state.canPaste = ClipboardPaster.isAllowed
+        state.filter.warmUp(clipboard)
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
         if let visible = screen?.visibleFrame {
             let size = panel.frame.size
@@ -364,7 +365,31 @@ final class ClipboardPanelController: NSObject, NSWindowDelegate {
             run(action)
             return true
         }
+        // A click in the preview takes the keyboard from the search field. Typing filters all the same.
+        if flags.subtracting(.shift).isEmpty, let typed = event.characters?.unicodeScalars.first, typed.value >= 0x20, !(0x7F...0x9F).contains(typed.value),
+           !(0xF700...0xF8FF).contains(typed.value), !isSearching {
+            state.focusRequest += 1
+            type(event, tries: 8)
+            return true
+        }
         return false
+    }
+
+    private var isSearching: Bool { (panel?.firstResponder as? NSTextView)?.isEditable == true }
+
+    /// Once the search field has the keyboard, which takes a moment.
+    private func type(_ event: NSEvent, tries: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.isShown else { return }
+                guard self.isSearching, let field = self.panel?.firstResponder as? NSTextView else {
+                    if tries > 0 { self.type(event, tries: tries - 1) }
+                    return
+                }
+                field.moveToEndOfDocument(nil)
+                field.interpretKeyEvents([event])
+            }
+        }
     }
 
     private func run(_ action: ClipAction) {
@@ -423,7 +448,10 @@ final class ClipboardPanelState: ObservableObject {
 
     @Published var query = "" { didSet { if query != oldValue { selected = 0; revealRequest += 1 } } }
     @Published var kind: ClipboardHistory.Kind? { didSet { selected = 0; revealRequest += 1 } }
-    @Published var selected = 0
+    @Published var selected = 0 { didSet { selectedID = shown.indices.contains(selected) ? shown[selected].id : nil } }
+    /// The item that is selected, wherever it moves to.
+    private var selectedID: UUID?
+    private var shown: [ClipboardHistory.Entry] = []
     /// Bumped when the selected row should be scrolled into view: after the arrow keys or a new filter,
     /// not when the pointer picks a row that is already under it.
     @Published var revealRequest = 0
@@ -438,7 +466,7 @@ final class ClipboardPanelState: ObservableObject {
     @Published var canPaste = true
     var confirmID: String?
     var confirmUntil = Date.distantPast
-    private var lastCount = 0
+    let filter = ClipFilter()
     /// Where the pointer was when the window opened or a key moved the selection. Until it moves away
     /// from there, the row that happens to be under it doesn't take the selection.
     private var restingPointer: CGPoint?
@@ -487,19 +515,67 @@ final class ClipboardPanelState: ObservableObject {
     }
 
     func filtered(_ clipboard: ClipboardHistory) -> [ClipboardHistory.Entry] {
-        var list = clipboard.ordered
-        if let kind { list = list.filter { $0.kind == kind } }
-        let needle = query.trimmingCharacters(in: .whitespaces)
-        let result: [ClipboardHistory.Entry]
-        if needle.isEmpty {
-            result = list
-        } else {
-            result = list
-                .compactMap { entry in ClipboardHistory.score(entry.searchText, needle).map { (entry, $0) } }
-                .sorted { $0.1 > $1.1 }
-                .map(\.0)
+        shown = filter.list(clipboard, query: query, kind: kind)
+        return shown
+    }
+
+    /// Something was copied or deleted: the same item stays selected, unless that is the newest one.
+    func historyChanged(_ clipboard: ClipboardHistory) {
+        guard selected > 0, let id = selectedID, let index = filtered(clipboard).firstIndex(where: { $0.id == id }), index != selected else { return }
+        selected = index
+    }
+
+    // MARK: Days
+
+    struct ListItem: Identifiable {
+        let index: Int
+        let entry: ClipboardHistory.Entry
+        var id: UUID { entry.id }
+    }
+
+    struct ListSection: Identifiable {
+        let id: String
+        let title: String
+        var items: [ListItem]
+        let isFirst: Bool
+    }
+
+    private var known: (version: Int, day: Date, sections: [ListSection])?
+
+    /// Pinned, Today, Yesterday, This Week, This Month, Older; one list of results while filtering.
+    func sections(_ clipboard: ClipboardHistory, now: Date = Date()) -> [ListSection] {
+        let list = filtered(clipboard), today = Calendar.current.startOfDay(for: now)
+        if let known, known.version == filter.version, known.day == today { return known.sections }
+        let sections = Self.sections(of: list, isSearch: !query.trimmingCharacters(in: .whitespaces).isEmpty, now: now)
+        known = (filter.version, today, sections)
+        return sections
+    }
+
+    nonisolated static func sections(of list: [ClipboardHistory.Entry], isSearch: Bool, now: Date) -> [ListSection] {
+        if isSearch {
+            let title = list.count == 1 ? "1 Result" : "\(list.count) Results"
+            return [ListSection(id: "results", title: title, items: list.enumerated().map { ListItem(index: $0.offset, entry: $0.element) }, isFirst: true)]
         }
-        lastCount = result.count
+        let calendar = Calendar.current, today = calendar.startOfDay(for: now)
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? now, yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
+        func title(_ entry: ClipboardHistory.Entry) -> String {
+            if entry.pinned { return "Pinned" }
+            if entry.date >= today, entry.date < tomorrow { return "Today" }
+            if entry.date >= yesterday, entry.date < today { return "Yesterday" }
+            let days = now.timeIntervalSince(entry.date) / 86400
+            if days < 7 { return "This Week" }
+            if days < 31 { return "This Month" }
+            return "Older"
+        }
+        var result: [ListSection] = []
+        for (index, entry) in list.enumerated() {
+            let name = title(entry)
+            if result.last?.title == name {
+                result[result.count - 1].items.append(ListItem(index: index, entry: entry))
+            } else {
+                result.append(ListSection(id: "\(name)-\(index)", title: name, items: [ListItem(index: index, entry: entry)], isFirst: result.isEmpty))
+            }
+        }
         return result
     }
 
@@ -515,7 +591,7 @@ final class ClipboardPanelState: ObservableObject {
 
     func move(_ delta: Int) {
         restPointer()
-        selected = max(0, min(max(lastCount - 1, 0), selected + delta))
+        selected = max(0, min(max(shown.count - 1, 0), selected + delta))
         revealRequest += 1
     }
 
@@ -612,6 +688,7 @@ struct ClipboardPanelView: View {
         .animation(.easeOut(duration: 0.15), value: state.toast)
         .onAppear { focus = .search }
         .onChange(of: state.focusRequest) { _ in focus = .search }
+        .onChange(of: clipboard.version) { _ in state.historyChanged(clipboard) }
         .onChange(of: state.overlay) { overlay in
             focus = overlay == .actions ? .actions : .search
         }
@@ -702,7 +779,7 @@ struct ClipboardPanelView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 1) {
-                            ForEach(sections(list)) { section in
+                            ForEach(state.sections(clipboard)) { section in
                                 Text(section.title)
                                     .font(.system(size: 12.5, weight: .semibold))
                                     .foregroundStyle(.secondary)
@@ -745,7 +822,7 @@ struct ClipboardPanelView: View {
         }
     }
 
-    private func click(_ item: ListItem) {
+    private func click(_ item: ClipboardPanelState.ListItem) {
         state.selected = item.index
         var action = ClipboardPanelState.clickAction(NSEvent.modifierFlags)
         if action == "plain", item.entry.kind == .image { action = "paste" }
@@ -755,49 +832,6 @@ struct ClipboardPanelView: View {
     /// Runs one action by id, building the list only when it's needed.
     private func perform(_ id: String, _ entry: ClipboardHistory.Entry) {
         actions(entry).first { $0.id == id }?.run()
-    }
-
-    private struct ListItem: Identifiable {
-        let index: Int
-        let entry: ClipboardHistory.Entry
-        var id: UUID { entry.id }
-    }
-
-    private struct ListSection: Identifiable {
-        let id: String
-        let title: String
-        var items: [ListItem]
-        let isFirst: Bool
-    }
-
-    /// Pinned, Today, Yesterday, This Week, This Month, Older; one list of results while filtering.
-    private func sections(_ list: [ClipboardHistory.Entry]) -> [ListSection] {
-        if !state.query.trimmingCharacters(in: .whitespaces).isEmpty {
-            let title = list.count == 1 ? "1 Result" : "\(list.count) Results"
-            return [ListSection(id: "results", title: title, items: list.enumerated().map { ListItem(index: $0.offset, entry: $0.element) }, isFirst: true)]
-        }
-        let calendar = Calendar.current
-        let now = Date()
-        func title(_ entry: ClipboardHistory.Entry) -> String {
-            if entry.pinned { return "Pinned" }
-            if entry.date <= .distantPast { return "Older" }
-            if calendar.isDateInToday(entry.date) { return "Today" }
-            if calendar.isDateInYesterday(entry.date) { return "Yesterday" }
-            let days = now.timeIntervalSince(entry.date) / 86400
-            if days < 7 { return "This Week" }
-            if days < 31 { return "This Month" }
-            return "Older"
-        }
-        var result: [ListSection] = []
-        for (index, entry) in list.enumerated() {
-            let name = title(entry)
-            if result.last?.title == name {
-                result[result.count - 1].items.append(ListItem(index: index, entry: entry))
-            } else {
-                result.append(ListSection(id: "\(name)-\(index)", title: name, items: [ListItem(index: index, entry: entry)], isFirst: result.isEmpty))
-            }
-        }
-        return result
     }
 
     // MARK: Bottom bar
@@ -948,16 +982,12 @@ struct ClipEntryIcon: View {
         Group {
             switch entry.kind {
             case .image:
-                if let image = ClipImageCache.thumbnail(entry) {
-                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
-                        .frame(width: size, height: size)
-                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                } else {
-                    Image(systemName: "photo").font(.system(size: size * 0.68))
-                }
+                ClipPicture(entry: entry, size: .thumbnail)
+                    .frame(width: size, height: size)
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
             case .file:
-                if let first = entry.fileURLs.first {
-                    Image(nsImage: ClipImageCache.icon(first.path)).resizable().frame(width: size, height: size)
+                if let first = entry.firstPaths(1).first {
+                    Image(nsImage: ClipImageCache.icon(first)).resizable().frame(width: size, height: size)
                 }
             case .color:
                 Circle()
@@ -979,6 +1009,8 @@ private struct PanelDetail: View {
     let entry: ClipboardHistory.Entry
     /// A masked API key shows its text only after you click Show.
     @State private var revealed = false
+    @State private var counts: ClipCounts?
+    @State private var bytes: Int64?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -1009,32 +1041,37 @@ private struct PanelDetail: View {
             .padding(.top, 10)
             .padding(.bottom, 10)
         }
+        .task {
+            let text = entry.text
+            if entry.kind == .file { bytes = await Task.detached(priority: .userInitiated) { Self.bytes(of: text) }.value }
+            guard entry.kind == .text || entry.kind == .link, text.utf8.count >= 4_000 else { return }
+            counts = await Task.detached(priority: .userInitiated) { ClipCounts(text) }.value
+        }
     }
 
     @ViewBuilder
     private var preview: some View {
         switch entry.kind {
         case .image:
-            if let image = ClipImageCache.preview(entry) {
-                Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(16)
-            }
+            ClipPicture(entry: entry, size: .preview)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(16)
         case .file:
             ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(entry.fileURLs, id: \.self) { url in
+                let paths = entry.firstPaths(100), more = entry.fileCount - paths.count
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(paths.enumerated()), id: \.offset) { _, path in
                         HStack(spacing: 10) {
-                            Image(nsImage: ClipImageCache.icon(url.path)).resizable()
-                                .frame(width: entry.fileURLs.count == 1 ? 56 : 32, height: entry.fileURLs.count == 1 ? 56 : 32)
+                            Image(nsImage: ClipImageCache.icon(path)).resizable()
+                                .frame(width: paths.count == 1 ? 56 : 32, height: paths.count == 1 ? 56 : 32)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(url.lastPathComponent).font(.system(size: 14, weight: .medium))
-                                Text((url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath)
+                                Text((path as NSString).lastPathComponent).font(.system(size: 14, weight: .medium))
+                                Text(((path as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath)
                                     .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                             }
                         }
                     }
+                    if more > 0 { Text("and \(more) more").font(.system(size: 12)).foregroundStyle(.secondary) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
@@ -1068,17 +1105,22 @@ private struct PanelDetail: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
+            } else if SnapshotMode.isActive {
+                ScrollView {
+                    Text(entry.text.prefix(2_000))
+                        .font(.system(size: 13, design: .monospaced))
+                        .lineSpacing(3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                }
             } else {
-            ScrollView {
-                Text(entry.text.count > 12_000 ? String(entry.text.prefix(12_000)) + "…" : entry.text)
-                    .font(.system(size: 13, design: .monospaced))
-                    .lineSpacing(3)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-            }
+                ClipTextView(text: entry.text)
             }
         }
+    }
+
+    nonisolated private static func bytes(of paths: String) -> Int64 {
+        paths.split(separator: "\n").reduce(0) { $0 + (((try? FileManager.default.attributesOfItem(atPath: String($1)))?[.size] as? Int64) ?? 0) }
     }
 
     private struct Row {
@@ -1098,9 +1140,10 @@ private struct PanelDetail: View {
             if entry.kind == .link, let host = URL(string: entry.text.trimmingCharacters(in: .whitespacesAndNewlines))?.host {
                 rows.append(Row(label: "Site", value: host))
             }
-            rows.append(Row(label: "Characters", value: entry.text.count.formatted()))
-            let words = entry.text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).count
-            rows.append(Row(label: "Words", value: words.formatted()))
+            // Counting a very long text takes a moment, so it's done on the side.
+            let counts = entry.text.utf8.count < 4_000 || SnapshotMode.isActive ? ClipCounts(entry.text) : counts
+            rows.append(Row(label: "Characters", value: counts?.characters.formatted() ?? "…"))
+            rows.append(Row(label: "Words", value: counts?.words.formatted() ?? "…"))
         case .image:
             rows.append(Row(label: "Type", value: "Image"))
             if let data = entry.imageData {
@@ -1113,11 +1156,11 @@ private struct PanelDetail: View {
                 rows.append(Row(label: "Text in image", value: "\(text.split(whereSeparator: { $0.isWhitespace }).count) words"))
             }
         case .file:
-            let urls = entry.fileURLs
-            rows.append(Row(label: "Type", value: urls.count == 1 ? "File" : "\(urls.count) Files"))
-            let sizes = urls.compactMap { (try? FileManager.default.attributesOfItem(atPath: $0.path))?[.size] as? Int64 }
-            if !sizes.isEmpty {
-                rows.append(Row(label: "Size", value: ByteCountFormatter.string(fromByteCount: sizes.reduce(0, +), countStyle: .file)))
+            let count = entry.fileCount
+            rows.append(Row(label: "Type", value: count == 1 ? "File" : "\(count) Files"))
+            // Asked of the disk, which may be slow or far away, so on the side too.
+            if let bytes = bytes ?? (SnapshotMode.isActive ? Self.bytes(of: entry.text) : nil), bytes > 0 {
+                rows.append(Row(label: "Size", value: ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)))
             }
         case .color:
             rows.append(Row(label: "Type", value: "Color"))
@@ -1146,9 +1189,85 @@ private struct PanelDetail: View {
         return formatter
     }()
 
-    private static func icon(bundle: String?) -> NSImage? {
-        guard let bundle, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return nil }
-        return NSWorkspace.shared.icon(forFile: url.path)
+    private static func icon(bundle: String?) -> NSImage? { bundle.flatMap(ClipImageCache.icon(bundle:)) }
+}
+
+/// How long a text is.
+struct ClipCounts: Equatable, Sendable {
+    let characters: Int
+    let words: Int
+
+    init(_ text: String) {
+        characters = text.count
+        words = text.split { $0.isWhitespace || $0.isNewline }.count
+    }
+}
+
+/// A copied text of any length: only the part on screen is laid out, so a whole book opens as fast as a line.
+struct ClipTextView: NSViewRepresentable {
+    let text: String
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSTextView.scrollableTextView()
+        scroll.drawsBackground = false
+        scroll.scrollerStyle = .overlay
+        guard let view = scroll.documentView as? NSTextView else { return scroll }
+        view.layoutManager?.allowsNonContiguousLayout = true
+        view.isEditable = false
+        view.isSelectable = true
+        view.isRichText = false
+        view.drawsBackground = false
+        view.textContainerInset = NSSize(width: 11, height: 16)
+        let spacing = NSMutableParagraphStyle()
+        spacing.lineSpacing = 3
+        view.textStorage?.setAttributedString(NSAttributedString(string: Self.shown(text), attributes: [
+            .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular), .foregroundColor: NSColor.labelColor, .paragraphStyle: spacing,
+        ]))
+        return scroll
+    }
+
+    func updateNSView(_ view: NSScrollView, context: Context) {}
+
+    /// All of it, unless it's one endless line: a line has to be laid out whole.
+    static func shown(_ text: String) -> String {
+        guard text.utf8.count > 12_000 else { return text }
+        var line = 0, longest = 0
+        for byte in text.utf8 {
+            line = byte == 10 ? 0 : line + 1
+            longest = max(longest, line)
+        }
+        return longest > 10_000 ? String(text.prefix(12_000)) + "…" : text
+    }
+}
+
+/// A picture from the history. Unpacking a screenshot takes a good part of a tenth of a second, so it happens in
+/// the background: a quiet stand-in until then, never a wait.
+struct ClipPicture: View {
+    let entry: ClipboardHistory.Entry
+    let size: ClipImageCache.Size
+    @State private var image: NSImage?
+
+    var body: some View {
+        // Rendered screenshots can't wait.
+        let ready = image ?? ClipImageCache.ready(entry, size) ?? (SnapshotMode.isActive ? ClipImageCache.unpack(entry, size) : nil)
+        Group {
+            if let ready, size == .preview {
+                Image(nsImage: ready).resizable().aspectRatio(contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            } else if let ready {
+                Image(nsImage: ready).resizable().aspectRatio(contentMode: .fill)
+            } else if size == .preview, let small = ClipImageCache.ready(entry, .thumbnail) {
+                Image(nsImage: small).resizable().aspectRatio(contentMode: .fit)
+                    .blur(radius: 6)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            } else {
+                RoundedRectangle(cornerRadius: size == .preview ? 8 : 4, style: .continuous).fill(Color.primary.opacity(0.07))
+            }
+        }
+        .task(id: entry.id) {
+            // Held here as well: the cache may be emptied when memory runs short.
+            if let ready { image = ready } else { image = await ClipImageCache.load(entry, size).image }
+        }
     }
 }
 
@@ -1324,54 +1443,58 @@ private struct RowMenu: View {
     }
 }
 
-/// Decoded images and icons for the clipboard window, kept so clicking around doesn't decode the
-/// same PNG again on every redraw. Thumbnails are scaled down when first made.
+/// Unpacked pictures and icons for the clipboard, kept so the same PNG isn't unpacked again. Thumbnails are scaled
+/// down when first made.
 enum ClipImageCache {
-    private static let thumbnails: NSCache<NSUUID, NSImage> = {
-        let cache = NSCache<NSUUID, NSImage>()
-        cache.countLimit = 600
-        return cache
-    }()
-    private static let previews: NSCache<NSUUID, NSImage> = {
-        let cache = NSCache<NSUUID, NSImage>()
-        cache.countLimit = 12
-        return cache
-    }()
-    private static let icons: NSCache<NSString, NSImage> = {
-        let cache = NSCache<NSString, NSImage>()
-        cache.countLimit = 300
-        return cache
-    }()
-    nonisolated(unsafe) private static var sizes: [UUID: (width: Int, height: Int)] = [:]
-
-    static func thumbnail(_ entry: ClipboardHistory.Entry) -> NSImage? {
-        let key = entry.id as NSUUID
-        if let image = thumbnails.object(forKey: key) { return image }
-        guard let data = entry.imageData, let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceThumbnailMaxPixelSize: 96,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-        ]
-        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
-        thumbnails.setObject(image, forKey: key)
-        return image
+    enum Size {
+        case thumbnail
+        /// At most 1200 pixels across: plenty for a 470-point preview on a Retina screen.
+        case preview
+        var pixels: Int { self == .thumbnail ? 96 : 1200 }
     }
 
-    static func preview(_ entry: ClipboardHistory.Entry) -> NSImage? {
-        let key = entry.id as NSUUID
-        if let image = previews.object(forKey: key) { return image }
+    private static func cache<Key: AnyObject>(_ limit: Int) -> NSCache<Key, NSImage> {
+        let cache = NSCache<Key, NSImage>()
+        cache.countLimit = limit
+        return cache
+    }
+    private static let thumbnails: NSCache<NSUUID, NSImage> = cache(600)
+    private static let previews: NSCache<NSUUID, NSImage> = cache(12)
+    private static let icons: NSCache<NSString, NSImage> = cache(300)
+    nonisolated(unsafe) private static var sizes: [UUID: (width: Int, height: Int)] = [:]
+
+    /// One at a time each, so the big ones don't hold up the small ones. A row that has gone by isn't unpacked.
+    private actor Unpacker {
+        func unpack(_ entry: ClipboardHistory.Entry, _ size: Size) -> Unpacked {
+            guard !Task.isCancelled else { return Unpacked(image: nil) }
+            return Unpacked(image: ClipImageCache.ready(entry, size) ?? ClipImageCache.unpack(entry, size))
+        }
+    }
+    private static let small = Unpacker()
+    private static let large = Unpacker()
+
+    static func ready(_ entry: ClipboardHistory.Entry, _ size: Size) -> NSImage? {
+        (size == .thumbnail ? thumbnails : previews).object(forKey: entry.id as NSUUID)
+    }
+
+    /// A finished picture, which nothing changes any more, on its way to the main thread.
+    struct Unpacked: @unchecked Sendable { let image: NSImage? }
+
+    static func load(_ entry: ClipboardHistory.Entry, _ size: Size) async -> Unpacked {
+        await (size == .thumbnail ? small : large).unpack(entry, size)
+    }
+
+    static func unpack(_ entry: ClipboardHistory.Entry, _ size: Size) -> NSImage? {
         guard let data = entry.imageData, let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        // At most 1200 pixels across: plenty for a 470-point preview on a Retina screen.
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceThumbnailMaxPixelSize: 1200,
+            kCGImageSourceThumbnailMaxPixelSize: size.pixels,
             kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
         ]
         guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
         let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
-        previews.setObject(image, forKey: key)
+        (size == .thumbnail ? thumbnails : previews).setObject(image, forKey: entry.id as NSUUID)
         return image
     }
 
@@ -1389,6 +1512,16 @@ enum ClipImageCache {
         if let image = icons.object(forKey: path as NSString) { return image }
         let image = NSWorkspace.shared.icon(forFile: path)
         icons.setObject(image, forKey: path as NSString)
+        return image
+    }
+
+    /// An app's icon, by its bundle ID.
+    static func icon(bundle: String) -> NSImage? {
+        let key = "app " + bundle as NSString
+        if let image = icons.object(forKey: key) { return image }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return nil }
+        let image = NSWorkspace.shared.icon(forFile: url.path)
+        icons.setObject(image, forKey: key)
         return image
     }
 }

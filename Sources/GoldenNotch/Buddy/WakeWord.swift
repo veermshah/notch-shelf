@@ -37,7 +37,9 @@ enum WakeWord {
 
     /// Apple's recognizer sometimes starts over after a pause and leaves out what came before it. `before` is what is
     /// already kept, `last` the words so far and `new` the next result: what to keep, and all of the words.
+    /// Now and then its last result is empty after good ones; what it heard before still counts.
     static func join(before: String, last: String, new: String) -> (before: String, words: String) {
+        let new = new.isEmpty ? last : new
         func split(_ text: String) -> [Substring] { text.split(separator: " ") }
         let old = split(last), next = split(new)
         let sameStart = QuickCommand.plain(String(old.first ?? "")) == QuickCommand.plain(String(next.first ?? ""))
@@ -142,9 +144,9 @@ struct VoiceGate {
     private var quiet: TimeInterval = 0
     private var length: TimeInterval = 0
 
-    /// `level` is the loudness of the last `seconds` of sound, 0 to 1.
-    mutating func hear(_ level: Float, for seconds: TimeInterval) -> Event? {
-        let isVoice = level > max(room * 3, Self.quietest)
+    /// `level` is the loudness of the last `seconds` of sound, 0 to 1. `allowed`: up to there it's only Buddy.
+    mutating func hear(_ level: Float, for seconds: TimeInterval, allowed: Float = 0) -> Event? {
+        let isVoice = level > max(room * 3, Self.quietest, allowed)
         // Quick to notice a quieter room, slow to accept a louder one, and slower still while somebody talks.
         room += (level - room) * Float(min(1, seconds * (level < room ? 4 : isOpen ? 0.012 : 0.05)))
         guard isOpen else {

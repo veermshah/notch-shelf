@@ -115,7 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         agents.onDone = { [weak controller] session in
             // A reply just finished, so the limits have moved: read them again soon.
             ClaudeUsage.shared.refreshLimits(minInterval: 45)
-            controller?.showPeek(NotchActivity(symbol: "checkmark.circle.fill", text: "Done", tint: .green, wide: true, detail: session.project, subtitle: "Claude finished", kind: .agents), for: 4)
+            controller?.showPeek(NotchActivity(symbol: ClaudeMark.symbolName, text: "Done", tint: .white, wide: true, detail: session.project, subtitle: "Claude finished", kind: .agents), for: 4)
         }
         agents.update()
 
@@ -477,16 +477,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard id == Self.allowKeyID || id == Self.denyKeyID, let request = agents.requests.first else { return }
         // Allow from the keyboard only when you could see the whole command: in the open panel,
         // or in the closed notch when it's one short command. Otherwise the shortcut opens the panel.
-        let fits = AgentCenter.review(request.detail.isEmpty ? request.tool : request.detail).shown
+        let review = AgentCenter.review(request.detail.isEmpty ? request.tool : request.detail)
+        // A request that only just came up may not be the one you meant to answer.
+        guard agents.canBeAnswered else { return }
         if id == Self.allowKeyID {
             // The shortcut only approves what fits on one line in front of you. Anything longer opens
             // the panel, where Allow Once unlocks after you've scrolled through all of it.
-            if !fits {
+            guard review.shown, notchController?.isAsking(review.first) == true else {
                 notchController?.show(tab: .agents, holdFor: Prefs.agentsTimeout)
                 return
             }
-            // A request that only just arrived may not be the one you meant to answer.
-            guard Date().timeIntervalSince(request.receivedAt) > 0.7 else { return }
         }
         let allow = id == Self.allowKeyID
         agents.decide(request, allow ? .allow : .deny)
@@ -500,11 +500,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let request = agents.requests.first {
                 let review = AgentCenter.review(request.detail.isEmpty ? request.tool : request.detail)
                 let hint = review.shown ? "⌃⌥⌘Y Allow   ⌃⌥⌘N Deny" : "⌃⌥⌘Y Show all   ⌃⌥⌘N Deny"
-                return NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .needsYou, wide: true, detail: agents.label(for: request), subtitle: AgentCenter.verb(for: request.tool), kind: .agents, deadline: request.receivedAt.addingTimeInterval(Prefs.agentsTimeout), code: review.first, codeMore: review.more, keyHint: agents.answerKeysWork ? hint : nil)
+                return NotchActivity(symbol: ClaudeMark.symbolName, text: "Allow?", tint: .gold, wide: true, detail: agents.label(for: request), subtitle: AgentCenter.verb(for: request.tool), kind: .agents, deadline: request.receivedAt.addingTimeInterval(Prefs.agentsTimeout), code: review.first, codeMore: review.more, keyHint: agents.answerKeysWork ? hint : nil)
             }
             let waiting = agents.sessions.filter { $0.state == .waiting }
             guard !waiting.isEmpty else { return nil }
-            return NotchActivity(symbol: "terminal.fill", text: waiting.count == 1 ? "Needs you" : "\(waiting.count) need you", tint: .needsYou, wide: true, kind: .agents)
+            return NotchActivity(symbol: ClaudeMark.symbolName, text: waiting.count == 1 ? "Needs you" : "\(waiting.count) need you", tint: .gold, wide: true, kind: .agents)
         case .ongoing:
             let working = agents.sessions.filter { $0.state == .working }.count
             guard working > 0 else { return nil }

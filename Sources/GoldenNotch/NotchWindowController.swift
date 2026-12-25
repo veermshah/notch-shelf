@@ -95,6 +95,8 @@ enum NotchTab: String, CaseIterable, Identifiable {
 
 enum ActivityTint: Equatable {
     case white, green, red, orange, purple, blue, cyan, yellow, accent
+    /// Claude or Buddy has something for you: a question, or its light. The gold of the icon.
+    case gold
 
     // One job per color, so the closed notch reads at a glance.
     /// Needs you now: a permission request, time's up, low battery, an event starting.
@@ -117,6 +119,7 @@ enum ActivityTint: Equatable {
         case .blue: return Color(red: 0.35, green: 0.62, blue: 1.0)
         case .cyan: return Color(red: 0.35, green: 0.85, blue: 0.95)
         case .yellow: return Color(red: 1.0, green: 0.84, blue: 0.30)
+        case .gold: return Theme.gold
         case .accent: return accent.map { Color(nsColor: $0) } ?? Color(red: 0.30, green: 0.85, blue: 0.45)
         }
     }
@@ -164,6 +167,8 @@ final class NotchViewModel: ObservableObject {
     @Published var tab: NotchTab = .home
     /// Opens the panel (a click on the closed notch).
     var requestExpand: (() -> Void)?
+    /// A section says how tall it needs to be.
+    var fit: ((NotchTab, CGFloat) -> Void)?
     /// Closes the panel (after pasting from the clipboard).
     var requestCollapse: (() -> Void)?
     /// Bumped when the clipboard shortcut opens the panel, so the search field takes focus.
@@ -204,6 +209,8 @@ final class NotchViewModel: ObservableObject {
     @Published var panelWidth: CGFloat = Prefs.panelWidth.points
     /// Some app is using the microphone or the camera (the small dot beside the notch).
     @Published var micInUse = false
+    /// Buddy is talking and there is light behind the notch.
+    @Published var isGlowing = false
     @Published var cameraInUse = false
     /// Full screen with "activities only": the notch stays closed.
     @Published var expandSuppressed = false
@@ -211,13 +218,20 @@ final class NotchViewModel: ObservableObject {
     static let contentHeight: CGFloat = 184
     /// The sections that have enough to show right now to deserve a taller panel.
     @Published var roomyTabs: Set<NotchTab> = []
+    /// How tall those really need to be, so a short question doesn't come in a big empty panel.
+    @Published var fitted: [NotchTab: CGFloat] = [:]
     /// A little air between the top bar and the open section.
     static let contentTopGap: CGFloat = 6
+    /// Above and below what a section shows, inside its height.
+    static let contentMargins: CGFloat = 22
     static let expandedWidth: CGFloat = 800
     /// Room around the open panel for its shadow.
     static let shadowPad: CGFloat = 26
     /// The little outward curves where the panel meets the top edge of the screen.
     var earRadius: CGFloat { isExpanded ? 14 : (hasNotch ? 6 : 4) }
+    /// The closed shape on a display without a notch: a pill, or a small card once it has more to say.
+    var pillRadius: CGFloat { min(collapsedSize.height / 2, 18) }
+    var bottomRadius: CGFloat { isExpanded ? 30 : (activity?.detail != nil ? 18 : (hasNotch ? 11 : 7)) }
 
     var collapsedSize: CGSize { collapsedSize(for: activity) }
 
@@ -226,7 +240,8 @@ final class NotchViewModel: ObservableObject {
         guard let activity else {
             return CGSize(width: notchSize.width + ears, height: notchSize.height)
         }
-        let codeRows: CGFloat = activity.code != nil ? 20 + (activity.keyHint != nil ? 16 : 0) + 6 : 0
+        // The command in its box, the keys under it, and room below.
+        let codeRows: CGFloat = activity.code != nil ? 34 + (activity.keyHint != nil ? 24 : 0) + 8 : 0
         let bannerHeight: CGFloat = (activity.detail != nil ? 30 : 0) + codeRows
         if hasNotch {
             let side: CGFloat = activity.code != nil ? 110 : 82
@@ -248,15 +263,16 @@ final class NotchViewModel: ObservableObject {
 
     func expandedSize(for tab: NotchTab) -> CGSize {
         CGSize(width: max(panelWidth, notchSize.width + 500),
-               height: topInset + Self.contentTopGap + Self.contentHeight(for: tab, roomy: roomyTabs))
+               height: topInset + Self.contentTopGap + Self.contentHeight(for: tab, roomy: roomyTabs, fitted: fitted))
     }
 
     /// Sections with more to read than fits the usual panel get a taller one, and only while they
     /// need it: Buddy once there is a conversation, Agents while Claude is waiting on an answer.
-    static func contentHeight(for tab: NotchTab, roomy: Set<NotchTab>) -> CGFloat {
+    static func contentHeight(for tab: NotchTab, roomy: Set<NotchTab>, fitted: [NotchTab: CGFloat] = [:]) -> CGFloat {
         // Usage always has two rings, a chart and totals to fit.
         if tab == .usage { return 268 }
         guard roomy.contains(tab) else { return contentHeight }
+        if let height = fitted[tab] { return min(max(height, contentHeight), 320) }
         switch tab {
         case .buddy: return 320
         case .agents: return 290
@@ -360,7 +376,66 @@ final class NotchWindowController: NSObject {
         super.init()
     }
 
+    // MARK: The light behind the notch
+
+    private let light = NotchGlow()
+
+    private func startGlow() {
+        services.buddy.voiceLevel
+            .sink { [weak self] level in
+                guard let self else { return }
+                self.isVoiceLit = level != nil
+                // Still waiting for an answer: that light goes on by itself.
+                if level != nil || self.askLight == nil { self.glow(level) }
+            }
+            .store(in: &cancellables)
+        services.agents.$requests.map { !$0.isEmpty }
+            .combineLatest(services.buddy.$review.map { $0 != nil })
+            .map { $0 || $1 }
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] asks in self?.lightQuestion(asks) }
+            .store(in: &cancellables)
+    }
+
+    private var isVoiceLit = false
+    private var askLight: Timer?
+
+    /// Claude or Buddy waits for your answer: the light comes and goes slowly until you give it.
+    private func lightQuestion(_ asks: Bool) {
+        askLight?.invalidate()
+        askLight = nil
+        guard asks, !SnapshotMode.isActive else {
+            if !isVoiceLit { glow(nil) }
+            return
+        }
+        if Motion.reduced, !isVoiceLit { glow(0.4) }
+        let start = Date()
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.isVoiceLit else { return }
+                self.glow(Motion.reduced ? 0.4 : Float(0.34 - 0.2 * cos(Date().timeIntervalSince(start) * 2.2)))
+            }
+        }
+        timer.tolerance = 0.02
+        RunLoop.main.add(timer, forMode: .common)
+        askLight = timer
+    }
+
+    private func glow(_ level: Float?) {
+        guard let level, Prefs.buddyGlow, let panel, panel.isVisible else {
+            light.fade()
+            if model.isGlowing { model.isGlowing = false }
+            return
+        }
+        if !model.isGlowing { model.isGlowing = true }
+        let shape = NotchGlow.Outline(frame: frame(for: model.isExpanded ? model.expandedSize : model.collapsedSize), ears: model.earRadius,
+                                      corners: !model.hasNotch && !model.isExpanded ? model.pillRadius : model.bottomRadius, isPill: !model.hasNotch && !model.isExpanded)
+        light.shine(level, around: shape, under: panel)
+    }
+
     func start() {
+        startGlow()
         layout()
         observeSystem()
         model.requestExpand = { [weak self] in self?.expand() }
@@ -443,12 +518,6 @@ final class NotchWindowController: NSObject {
             .sink { track, embedded in LyricsService.shared.update(track: track, embedded: embedded) }
             .store(in: &cancellables)
         // The words get a taller panel while they are showing.
-        LyricsService.shared.$isShown.combineLatest(LyricsService.shared.$synced, LyricsService.shared.$plain)
-            .map { shown, synced, plain in shown && (synced != nil || plain != nil) }
-            .removeDuplicates()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] roomy in self?.setRoomy(.music, roomy) }
-            .store(in: &cancellables)
 
         services.audio.onVolumeChange = { [weak self] volume, muted in
             guard Prefs.volumeHUD || SystemHUD.shared.isOn else { return }
@@ -512,6 +581,7 @@ final class NotchWindowController: NSObject {
             let title = self?.services.timer.finishedTitle ?? "Time's up"
             self?.showPeek(NotchActivity(symbol: "bell.fill", text: "Done", tint: .needsYou, wide: true, detail: title, kind: .timer), for: 6)
         }
+        followNeeds()
         services.buddy.onShowPanel = { [weak self] in
             self?.show(tab: .buddy, holdFor: 8)
         }
@@ -521,17 +591,6 @@ final class NotchWindowController: NSObject {
             guard let self, !NotchViewModel.answerStaysQuiet(speaks: Prefs.buddySpeak, beside: Prefs.buddyCompanion) else { return }
             self.show(tab: .buddy, holdFor: 12)
         }
-        services.buddy.$turns.map { !$0.isEmpty }.removeDuplicates()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] has in self?.setRoomy(.buddy, has) }
-            .store(in: &cancellables)
-        services.agents.$requests.map { !$0.isEmpty }.removeDuplicates()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] has in self?.setRoomy(.agents, has) }
-            .store(in: &cancellables)
-        model.$tab.removeDuplicates()
-            .sink { [weak self] tab in self?.resizeOpenPanel(for: tab) }
-            .store(in: &cancellables)
 
         NotificationCenter.default.addObserver(
             self,
@@ -582,10 +641,49 @@ final class NotchWindowController: NSObject {
         }
     }
 
+    /// Sections grow and shrink with what is in them, on every display.
+    private func followNeeds() {
+        LyricsService.shared.$isShown.combineLatest(LyricsService.shared.$synced, LyricsService.shared.$plain)
+            .map { shown, synced, plain in shown && (synced != nil || plain != nil) }
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] roomy in self?.setRoomy(.music, roomy) }
+            .store(in: &cancellables)
+        services.buddy.$turns.map { !$0.isEmpty }.removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] has in self?.setRoomy(.buddy, has) }
+            .store(in: &cancellables)
+        services.agents.$requests.map { !$0.isEmpty }.removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] has in self?.setRoomy(.agents, has) }
+            .store(in: &cancellables)
+        services.agents.$requests.map(\.first).combineLatest(services.agents.$sessions.map { !$0.isEmpty })
+            .receive(on: RunLoop.main)
+            .sink { [weak self] request, hasSessions in
+                // Once it is on screen it says so itself.
+                guard let self, let request, !(self.model.isExpanded && self.model.tab == .agents) else { return }
+                self.fit(.agents, to: RequestCard.height(for: request, width: self.model.expandedSize.width, hasSessions: hasSessions))
+            }
+            .store(in: &cancellables)
+        model.fit = { [weak self] tab, height in self?.fit(tab, to: height) }
+        model.$tab.removeDuplicates()
+            .sink { [weak self] tab in self?.resizeOpenPanel(for: tab) }
+            .store(in: &cancellables)
+    }
+
+    /// Whether Claude's question is what you see here right now: the open section, or this very line in the closed notch.
+    func isAsking(_ code: String) -> Bool {
+        guard let panel, panel.isVisible else { return false }
+        if model.isExpanded { return model.tab == .agents }
+        return model.activity?.kind == .agents && model.activity?.code == code
+    }
+
     /// A copy on another display: same live activities as the main notch, its own panel to open.
     func startMirror(of source: NotchWindowController) {
+        startGlow()
         layout()
         observeSystem()
+        followNeeds()
         model.requestExpand = { [weak self] in self?.expand() }
         model.requestCollapse = { [weak self] in self?.collapseForPaste() }
         source.model.$activity
@@ -608,6 +706,9 @@ final class NotchWindowController: NSObject {
         NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         cancellables.removeAll()
+        askLight?.invalidate()
+        askLight = nil
+        light.close()
         panel?.orderOut(nil)
         panel = nil
     }
@@ -844,13 +945,15 @@ final class NotchWindowController: NSObject {
         // What Buddy can see (the screen, a window) is always shown here.
         let beside = Prefs.buddyCompanion
         if buddy.review != nil {
-            candidates.append(NotchActivity(symbol: "hand.raised.fill", text: "Buddy asks first", tint: .needsYou, wide: true, kind: .buddy))
+            candidates.append(NotchActivity(symbol: BuddyLight.symbolName, text: "Buddy asks first", tint: .gold, wide: true, kind: .buddy))
         } else if buddy.controlling {
             candidates.append(NotchActivity(symbol: buddy.isWaitingForYou ? "pause.fill" : "cursorarrow.motionlines",
                                             text: buddy.isWaitingForYou ? "Paused · you're using the Mac" : "Buddy is in control · Esc stops",
                                             tint: .privacy, wide: true, kind: .buddy))
         } else if buddy.phase == .listening, !beside {
-            candidates.append(NotchActivity(symbol: "mic.fill", text: "Listening", tint: .privacy, wide: true, kind: .buddy))
+            candidates.append(NotchActivity(symbol: "mic.fill", text: "Listening", tint: .gold, wide: true, kind: .buddy))
+        } else if buddy.isReadingWindow, buddy.isCapturingScreen {
+            candidates.append(NotchActivity(symbol: "camera.viewfinder", text: "Looking and reading", tint: .privacy, wide: true, kind: .buddy))
         } else if buddy.isReadingWindow {
             candidates.append(NotchActivity(symbol: "macwindow", text: "Reading this window", tint: .privacy, wide: true, kind: .buddy))
         } else if buddy.isCapturingScreen {
@@ -858,7 +961,7 @@ final class NotchWindowController: NSObject {
         } else if let walk = buddy.walkthrough {
             candidates.append(NotchActivity(symbol: "cursorarrow.click", text: "Step \(walk.index + 1) of \(walk.steps.count)", tint: .info, wide: true, kind: .buddy))
         } else if (buddy.phase == .thinking || buddy.phase == .answering), !beside {
-            candidates.append(NotchActivity(symbol: "sparkles", text: "Thinking", tint: .purple, wide: true, kind: .buddy))
+            candidates.append(NotchActivity(symbol: BuddyLight.symbolName, text: "Thinking", tint: .white, wide: true, kind: .buddy))
         }
         if let ask = agentActivity?(.urgent) { candidates.append(ask) }
         if DrawingBoard.shared.isShowing {
@@ -887,7 +990,7 @@ final class NotchWindowController: NSObject {
         candidates.append(DownloadWatcher.activity(for: DownloadWatcher.shared.items))
         // The microphone is on for as long as this shows.
         if buddy.handsFree {
-            candidates.append(NotchActivity(symbol: "waveform", text: "Hands-free", tint: .privacy, wide: true, kind: .buddy))
+            candidates.append(NotchActivity(symbol: "waveform", text: "Hands-free", tint: .gold, wide: true, kind: .buddy))
         }
         if SystemSignals.shared.isRecording {
             candidates.append(NotchActivity(symbol: "record.circle", text: "Recording", tint: .red, wide: true, kind: .status))
@@ -1092,18 +1195,28 @@ final class NotchWindowController: NSObject {
 
     // MARK: Expand and collapse
 
+    /// What is in a section needs this much room.
+    private func fit(_ tab: NotchTab, to height: CGFloat) {
+        guard model.fitted[tab] != height else { return }
+        var next = model.fitted
+        next[tab] = height
+        growOpenPanel(to: NotchViewModel.contentHeight(for: model.tab, roomy: model.roomyTabs, fitted: next))
+        withAnimation(Motion.spring(response: 0.38, dampingFraction: 0.86)) { model.fitted = next }
+        settleOpenPanel()
+    }
+
     private func setRoomy(_ tab: NotchTab, _ roomy: Bool) {
         guard model.roomyTabs.contains(tab) != roomy else { return }
         var next = model.roomyTabs
         if roomy { next.insert(tab) } else { next.remove(tab) }
-        growOpenPanel(to: NotchViewModel.contentHeight(for: model.tab, roomy: next))
+        growOpenPanel(to: NotchViewModel.contentHeight(for: model.tab, roomy: next, fitted: model.fitted))
         withAnimation(Motion.spring(response: 0.38, dampingFraction: 0.86)) { model.roomyTabs = next }
         settleOpenPanel()
     }
 
     /// The open panel is about to show `tab`: make the window tall enough first, trim it afterwards.
     private func resizeOpenPanel(for tab: NotchTab) {
-        growOpenPanel(to: NotchViewModel.contentHeight(for: tab, roomy: model.roomyTabs))
+        growOpenPanel(to: NotchViewModel.contentHeight(for: tab, roomy: model.roomyTabs, fitted: model.fitted))
         settleOpenPanel()
     }
 

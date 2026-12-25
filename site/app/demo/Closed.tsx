@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Art, Glyph } from "./glyphs";
+import { Art, ClaudeMark, Countdown, Glyph, Light } from "./glyphs";
 import { clock, lyricAt, lyrics, tracks, useDemo, type Activity } from "./store";
 
 // What the closed notch shows: something left of the camera, something right of it, and for some
@@ -144,15 +144,30 @@ export function closedLook(activity: Activity | null, narrow: boolean): ClosedLo
         ),
       };
     case "ask":
-      return { wing: wide - 16, left: <Glyph name="hand" size={18} style={{ color: "#ff5d52" }} />, right: <Side tint="#ff5d52">Allow?</Side> };
+      return {
+        wing: wide - 16,
+        left: (
+          <Countdown>
+            <ClaudeMark size={11} />
+          </Countdown>
+        ),
+        right: <Side tint="#f0b95a">Allow?</Side>,
+        line: (
+          <span className="closed-line">
+            <b>notch-shelf</b>
+            <span>wants to run a command</span>
+          </span>
+        ),
+        lineWidth: 390,
+      };
     case "allowed":
       return { wing: wide - 8, left: <Glyph name="check" size={18} style={{ color: "#4cd964" }} />, right: <Side tint="#4cd964">Allowed</Side> };
     case "denied":
-      return { wing: wide - 12, left: <Glyph name="hand" size={18} />, right: <Side>Denied</Side> };
+      return { wing: wide - 12, left: <ClaudeMark />, right: <Side>Denied</Side> };
     case "copied":
       return { wing: wide - 8, left: <Glyph name="clipboard" size={18} />, right: <Side>Copied</Side> };
     case "buddy":
-      return { wing: wide - 6, left: <Glyph name="star" size={18} style={{ color: "#ffc42e" }} />, right: <Side tint="#ffc42e">Looking</Side> };
+      return { wing: wide - 6, left: <Light size={18} thinking />, right: <Side tint="#f0b95a">Looking</Side> };
     case "snap":
       return { wing: narrow ? 118 : 150, left: null, right: null, line: <SnapZones /> };
   }

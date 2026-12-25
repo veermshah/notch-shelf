@@ -11,11 +11,10 @@ struct NotchRootView: View {
 
     var body: some View {
         let size = model.isExpanded ? model.expandedSize : model.collapsedSize
-        let bottomRadius: CGFloat = model.isExpanded ? 30 : (model.activity?.detail != nil ? 18 : (model.hasNotch ? 11 : 7))
         // On a display without a notch the closed state is a small floating pill instead of a fake notch.
         let shape = (model.hasNotch || model.isExpanded)
-            ? AnyShape(NotchShape(topRadius: model.earRadius, bottomRadius: bottomRadius))
-            : AnyShape(Capsule())
+            ? AnyShape(NotchShape(topRadius: model.earRadius, bottomRadius: model.bottomRadius))
+            : AnyShape(RoundedRectangle(cornerRadius: model.pillRadius, style: .continuous))
 
         ZStack(alignment: .top) {
             shape.fill(Color.black)
@@ -42,7 +41,9 @@ struct NotchRootView: View {
         .overlay(
             shape.stroke(Color.white.opacity(model.isDropTargeted ? 0.35 : 0), lineWidth: 1.5)
         )
-        .shadow(color: .black.opacity(model.isExpanded ? 0.55 : 0), radius: 16, y: 8)
+        // Its shadow would put out the light behind it.
+        .shadow(color: .black.opacity(model.isExpanded ? (model.isGlowing ? 0.12 : 0.55) : 0), radius: 16, y: 8)
+        .animation(.easeInOut(duration: 0.3), value: model.isGlowing)
         .contentShape(Rectangle())
         .onTapGesture {
             // With hover-to-open turned off, a click opens it. A click on your Claude usage opens Usage.
@@ -126,54 +127,66 @@ struct CollapsedActivityView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     trailing(tint: tint)
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, activity.kind == .agents ? Self.edge : 20)
                 .frame(height: 30)
             } else {
                 HStack(spacing: 0) {
                     leading(tint: tint)
-                        .padding(.leading, Self.inset)
+                        .padding(.leading, activity.kind == .agents && activity.detail != nil ? Self.edge : Self.inset)
                         .frame(width: side, alignment: .leading)
                     if model.hasNotch { Spacer(minLength: 0) }
                     trailing(tint: tint)
-                        .padding(.trailing, Self.inset)
+                        .padding(.trailing, activity.kind == .agents && activity.detail != nil ? Self.edge : Self.inset)
                         .frame(width: side, alignment: .trailing)
                 }
                 .frame(height: rowHeight)
 
                 if activity.detail != nil {
                     bannerText
-                        .padding(.horizontal, 18)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 26)
+                        .padding(.horizontal, activity.kind == .agents ? Self.edge : 18)
+                        // Claude's questions read from the left, like the command under them.
+                        .frame(maxWidth: .infinity, alignment: activity.kind == .agents ? .leading : .center)
+                        .frame(height: activity.kind == .agents ? 28 : 26)
                         .transition(Motion.reduced ? .opacity : .opacity.combined(with: .move(edge: .top)))
                 }
             }
             if let code = activity.code {
                 // The command itself. A chain or a long one shows its first part and how much more,
                 // so nothing hidden can be approved from the keyboard.
-                HStack(spacing: 6) {
-                    Text(code)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(Color.white.opacity(0.85))
+                HStack(spacing: 8) {
+                    Text(CommandLook.styled(code, size: 11.5, inOneLine: true))
                         .lineLimit(1)
+                        // A command that may be allowed from the keyboard has to be seen whole.
+                        .minimumScaleFactor(0.74)
                         .truncationMode(.tail)
+                    Spacer(minLength: 0)
                     if let more = activity.codeMore {
                         Text(more)
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(Color.white.opacity(0.95))
                             .fixedSize()
                     }
-                    Spacer(minLength: 0)
                 }
-                .padding(.horizontal, model.hasNotch ? 18 : 20)
-                .frame(height: 20)
+                .padding(.horizontal, 10)
+                .frame(height: 27)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.075)))
+                .padding(.horizontal, Self.edge)
+                .padding(.top, 7)
                 if let hint = activity.keyHint {
-                    Text(hint)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Theme.tertiary)
-                        .frame(height: 16)
+                    HStack(spacing: 16) {
+                        ForEach(KeyCaps.pairs(hint), id: \.keys) { pair in
+                            HStack(spacing: 6) {
+                                KeyCaps(keys: pair.keys)
+                                Text(pair.does).font(.system(size: 11)).foregroundStyle(Theme.secondary)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, Self.edge)
+                    .frame(height: 16)
+                    .padding(.top, 8)
                 }
-                Spacer(minLength: 0).frame(height: 6)
+                Spacer(minLength: 0)
             }
         }
     }
@@ -182,7 +195,7 @@ struct CollapsedActivityView: View {
         (Text(activity.detail ?? "")
             .font(.system(size: 13, weight: .semibold))
             .foregroundColor(Color.white.opacity(0.95))
-         + Text(activity.subtitle.map { "  ·  \($0)" } ?? "")
+         + Text(activity.subtitle.map { (activity.kind == .agents ? "  " : "  ·  ") + $0 } ?? "")
             .font(.system(size: 12))
             .foregroundColor(Color.white.opacity(0.6)))
             .lineLimit(1)
@@ -193,6 +206,8 @@ struct CollapsedActivityView: View {
 
     /// Space between the content and the outer edge of each wing, the same on both sides.
     static let inset: CGFloat = 14
+    /// Everything in one of Claude's questions starts and ends here.
+    private static let edge: CGFloat = 16
 
     @ViewBuilder
     private func leading(tint: Color) -> some View {
@@ -204,6 +219,13 @@ struct CollapsedActivityView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         } else if let deadline = activity.deadline {
             DeadlineRing(deadline: deadline, tint: tint, symbol: activity.symbol)
+        } else if activity.symbol == BuddyLight.symbolName {
+            BuddyLight(size: 18, mood: activity.tint == .gold ? .still : .thinking)
+                .frame(width: 20, height: 20)
+        } else if activity.symbol == ClaudeMark.symbolName, activity.kind != .claude {
+            ClaudeMark().fill(ClaudeMark.color)
+                .frame(width: 15, height: 15)
+                .frame(width: 20, height: 20, alignment: activity.detail == nil ? .center : .leading)
         } else if activity.symbol == ClaudeMark.symbolName {
             // Claude usage shows just its numbers, no icon.
             Color.clear.frame(width: 20, height: 20)
@@ -261,7 +283,7 @@ struct CollapsedActivityView: View {
             }
         } else if activity.showsBars {
             EqualizerBars(color: tint)
-        } else if activity.detail != nil, activity.tint != .needsYou, activity.kind != .meeting, activity.kind != .events {
+        } else if activity.detail != nil, activity.tint != .needsYou, activity.tint != .gold, activity.kind != .meeting, activity.kind != .events {
             // With a banner below, the banner is the news; the wing text is just a quiet label.
             Text(activity.text)
                 .font(.system(size: 11.5, weight: .medium))
@@ -321,10 +343,16 @@ struct DeadlineRing: View {
                 .trim(from: 0, to: remaining)
                 .stroke(tint, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            Image(systemName: symbol)
-                .font(.system(size: 9.5, weight: .bold))
-                .foregroundStyle(tint)
-                .scaleEffect(pulse ? 1.12 : 1)
+            if symbol == ClaudeMark.symbolName {
+                ClaudeMark().fill(ClaudeMark.color)
+                    .frame(width: 10.5, height: 10.5)
+                    .scaleEffect(pulse ? 1.1 : 1)
+            } else {
+                Image(systemName: symbol)
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(tint)
+                    .scaleEffect(pulse ? 1.12 : 1)
+            }
         }
         .frame(width: 20, height: 20)
         .onAppear {
@@ -504,7 +532,7 @@ struct ExpandedView: View {
         case .system:
             SystemTab(stats: services.system, battery: services.battery)
         case .agents:
-            AgentsTab(agents: services.agents, openSettings: openSettings)
+            AgentsTab(agents: services.agents, openSettings: openSettings, fit: { model.fit?(.agents, $0) })
         case .mirror:
             MirrorTab()
         case .buddy:
@@ -927,7 +955,7 @@ private struct StatusCluster: View {
                     .help(model.cameraInUse ? "The camera is on" : "The microphone is on")
             }
             if buddy.phase == .listening {
-                Label("Listening", systemImage: "mic.fill").foregroundStyle(ActivityTint.privacy.color())
+                Label("Listening", systemImage: "mic.fill").foregroundStyle(Theme.gold)
             } else if buddy.isReadingWindow {
                 Label("Reading window", systemImage: "macwindow").foregroundStyle(ActivityTint.privacy.color())
             } else if buddy.isCapturingScreen {

@@ -122,3 +122,35 @@ export function FileIcon({ kind, url, size = 54 }: { kind: string; url?: string;
     </svg>
   );
 }
+
+const rays = [1, 0.82, 0.95, 0.78, 1, 0.86, 0.93, 0.8, 0.98, 0.84, 0.9, 0.79];
+
+/** Claude's mark, as the app draws it: uneven rays around a small center. */
+export function ClaudeMark({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="-10 -10 20 20" fill="#d97757" aria-hidden="true">
+      {rays.map((length, i) => (
+        <rect key={i} x="-1.1" y="0.8" width="2.2" height={9.2 * length} rx="1.1" transform={`rotate(${i * 30 + 180})`} />
+      ))}
+      <circle r="2" />
+    </svg>
+  );
+}
+
+/** Time left to answer: a thin gold ring that empties. */
+export function Countdown({ size = 22, children }: { size?: number; children?: ReactNode }) {
+  return (
+    <span className="countdown" style={{ width: size, height: size }}>
+      <svg width={size} height={size} viewBox="0 0 22 22" aria-hidden="true">
+        <circle cx="11" cy="11" r="9.8" />
+        <circle cx="11" cy="11" r="9.8" pathLength="100" />
+      </svg>
+      {children}
+    </span>
+  );
+}
+
+/** Buddy: the light behind the notch in the icon. */
+export function Light({ size = 16, thinking = false }: { size?: number; thinking?: boolean }) {
+  return <i className={thinking ? "light thinking" : "light"} style={{ width: size, height: size }} aria-hidden="true" />;
+}

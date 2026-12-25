@@ -38,7 +38,14 @@ final class AgentCenter: ObservableObject {
     }
 
     @Published private(set) var sessions: [Session] = []
-    @Published private(set) var requests: [Request] = []
+    @Published private(set) var requests: [Request] = [] {
+        didSet { if requests.first?.id != oldValue.first?.id { firstSince = Date() } }
+    }
+    /// When the request that is waiting now came to the front.
+    private(set) var firstSince = Date.distantPast
+    /// One that only just came up isn't what you meant to answer: the second half of a double click, or a second
+    /// press of the shortcut, was for the one before.
+    var canBeAnswered: Bool { Date().timeIntervalSince(firstSince) > 0.7 }
     /// Whether Control-Option-Command-Y and -N are registered to answer the first request.
     @Published var answerKeysWork = true
 
@@ -208,6 +215,16 @@ final class AgentCenter: ObservableObject {
         let more: String?
     }
 
+    /// The narrowest the command's line gets in the closed notch, and the smallest its text gets to fit in it.
+    static let lineWidth: CGFloat = 300
+    static let smallestScale: CGFloat = 0.74
+
+    /// Whether all of it can be read there. By width, not by letters: some are twice as wide as others.
+    private static func fitsOneLine(_ text: String) -> Bool {
+        let font = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .semibold)
+        return (text as NSString).size(withAttributes: [.font: font]).width * smallestScale <= lineWidth
+    }
+
     static func review(_ detail: String, maxChars: Int = 64) -> Review {
         let text = detail.trimmingCharacters(in: .whitespacesAndNewlines)
         // Characters that don't show but change what runs or how it reads (carriage returns, zero-width
@@ -221,7 +238,7 @@ final class AgentCenter: ObservableObject {
         }
         if hidden {
             let first = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-            return Review(shown: false, first: String(first.prefix(maxChars)), more: "+ hidden characters")
+            return Review(shown: false, first: CommandLook.visible(String(first.prefix(maxChars))), more: "+ hidden characters")
         }
         // "\r\n" is one Character in Swift, so split on anything that is a line break.
         let lines = text.split(whereSeparator: \.isNewline)
@@ -235,11 +252,14 @@ final class AgentCenter: ObservableObject {
             parts = parts.flatMap { $0.components(separatedBy: separator) }
         }
         parts = parts.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        if parts.count > 1 {
-            let extra = parts.count - 1
+        // Also a single "&", which none of those are.
+        let joints = CommandLook.pieces(text).filter { $0.role == .joint }.count
+        if parts.count > 1 || joints > 0 {
+            let extra = max(parts.count - 1, joints)
+            if parts.count == 1 { return Review(shown: false, first: text, more: "+ more") }
             return Review(shown: false, first: parts[0], more: "+ \(extra) more command\(extra == 1 ? "" : "s")")
         }
-        if text.count > maxChars {
+        if text.count > maxChars || !fitsOneLine(text) {
             return Review(shown: false, first: text, more: "+ more")
         }
         return Review(shown: true, first: text, more: nil)
@@ -292,35 +312,43 @@ final class AgentCenter: ObservableObject {
     static func describe(tool: String, input: Any?) -> String {
         guard let input = input as? [String: Any] else { return "" }
         if let command = input["command"] as? String {
-            // Anything else the tool was given rides along, so nothing is approved unseen.
-            let rest = input.filter { !["command", "description", "timeout", "run_in_background"].contains($0.key) }
-            guard !rest.isEmpty, let extra = pretty(rest) else { return command }
-            return command + "\n\nAlso sent with it:\n" + extra
+            return command + others(in: input, than: ["command", "description", "timeout", "run_in_background"])
         }
-        if let path = input["file_path"] as? String ?? input["notebook_path"] as? String ?? input["path"] as? String {
+        if let key = ["file_path", "notebook_path", "path"].first(where: { input[$0] is String }), let path = input[key] as? String {
             // A file change shows what gets written, not just where.
-            var text = path
-            if let content = input["content"] as? String ?? input["new_source"] as? String {
+            var text = path, told: Set<String> = [key]
+            if let source = ["content", "new_source"].first(where: { input[$0] is String }), let content = input[source] as? String {
                 text += "\n\nWrites:\n" + clip(content)
+                told.insert(source)
             }
             if let old = input["old_string"] as? String, let new = input["new_string"] as? String {
                 text += "\n\nReplaces:\n" + clip(old) + "\n\nWith:\n" + clip(new)
+                told.formUnion(["old_string", "new_string"])
             }
             if let edits = input["edits"] as? [[String: Any]] {
                 for (index, edit) in edits.enumerated() {
                     let old = edit["old_string"] as? String ?? ""
                     let new = edit["new_string"] as? String ?? ""
                     text += "\n\nChange \(index + 1) replaces:\n" + clip(old) + "\n\nWith:\n" + clip(new)
+                    text += others(in: edit, than: ["old_string", "new_string"])
                 }
+                told.insert("edits")
             }
-            return text
+            return text + others(in: input, than: told)
         }
-        if let url = input["url"] as? String { return url }
+        if let url = input["url"] as? String { return url + others(in: input, than: ["url"]) }
         if let data = try? JSONSerialization.data(withJSONObject: input, options: [.prettyPrinted, .sortedKeys]),
            let text = String(data: data, encoding: .utf8) {
             return text
         }
         return ""
+    }
+
+    /// Anything else the tool was given rides along, so nothing is approved unseen.
+    private static func others(in input: [String: Any], than told: Set<String>) -> String {
+        let rest = input.filter { !told.contains($0.key) }
+        guard !rest.isEmpty else { return "" }
+        return "\n\nAlso sent with it:\n" + clip(pretty(rest) ?? "Something that can't be shown here. Answer in the terminal to see it.")
     }
 
     private static func pretty(_ object: [String: Any]) -> String? {

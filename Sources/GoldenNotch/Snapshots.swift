@@ -55,9 +55,9 @@ enum SnapshotRenderer {
             ("closed-airpods", NotchActivity(symbol: "airpodspro", text: "85%", tint: .info, wide: true, level: 0.85, detail: "Veer's AirPods Pro", subtitle: "L 85 · R 90 · Case 70%", kind: .devices)),
             ("closed-meeting", NotchActivity(symbol: "video.fill", text: "in 4 min", tint: .blue, wide: true, kind: .meeting)),
             ("closed-meeting-soon", NotchActivity(symbol: "video.fill", text: "in 2 min", tint: .blue, wide: true, detail: "Design review", subtitle: "Zoom", kind: .meeting)),
-            ("closed-agent-ask", NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .needsYou, wide: true, detail: "notch-shelf", subtitle: "wants to run a command", kind: .agents, deadline: Date().addingTimeInterval(36), code: "swift build -c release", codeMore: "+ 1 more command", keyHint: "⌃⌥⌘Y Show all   ⌃⌥⌘N Deny")),
-            ("closed-agent-ask-short", NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .needsYou, wide: true, detail: "notch-shelf", subtitle: "wants to run a command", kind: .agents, deadline: Date().addingTimeInterval(36), code: "git status", keyHint: "⌃⌥⌘Y Allow   ⌃⌥⌘N Deny")),
-            ("closed-agent-done", NotchActivity(symbol: "checkmark.circle.fill", text: "Done", tint: .green, wide: true, detail: "notch-shelf", subtitle: "Claude finished", kind: .agents)),
+            ("closed-agent-ask", NotchActivity(symbol: ClaudeMark.symbolName, text: "Allow?", tint: .gold, wide: true, detail: "notch-shelf", subtitle: "wants to run a command", kind: .agents, deadline: Date().addingTimeInterval(36), code: "swift build -c release", codeMore: "+ 1 more command", keyHint: "⌃⌥⌘Y Show all   ⌃⌥⌘N Deny")),
+            ("closed-agent-ask-short", NotchActivity(symbol: ClaudeMark.symbolName, text: "Allow?", tint: .gold, wide: true, detail: "notch-shelf", subtitle: "wants to run a command", kind: .agents, deadline: Date().addingTimeInterval(36), code: "git status", keyHint: "⌃⌥⌘Y Allow   ⌃⌥⌘N Deny")),
+            ("closed-agent-done", NotchActivity(symbol: ClaudeMark.symbolName, text: "Done", tint: .white, wide: true, detail: "notch-shelf", subtitle: "Claude finished", kind: .agents)),
             ("closed-mic", NotchActivity(symbol: "mic.fill", tint: .privacy, kind: .privacy)),
             ("closed-claude", NotchActivity(symbol: ClaudeMark.symbolName, text: "42% · 18%", tint: .white, wide: true, kind: .claude)),
         ]
@@ -71,6 +71,12 @@ enum SnapshotRenderer {
         model.activity = collapsed.first { $0.0 == "closed-agent-ask" }?.1
         render(root(), size: model.collapsedSize, name: "closed-agent-ask-nonotch", into: out)
         model.hasNotch = true
+
+        // The light behind the notch while Buddy talks: between words, talking, at its loudest.
+        for (name, level) in [("quiet", 0.08), ("talking", 0.55), ("loud", 1)] as [(String, Float)] {
+            render(GlowView.Preview(level: level), size: CGSize(width: 520, height: 180), name: "glow-\(name)", into: out)
+        }
+        render(GlowView.Preview(level: 0.6, width: 376, isLight: true), size: CGSize(width: 520, height: 180), name: "glow-wide-light", into: out)
 
         // The mic dot riding along with another activity.
         model.micInUse = true
@@ -90,6 +96,12 @@ enum SnapshotRenderer {
             model.tab = tab
             // Buddy with a conversation and Agents with a request waiting get the taller panel.
             model.roomyTabs = [.buddy, .agents]
+            model.fitted = [.buddy: 280]
+            // Fresh, or its time to answer has run out by now.
+            services.agents.preview(sessions: services.agents.sessions, request: (tool: "Bash", detail: "swift build -c release && ./scripts/make-dmg.sh"), receivedAgo: 24)
+            if let request = services.agents.requests.first {
+                model.fitted[.agents] = RequestCard.height(for: request, width: model.expandedSize.width, hasSessions: true)
+            }
             let size = CGSize(width: panelSize.width, height: model.expandedSize.height + pad)
             render(root(), size: size, name: "open-\(tab.rawValue)", into: out)
             model.roomyTabs = []
@@ -150,12 +162,14 @@ enum SnapshotRenderer {
 
         // Buddy walking through steps: the bar replaces the text field.
         let savedTurns = services.buddy.turns
+        model.roomyTabs = [.buddy]
         services.buddy.preview(turns: [
             .init(isUser: true, text: "How do I export this as a PDF?", usedScreen: true, appName: "Keynote"),
             .init(isUser: false, text: "Three clicks.\nOpen the File menu.\nChoose Export To, then PDF.\nClick Next, then Export."),
         ], walkthroughStep: 1)
         model.tab = .buddy
-        render(root(), size: panelSize, name: "open-buddy-walkthrough", into: out)
+        render(root(), size: CGSize(width: panelSize.width, height: model.expandedSize.height + pad), name: "open-buddy-walkthrough", into: out)
+        model.roomyTabs = []
         services.buddy.endWalkthrough()
         // Buddy waiting for a yes, and what it draws on the screen.
         services.buddy.preview(turns: [
@@ -163,6 +177,12 @@ enum SnapshotRenderer {
             .init(isUser: false, text: "Send \"Running about ten minutes late, sorry!\" to Sam?"),
         ], review: "Send \"Running about ten minutes late, sorry!\" to Sam?")
         render(root(), size: panelSize, name: "open-buddy-review", into: out)
+        // Before the first question, and while it hears you.
+        services.buddy.preview(turns: [])
+        render(root(), size: panelSize, name: "open-buddy-welcome", into: out)
+        services.buddy.preview(turns: [.init(isUser: true, text: "Make the title blue instead", usedScreen: true, appName: "Keynote"), .init(isUser: false, text: "Done. It's the same blue as the logo now.")],
+                               hearing: "and move it a little to the left")
+        render(root(), size: panelSize, name: "open-buddy-listening", into: out)
         services.buddy.preview(turns: savedTurns)
         let board = CGRect(x: 0, y: 0, width: 1000, height: 560)
         render(DrawingBoard.preview([
