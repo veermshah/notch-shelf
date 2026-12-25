@@ -71,6 +71,7 @@ struct ClipboardTab: View {
     @State private var query = ""
     @State private var kind: ClipboardHistory.Kind?
     @State private var selected = 0
+    @State private var filter = ClipFilter()
     @FocusState private var searching: Bool
 
     var body: some View {
@@ -169,6 +170,7 @@ struct ClipboardTab: View {
             if model.clipboardFocusRequest > 0 { searching = true }
             guard !SnapshotMode.isActive else { return }
             clipboard.refresh()
+            filter.warmUp(clipboard)
             canPaste = ClipboardPaster.isAllowed
         }
         .onReceive(model.$isExpanded) { open in
@@ -209,16 +211,7 @@ struct ClipboardTab: View {
         paste(list[selected], plain)
     }
 
-    private var filtered: [ClipboardHistory.Entry] {
-        var list = clipboard.ordered
-        if let kind { list = list.filter { $0.kind == kind } }
-        let needle = query.trimmingCharacters(in: .whitespaces)
-        guard !needle.isEmpty else { return list }
-        return list
-            .compactMap { entry in ClipboardHistory.score(entry.searchText, needle).map { (entry, $0) } }
-            .sorted { $0.1 > $1.1 }
-            .map(\.0)
-    }
+    private var filtered: [ClipboardHistory.Entry] { filter.list(clipboard, query: query, kind: kind) }
 }
 
 /// One copied item: badge or image thumbnail, the text, and on hover pin and remove.
@@ -230,7 +223,8 @@ private struct ClipRow: View {
     let note: String?
     var onPaste: (Bool) -> Void
     var onCopy: () -> Void
-    @ObservedObject var clipboard: ClipboardHistory
+    /// Not watched: the list redraws the rows that changed.
+    let clipboard: ClipboardHistory
     @State private var hover = false
 
     var body: some View {
@@ -239,14 +233,12 @@ private struct ClipRow: View {
             if flags.contains(.command) { onCopy() } else { onPaste(flags.contains(.shift)) }
         } label: {
             HStack(spacing: 8) {
-                if entry.kind == .image, let image = ClipImageCache.thumbnail(entry) {
-                    Image(nsImage: image)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
+                if entry.kind == .image {
+                    ClipPicture(entry: entry, size: .thumbnail)
                         .frame(width: 28, height: 20)
                         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                } else if entry.kind == .file, let first = entry.fileURLs.first {
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: first.path))
+                } else if entry.kind == .file, let first = entry.firstPaths(1).first {
+                    Image(nsImage: ClipImageCache.icon(first))
                         .resizable()
                         .frame(width: 18, height: 18)
                 } else {
@@ -741,8 +733,9 @@ final class CameraPreviewView: NSView {
 enum ClipKind: Equatable {
     case link, color, code, text
 
-    init(_ text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    init(_ whole: String) {
+        // The start says enough, and this runs for every row that is drawn.
+        let trimmed = String(whole.drop(while: \.isWhitespace).prefix(1_000)).trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") {
             self = .link
         } else if trimmed.range(of: "^#[0-9A-Fa-f]{6}$", options: .regularExpression) != nil {
