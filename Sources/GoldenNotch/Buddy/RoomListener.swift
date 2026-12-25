@@ -366,7 +366,7 @@ final class RoomListener: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate
     /// The last words normally follow at once; if they don't, what is there has to do.
     @MainActor private func expectEnd() {
         let mine = number
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
             MainActor.assumeIsolated { if self.number == mine { self.finish() } }
         }
     }

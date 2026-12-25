@@ -414,7 +414,8 @@ final class BuddyController: NSObject, ObservableObject {
             // The voice may still be being made: no light before the first sound.
             if loudness != nil {
                 if !isAudible, let done = finishedTalking {
-                    Log.info("buddy", String(format: "Heard %.1f s after you finished talking", Date().timeIntervalSince(done)))
+                    let wait = Date().timeIntervalSince(done)
+                    if wait < 30 { Log.info("buddy", String(format: "Heard %.1f s after you finished talking", wait)) }
                     finishedTalking = nil
                 }
                 isAudible = true
@@ -704,9 +705,8 @@ final class BuddyController: NSObject, ObservableObject {
         speech.finish()
         finishedTalking = heardAt
         waitingForFinalTranscript = true
-        // Give the recognizer a moment to finalize the last words: longer if you were still saying them.
-        let isSettled = Date().timeIntervalSince(heardAt) > 0.7
-        perform(#selector(completeListening), with: nil, afterDelay: isSettled ? 0.35 : 1.2)
+        // Give the recognizer a moment to finalize the last words. It normally takes a tenth of a second or two.
+        perform(#selector(completeListening), with: nil, afterDelay: handsFree ? 0.4 : 1.2)
     }
 
     private func speechUpdate(text: String?, isFinal: Bool) {

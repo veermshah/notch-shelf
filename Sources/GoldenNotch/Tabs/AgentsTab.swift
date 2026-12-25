@@ -164,7 +164,7 @@ struct RequestCard: View {
 
     /// The text as it is shown: a shell command has each of its commands on a line of its own.
     static func shown(_ request: AgentCenter.Request) -> AttributedString {
-        let detail = request.detail.isEmpty ? request.tool : request.detail
+        let detail = CommandLook.visible(request.detail.isEmpty ? request.tool : request.detail)
         if request.tool == "Bash" { return CommandLook.styled(detail, size: fontSize) }
         var plain = AttributedString(detail)
         plain.font = .system(size: fontSize, design: .monospaced)
@@ -239,7 +239,7 @@ struct RequestCard: View {
             HStack(spacing: 8) {
                 let read = readToEnd.contains(request.id)
                 let byKey = agents.answerKeysWork && read && AgentCenter.review(request.detail.isEmpty ? request.tool : request.detail).shown
-                Button { agents.decide(request, .allow) } label: {
+                Button { if agents.canBeAnswered { agents.decide(request, .allow) } } label: {
                     HStack(spacing: 8) {
                         Text(read ? "Allow Once" : "Scroll to Read It All")
                         if byKey { KeyCaps(keys: "⌃⌥⌘Y", onGold: true) }
@@ -248,7 +248,7 @@ struct RequestCard: View {
                 .buttonStyle(AnswerButtonStyle(isYes: true))
                 .disabled(!read)
                 .help(read ? "Lets Claude Code do this once." : "Scroll to the end of the request first, so nothing is approved unseen.")
-                Button { agents.decide(request, .deny) } label: {
+                Button { if agents.canBeAnswered { agents.decide(request, .deny) } } label: {
                     HStack(spacing: 8) {
                         Text("Deny")
                         if agents.answerKeysWork { KeyCaps(keys: "⌃⌥⌘N") }

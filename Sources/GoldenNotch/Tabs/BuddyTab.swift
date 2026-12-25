@@ -49,7 +49,7 @@ struct BuddyTab: View {
 
     private var chat: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if buddy.turns.isEmpty, buddy.notice == nil, buddy.phase == .idle || buddy.phase == .listening {
+            if buddy.turns.isEmpty, buddy.notice == nil, buddy.phase == .idle || showsWords {
                 welcome
             } else {
                 conversation
@@ -58,7 +58,7 @@ struct BuddyTab: View {
                 ReviewBar(question: question, answer: buddy.finishReview)
             } else if let walk = buddy.walkthrough {
                 WalkthroughBar(walk: walk, next: buddy.nextStep, stop: buddy.endWalkthrough)
-            } else if buddy.phase == .listening {
+            } else if showsWords {
                 ListeningBar(transcript: buddy.transcript, isHeld: buddy.isHearing && !buddy.handsFree, done: buddy.toggleListening)
             } else {
                 inputRow
@@ -73,6 +73,9 @@ struct BuddyTab: View {
         }
         .onChange(of: buddy.review) { _ in fit() }
     }
+
+    /// Your words take the place of the text field, unless you're typing, or need its Stop button.
+    private var showsWords: Bool { buddy.phase == .listening && !fieldFocused && draft.isEmpty && !buddy.controlling }
 
     /// A few sizes, so the panel grows a couple of times in a conversation and not with every line. It never
     /// shrinks before the next one.
@@ -118,7 +121,7 @@ struct BuddyTab: View {
                         TurnBubble(turn: turn, voice: turn.id == turns.last?.id ? buddy.voiceLevel.eraseToAnyPublisher() : nil,
                                    onWorked: buddy.canSaveRecipe(turn) ? { buddy.markWorked(turn.id) } : nil)
                     }
-                    StatusLine(buddy: buddy)
+                    StatusLine(buddy: buddy, showsWords: !showsWords)
                     Color.clear.frame(height: 1).id("bottom")
                 }
                 .padding(.top, 8)
@@ -427,6 +430,8 @@ private struct TurnBubble: View {
 /// What Buddy is doing right now, where its answer will be.
 private struct StatusLine: View {
     @ObservedObject var buddy: BuddyController
+    /// What Buddy hears, when the bar below doesn't show it.
+    let showsWords: Bool
 
     var body: some View {
         if let doing {
@@ -454,6 +459,8 @@ private struct StatusLine: View {
     }
 
     private var doing: String? {
+        if buddy.phase == .listening { return !showsWords ? nil : buddy.transcript.isEmpty ? "Listening…" : buddy.transcript }
+        if buddy.isReadingWindow, buddy.isCapturingScreen { return "Looking at your screen and this window…" }
         if buddy.isReadingWindow { return "Reading this window…" }
         if buddy.isCapturingScreen { return "Looking at your screen…" }
         if buddy.phase == .thinking { return "Thinking…" }

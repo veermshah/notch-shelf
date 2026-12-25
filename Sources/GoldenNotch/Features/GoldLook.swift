@@ -40,6 +40,8 @@ struct BuddyLight: View {
             .onReceive(voice ?? Empty<Float?, Never>().eraseToAnyPublisher()) { loudness in
                 withAnimation(.linear(duration: 0.08)) { level = Motion.reduced ? 0 : (loudness ?? 0) }
             }
+            // Something else is talking now, or nothing: it doesn't stay swollen.
+            .onChange(of: voice == nil) { if $0 { level = 0 } }
             .accessibilityHidden(true)
     }
 }
@@ -142,7 +144,7 @@ enum CommandLook {
         // Several lines, a here-document, or a very long one: shown exactly as they are.
         guard command.utf8.count < 4_000, !command.contains(where: \.isNewline), !command.contains("<<") else { return [Piece(text: command, role: .rest)] }
         var pieces: [Piece] = [], word = "", isProgram = true
-        var quote: Character?, depth = 0, previous: Character = " "
+        var quote: Character?, escapes = false, depth = 0, previous: Character = " "
         let letters = Array(command)
         var index = 0
 
@@ -157,7 +159,8 @@ enum CommandLook {
 
         while index < letters.count {
             let letter = letters[index]
-            if previous == "\\", quote != "'" {
+            // A backslash keeps the next letter from meaning anything, except between single quotes. $'…' is another matter.
+            if previous == "\\", quote != "'" || escapes {
                 word.append(letter)
                 previous = " "
                 index += 1
@@ -168,6 +171,7 @@ enum CommandLook {
                 if letter == open { quote = nil }
             } else if letter == "\"" || letter == "'" || letter == "`" {
                 quote = letter
+                escapes = letter == "'" && previous == "$"
                 word.append(letter)
             } else if letter == "(" || letter == "{" {
                 depth += 1
@@ -204,13 +208,39 @@ enum CommandLook {
     private static func joint(in letters: [Character], at index: Int, after previous: Character) -> Int? {
         let next = index + 1 < letters.count ? letters[index + 1] : " "
         switch letters[index] {
-        // Not the one in "2>&1" or "&>log".
-        case "&": return next == "&" ? 2 : (previous == ">" || next == ">" ? nil : 1)
+        // Not the one in "2>&1", "<&3" or "&>log".
+        case "&": return next == "&" ? 2 : (previous == ">" || previous == "<" || next == ">" ? nil : 1)
         // ">|" writes to a file.
         case "|": return previous == ">" ? nil : (next == "|" || next == "&" ? 2 : 1)
         case ";": return next == ";" || previous == ";" ? nil : 1
         default: return nil
         }
+    }
+
+    /// Characters that don't show, or turn the text around, spelled out: "⟨U+202E⟩". What you read is what runs.
+    static func visible(_ text: String) -> String {
+        func isHidden(_ scalar: Unicode.Scalar) -> Bool {
+            if scalar == "\n" || scalar == "\t" { return false }
+            switch scalar.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .unassigned: return true
+            default: return false
+            }
+        }
+        guard text.unicodeScalars.contains(where: isHidden) else { return text }
+        var shown = String.UnicodeScalarView(), previous: Unicode.Scalar = " "
+        let scalars = Array(text.unicodeScalars)
+        for (index, scalar) in scalars.enumerated() {
+            let next = index + 1 < scalars.count ? scalars[index + 1] : " "
+            // The end of a line in a Windows file, and what holds a family emoji together.
+            let isUsual = (scalar == "\r" && next == "\n") || (scalar == "\u{200D}" && next.properties.isEmoji && next.value > 0xFF && (previous.properties.isEmoji || previous == "\u{FE0F}") && previous.value > 0xFF)
+            if isHidden(scalar), !isUsual {
+                shown.append(contentsOf: "⟨U+\(String(format: "%04X", scalar.value))⟩".unicodeScalars)
+            } else {
+                shown.append(scalar)
+            }
+            previous = scalar
+        }
+        return String(shown)
     }
 
     /// As it is shown, line breaks included.

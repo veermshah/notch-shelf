@@ -518,12 +518,6 @@ final class NotchWindowController: NSObject {
             .sink { track, embedded in LyricsService.shared.update(track: track, embedded: embedded) }
             .store(in: &cancellables)
         // The words get a taller panel while they are showing.
-        LyricsService.shared.$isShown.combineLatest(LyricsService.shared.$synced, LyricsService.shared.$plain)
-            .map { shown, synced, plain in shown && (synced != nil || plain != nil) }
-            .removeDuplicates()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] roomy in self?.setRoomy(.music, roomy) }
-            .store(in: &cancellables)
 
         services.audio.onVolumeChange = { [weak self] volume, muted in
             guard Prefs.volumeHUD || SystemHUD.shared.isOn else { return }
@@ -587,6 +581,7 @@ final class NotchWindowController: NSObject {
             let title = self?.services.timer.finishedTitle ?? "Time's up"
             self?.showPeek(NotchActivity(symbol: "bell.fill", text: "Done", tint: .needsYou, wide: true, detail: title, kind: .timer), for: 6)
         }
+        followNeeds()
         services.buddy.onShowPanel = { [weak self] in
             self?.show(tab: .buddy, holdFor: 8)
         }
@@ -596,26 +591,6 @@ final class NotchWindowController: NSObject {
             guard let self, !NotchViewModel.answerStaysQuiet(speaks: Prefs.buddySpeak, beside: Prefs.buddyCompanion) else { return }
             self.show(tab: .buddy, holdFor: 12)
         }
-        services.buddy.$turns.map { !$0.isEmpty }.removeDuplicates()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] has in self?.setRoomy(.buddy, has) }
-            .store(in: &cancellables)
-        services.agents.$requests.map { !$0.isEmpty }.removeDuplicates()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] has in self?.setRoomy(.agents, has) }
-            .store(in: &cancellables)
-        services.agents.$requests.map(\.first).combineLatest(services.agents.$sessions.map { !$0.isEmpty })
-            .receive(on: RunLoop.main)
-            .sink { [weak self] request, hasSessions in
-                // Once it is on screen it says so itself.
-                guard let self, let request, !(self.model.isExpanded && self.model.tab == .agents) else { return }
-                self.fit(.agents, to: RequestCard.height(for: request, width: self.model.expandedSize.width, hasSessions: hasSessions))
-            }
-            .store(in: &cancellables)
-        model.fit = { [weak self] tab, height in self?.fit(tab, to: height) }
-        model.$tab.removeDuplicates()
-            .sink { [weak self] tab in self?.resizeOpenPanel(for: tab) }
-            .store(in: &cancellables)
 
         NotificationCenter.default.addObserver(
             self,
@@ -666,11 +641,49 @@ final class NotchWindowController: NSObject {
         }
     }
 
+    /// Sections grow and shrink with what is in them, on every display.
+    private func followNeeds() {
+        LyricsService.shared.$isShown.combineLatest(LyricsService.shared.$synced, LyricsService.shared.$plain)
+            .map { shown, synced, plain in shown && (synced != nil || plain != nil) }
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] roomy in self?.setRoomy(.music, roomy) }
+            .store(in: &cancellables)
+        services.buddy.$turns.map { !$0.isEmpty }.removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] has in self?.setRoomy(.buddy, has) }
+            .store(in: &cancellables)
+        services.agents.$requests.map { !$0.isEmpty }.removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] has in self?.setRoomy(.agents, has) }
+            .store(in: &cancellables)
+        services.agents.$requests.map(\.first).combineLatest(services.agents.$sessions.map { !$0.isEmpty })
+            .receive(on: RunLoop.main)
+            .sink { [weak self] request, hasSessions in
+                // Once it is on screen it says so itself.
+                guard let self, let request, !(self.model.isExpanded && self.model.tab == .agents) else { return }
+                self.fit(.agents, to: RequestCard.height(for: request, width: self.model.expandedSize.width, hasSessions: hasSessions))
+            }
+            .store(in: &cancellables)
+        model.fit = { [weak self] tab, height in self?.fit(tab, to: height) }
+        model.$tab.removeDuplicates()
+            .sink { [weak self] tab in self?.resizeOpenPanel(for: tab) }
+            .store(in: &cancellables)
+    }
+
+    /// Whether Claude's question is what you see here right now: the open section, or this very line in the closed notch.
+    func isAsking(_ code: String) -> Bool {
+        guard let panel, panel.isVisible else { return false }
+        if model.isExpanded { return model.tab == .agents }
+        return model.activity?.kind == .agents && model.activity?.code == code
+    }
+
     /// A copy on another display: same live activities as the main notch, its own panel to open.
     func startMirror(of source: NotchWindowController) {
         startGlow()
         layout()
         observeSystem()
+        followNeeds()
         model.requestExpand = { [weak self] in self?.expand() }
         model.requestCollapse = { [weak self] in self?.collapseForPaste() }
         source.model.$activity
@@ -939,6 +952,8 @@ final class NotchWindowController: NSObject {
                                             tint: .privacy, wide: true, kind: .buddy))
         } else if buddy.phase == .listening, !beside {
             candidates.append(NotchActivity(symbol: "mic.fill", text: "Listening", tint: .gold, wide: true, kind: .buddy))
+        } else if buddy.isReadingWindow, buddy.isCapturingScreen {
+            candidates.append(NotchActivity(symbol: "camera.viewfinder", text: "Looking and reading", tint: .privacy, wide: true, kind: .buddy))
         } else if buddy.isReadingWindow {
             candidates.append(NotchActivity(symbol: "macwindow", text: "Reading this window", tint: .privacy, wide: true, kind: .buddy))
         } else if buddy.isCapturingScreen {
