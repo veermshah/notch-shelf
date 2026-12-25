@@ -204,6 +204,8 @@ final class NotchViewModel: ObservableObject {
     @Published var panelWidth: CGFloat = Prefs.panelWidth.points
     /// Some app is using the microphone or the camera (the small dot beside the notch).
     @Published var micInUse = false
+    /// Buddy is talking and there is light behind the notch.
+    @Published var isGlowing = false
     @Published var cameraInUse = false
     /// Full screen with "activities only": the notch stays closed.
     @Published var expandSuppressed = false
@@ -218,6 +220,7 @@ final class NotchViewModel: ObservableObject {
     static let shadowPad: CGFloat = 26
     /// The little outward curves where the panel meets the top edge of the screen.
     var earRadius: CGFloat { isExpanded ? 14 : (hasNotch ? 6 : 4) }
+    var bottomRadius: CGFloat { isExpanded ? 30 : (activity?.detail != nil ? 18 : (hasNotch ? 11 : 7)) }
 
     var collapsedSize: CGSize { collapsedSize(for: activity) }
 
@@ -360,7 +363,30 @@ final class NotchWindowController: NSObject {
         super.init()
     }
 
+    // MARK: The light behind the notch
+
+    private let light = NotchGlow()
+
+    private func startGlow() {
+        services.buddy.voiceLevel
+            .sink { [weak self] level in self?.glow(level) }
+            .store(in: &cancellables)
+    }
+
+    private func glow(_ level: Float?) {
+        guard let level, Prefs.buddyGlow, let panel, panel.isVisible else {
+            light.fade()
+            if model.isGlowing { model.isGlowing = false }
+            return
+        }
+        if !model.isGlowing { model.isGlowing = true }
+        let shape = NotchGlow.Outline(frame: frame(for: model.isExpanded ? model.expandedSize : model.collapsedSize), ears: model.earRadius,
+                                      corners: model.bottomRadius, isPill: !model.hasNotch && !model.isExpanded)
+        light.shine(level, around: shape, under: panel)
+    }
+
     func start() {
+        startGlow()
         layout()
         observeSystem()
         model.requestExpand = { [weak self] in self?.expand() }
@@ -584,6 +610,7 @@ final class NotchWindowController: NSObject {
 
     /// A copy on another display: same live activities as the main notch, its own panel to open.
     func startMirror(of source: NotchWindowController) {
+        startGlow()
         layout()
         observeSystem()
         model.requestExpand = { [weak self] in self?.expand() }
@@ -608,6 +635,7 @@ final class NotchWindowController: NSObject {
         NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         cancellables.removeAll()
+        light.close()
         panel?.orderOut(nil)
         panel = nil
     }

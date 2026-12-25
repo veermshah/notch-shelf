@@ -11,11 +11,33 @@ final class RoomListener: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate
     /// The microphone couldn't be used, in words to show.
     var onFailure: (@MainActor (String) -> Void)?
 
-    private let work = DispatchQueue(label: "com.goldennotch.room", qos: .utility)
+    enum Source {
+        /// All day, for the name.
+        case room
+        /// Only while Buddy talks, with Buddy's own voice taken out, so you can cut in.
+        case overBuddy
+    }
+    private let source: Source
+
+    init(_ source: Source = .room) {
+        self.source = source
+        work = DispatchQueue(label: "com.goldennotch.room", qos: source == .room ? .utility : .userInitiated)
+    }
+
+    /// Somebody is talking and the last words aren't in yet.
+    @MainActor var isHearing: Bool { !isDone }
+
+    private let work: DispatchQueue
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
 
     // Only touched on `work`.
     private var session: AVCaptureSession?
+    /// Sound that Buddy's voice still has to be taken out of, and when it was heard.
+    private var pending: (samples: [Float], time: TimeInterval) = ([], 0)
+    private var canceller = EchoCanceller()
+    private var leftover = Leftover()
+    /// It learns how these two sound together.
+    private var devices = ""
     private var gate = VoiceGate()
     private var isDeaf = false
     private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -170,13 +192,20 @@ final class RoomListener: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate
         session.addOutput(output)
         gate = VoiceGate()
         recent = []
+        if source == .overBuddy {
+            pending = ([], 0)
+            leftover = Leftover()
+            let now = "\(device.uniqueID) \(SoundOutput.device)"
+            if now == devices { canceller.rest() } else { canceller = EchoCanceller() }
+            devices = now
+        }
         session.startRunning()
         guard session.isRunning else {
             fail("Buddy can't use the microphone right now.")
             return
         }
         self.session = session
-        Log.info("buddy", "Listening for its name")
+        if source == .room { Log.info("buddy", "Listening for its name") }
     }
 
     private func shut() {
@@ -186,7 +215,7 @@ final class RoomListener: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate
         request?.endAudio()
         request = nil
         recent = []
-        Log.info("buddy", "Not listening for its name")
+        if source == .room { Log.info("buddy", "Not listening for its name") }
     }
 
     /// The microphone macOS is set to, but never one in Bluetooth headphones while the Mac has its own: using
@@ -203,9 +232,48 @@ final class RoomListener: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate
     // MARK: Sound
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
-        guard !isDeaf, session != nil, let buffer = Self.copy(sample), buffer.frameLength > 0 else { return }
+        guard let session, let buffer = Self.copy(sample) else { return }
+        guard source == .overBuddy, let clock = session.synchronizationClock else { return hear(buffer) }
+        let time = CMSyncConvertTime(CMSampleBufferGetPresentationTimeStamp(sample), from: clock, to: CMClockGetHostTimeClock())
+        takeOutBuddy(from: buffer, heardAt: time.seconds)
+    }
+
+    /// Subtracts what Buddy was playing at that moment. A little later than it is heard, when that is known for sure.
+    private func takeOutBuddy(from buffer: AVAudioPCMBuffer, heardAt time: TimeInterval) {
+        guard let samples = buffer.int16ChannelData?[0] else { return }
+        let rate = EchoCanceller.rate
+        let expected = pending.time + Double(pending.samples.count) / rate
+        let late = time - expected
+        if abs(late) > 0.05 {
+            // The first sound, or some went missing: what is held back goes out first.
+            subtract(until: .infinity)
+            pending = ([], time)
+        } else if abs(late) > 0.01 {
+            pending.time += late
+        }
+        pending.samples += (0..<Int(buffer.frameLength)).map { Float(samples[$0]) / 32_768 }
+        subtract(until: CACurrentMediaTime() - 0.13)
+    }
+
+    private func subtract(until end: TimeInterval) {
+        let rate = EchoCanceller.rate, block = EchoCanceller.block
+        while pending.samples.count >= block, pending.time + Double(block) / rate < end {
+            // As if it had played a moment earlier: the clocks may differ, and an echo can't come first.
+            let playing = PlayedSound.shared.samples(from: pending.time + 0.02, count: block)
+            let heard = Array(pending.samples[..<block]), left = canceller.remove(playing, from: heard)
+            let (loudness, allowed) = leftover.measure(playing: playing, before: heard, after: left)
+            pending = (Array(pending.samples[block...]), pending.time + Double(block) / rate)
+            guard let clean = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: AVAudioFrameCount(block)), let out = clean.int16ChannelData?[0] else { continue }
+            clean.frameLength = AVAudioFrameCount(block)
+            for index in 0..<block { out[index] = Int16(max(-32_767, min(32_767, left[index] * 32_768))) }
+            hear(clean, loudness: loudness, allowed: allowed)
+        }
+    }
+
+    private func hear(_ buffer: AVAudioPCMBuffer, loudness: Float? = nil, allowed: Float = 0) {
+        guard !isDeaf, session != nil, buffer.frameLength > 0 else { return }
         let seconds = Double(buffer.frameLength) / Self.format.sampleRate
-        let event = gate.hear(Self.level(of: buffer), for: seconds)
+        let event = gate.hear(loudness ?? Self.level(of: buffer), for: seconds, allowed: allowed)
         if let request {
             request.append(buffer)
         } else {
@@ -257,6 +325,7 @@ final class RoomListener: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate
         guard wanted, let recognizer else { return }
         // Somebody started again before the last words were in.
         finish()
+        guard wanted else { return }
         request.contextualStrings = hints
         number += 1
         words = ""
@@ -277,14 +346,17 @@ final class RoomListener: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate
                             return
                         }
                         self.finish()
-                        // Done while there is still talking: what follows is a new stretch.
-                        self.work.async {
-                            guard self.request === request else { return }
-                            self.request = nil
-                            self.gate.close()
-                        }
                     } else if error != nil {
+                        // It made nothing of it: a murmur, or a noise.
                         self.finish()
+                    } else {
+                        return
+                    }
+                    // Done while there is still talking: what follows is a new stretch, or it would go nowhere.
+                    self.work.async {
+                        guard self.request === request else { return }
+                        self.request = nil
+                        self.gate.close()
                     }
                 }
             }

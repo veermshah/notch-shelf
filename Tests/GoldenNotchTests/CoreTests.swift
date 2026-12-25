@@ -504,11 +504,12 @@ final class KokoroVoiceTests: XCTestCase {
 
 final class SelfGuideTests: XCTestCase {
     func testOnlyThePartsAboutUsingTheAppAreKept() {
-        let readme = "# GoldenNotch\nIntro\n## Buddy (Claude)\nHold keys\n## Making a release\nSecret steps\n## Shortcuts\nControl-Option-N"
+        let readme = "# GoldenNotch\n[![A film](docs/film.webp)](https://example.com)\n[Watch the film](https://example.com)\nIntro\n## Buddy (Claude)\nHold keys\n## Making a release\nSecret steps\n## Shortcuts\nControl-Option-N"
         let kept = SelfGuide.trim(readme)
         XCTAssertTrue(kept.contains("Hold keys"))
         XCTAssertTrue(kept.contains("Control-Option-N"))
         XCTAssertFalse(kept.contains("Secret steps"))
+        XCTAssertFalse(kept.contains("film"), "a picture's address is no use to Buddy")
         XCTAssertEqual(SelfGuide.trim(readme, limit: 5).count, 5)
     }
 }

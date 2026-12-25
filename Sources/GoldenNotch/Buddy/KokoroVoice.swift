@@ -6,7 +6,7 @@ import SwiftUI
 /// leaves the computer and there is no bill. The model and the small program that runs it (sherpa-onnx)
 /// are downloaded once, about 350 MB, checked against known checksums, and kept in Application Support.
 @MainActor
-final class KokoroVoice: NSObject, ObservableObject, AVAudioPlayerDelegate {
+final class KokoroVoice: NSObject, ObservableObject {
     static let shared = KokoroVoice()
 
     enum InstallState: Equatable {
@@ -92,10 +92,13 @@ final class KokoroVoice: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private var waiting: [String] = []
     private var ready: [URL] = []
     private var making: Process?
-    private var player: AVAudioPlayer?
+    private var player: VoicePlayer?
     private var generation = 0
 
     var isSpeaking: Bool { player?.isPlaying == true || making != nil || !waiting.isEmpty || !ready.isEmpty }
+
+    /// How loud it is right now, for the light around the notch; nil while nothing plays.
+    var loudness: Float? { player?.loudness }
 
     // MARK: Speaking
 
@@ -203,20 +206,16 @@ final class KokoroVoice: NSObject, ObservableObject, AVAudioPlayerDelegate {
         guard player?.isPlaying != true, !ready.isEmpty else { return }
         let file = ready.removeFirst()
         defer { try? FileManager.default.removeItem(at: file) }
-        guard let data = try? Data(contentsOf: file), let next = try? AVAudioPlayer(data: data) else {
+        guard let next = try? VoicePlayer(file: file) else {
             playNext()
             return
         }
-        next.delegate = self
+        next.onFinish = { [weak self] in
+            self?.player = nil
+            self?.playNext()
+        }
         player = next
         next.play()
-    }
-
-    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        Task { @MainActor in
-            self.player = nil
-            self.playNext()
-        }
     }
 
     // MARK: Getting and removing it

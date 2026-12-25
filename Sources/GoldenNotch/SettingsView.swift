@@ -53,6 +53,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.Extra.buddyPace) private var buddyPace = BuddyPace.balanced.rawValue
     @AppStorage(Prefs.Extra.buddyInstructions) private var buddyInstructions = ""
     @AppStorage(Prefs.Extra.buddyAlwaysOn) private var buddyAlwaysOn = false
+    @AppStorage(Prefs.Extra.buddyGlow) private var buddyGlow = true
     @AppStorage(Prefs.Extra.buddyQuickCommands) private var buddyQuickCommands = true
     @AppStorage(Prefs.Key.buddyIncludeScreen) private var buddyIncludeScreen = true
     @AppStorage(Prefs.Key.buddyAppContext) private var buddyAppContext = true
@@ -393,7 +394,7 @@ struct SettingsView: View {
             Toggle("Always listen for “Buddy”", isOn: Binding(get: { buddyAlwaysOn }, set: { buddy.setAlwaysOn($0) }))
             if buddyAlwaysOn {
                 Text(SpeechInput.hasPermissions
-                     ? "Say “Buddy, open Notes” any time, with no keys held. What it hears is turned into text on this Mac and thrown away unless it starts with “Buddy”; only then is it sent to Claude. For a few seconds after an answer you can go on without the name. macOS shows its orange dot because the microphone stays on. It's off while the Mac is locked or its screen is dark."
+                     ? "Say “Buddy, open Notes” any time, with no keys held. What it hears is turned into text on this Mac and thrown away unless it starts with “Buddy”; only then is it sent to Claude. For a few seconds after an answer you can go on without the name. To cut in while Buddy talks, just say “wait”, “stop” or what you want instead. macOS shows its orange dot because the microphone stays on. It's off while the Mac is locked or its screen is dark."
                      : "Needs the microphone and Speech Recognition: turn on GoldenNotch for both in System Settings, Privacy & Security.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -422,7 +423,10 @@ struct SettingsView: View {
                 .lineLimit(2...5)
                 .help("Things Buddy should always know or do. Sent to Claude with each question.")
             Toggle("Read answers aloud (on-device voice)", isOn: $buddySpeak)
-            if buddySpeak { BuddyVoiceSettings() }
+            if buddySpeak {
+                BuddyVoiceSettings()
+                Toggle("Glow around the notch while Buddy talks", isOn: $buddyGlow)
+            }
             Text("Hold Control and Option (or Command and Option) to talk, let go to ask. Or type in the Buddy tab. Control-Option-B turns hands-free on: Buddy keeps the microphone on, turns what it hears into text on this Mac and sends each sentence to Claude, until you press it again or nothing is said for three minutes. Each question is billed to your Anthropic API account. Reading buttons and menus sends their names and shortcuts, never what you typed, and skips password fields. The app and version make answers match what's on your screen; a window title can name a document or website, so turn that off if you'd rather not send it. Apps on the clipboard's ignore list never send a title.")
                 .font(.caption)
                 .foregroundStyle(.secondary)

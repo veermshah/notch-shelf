@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import Carbon.HIToolbox
+import Combine
 
 /// Buddy: ask Claude about what's on your screen, by voice (push-to-talk) or by typing.
 /// Inspired by Clicky (github.com/farzaa/clicky, MIT); written from scratch for GoldenNotch.
@@ -85,7 +86,7 @@ final class BuddyController: NSObject, ObservableObject {
         isSpeaking || phase == .thinking || phase == .answering || walkthrough != nil || controlling || DrawingBoard.shared.isShowing
     }
 
-    private var isSpeaking: Bool { synthesizer.isSpeaking || ElevenLabsVoice.shared.isSpeaking || KokoroVoice.shared.isSpeaking }
+    private var isSpeaking: Bool { synthesizer.isSpeaking || MacVoice.shared.isSpeaking || ElevenLabsVoice.shared.isSpeaking || KokoroVoice.shared.isSpeaking }
 
     /// Escape: stops the voice, any answer still coming and the pointer on screen.
     func stopForEscape() {
@@ -106,6 +107,7 @@ final class BuddyController: NSObject, ObservableObject {
     /// Command and Option work as talk keys too: both pairs sit under the same two fingers.
     private let commandHold = ModifierHold(keys: [.maskCommand, .maskAlternate])
     private let synthesizer = AVSpeechSynthesizer()
+    private let wordFollower = WordFollower()
     private let overlay = PointerOverlay()
     private var walkMonitors: [Any] = []
     private let session: URLSession
@@ -128,6 +130,8 @@ final class BuddyController: NSObject, ObservableObject {
         config.timeoutIntervalForRequest = 90
         session = URLSession(configuration: config)
         super.init()
+        synthesizer.delegate = wordFollower
+        over.onHeard = { [weak self] number, words, isFinal in self?.overHeard(number, words, isFinal: isFinal) }
         hasAPIKey = Keychain.exists(account: Keychain.apiKeyAccount)
         AppContext.startTracking()
         NotificationCenter.default.addObserver(self, selector: #selector(hotKeyPressed(_:)), name: HotKeyCenter.pressed, object: nil)
@@ -194,6 +198,7 @@ final class BuddyController: NSObject, ObservableObject {
             guard isOnCall else { return }
             isOnCall = false
             room.stop()
+            stopListeningOver()
             followTimer?.invalidate()
             followTimer = nil
             if phase == .listening, !isHearing {
@@ -316,7 +321,7 @@ final class BuddyController: NSObject, ObservableObject {
     /// The microphone stays on, but Buddy doesn't listen to itself or while you hold the talk keys.
     private func refreshEars() {
         guard isOnCall else { return }
-        let deaf = isHearing || handsFree || isSpeaking || Date().timeIntervalSince(spokeAt) < 0.5
+        let deaf = isHearing || handsFree || isSpeaking || isListeningOver || Date().timeIntervalSince(spokeAt) < 0.5
         // Something has to notice when Buddy has finished talking.
         if deaf, !isHearing, !handsFree { follow() }
         guard deaf != isDeaf else { return }
@@ -352,6 +357,148 @@ final class BuddyController: NSObject, ObservableObject {
         guard phase == .idle, !isDeaf, conversation.isOver() else { return }
         followTimer?.invalidate()
         followTimer = nil
+    }
+
+    // MARK: Cutting in
+
+    /// How loud Buddy's voice is, 0 to 1, many times a second while it talks; nil once it has finished.
+    let voiceLevel = PassthroughSubject<Float?, Never>()
+    private var voiceTimer: Timer?
+    private var light = VoiceLight()
+    private var isAudible = false
+
+    /// Listens while Buddy talks, in always-on and hands-free. (With the talk keys, holding them stops Buddy.)
+    private let over = RoomListener(.overBuddy)
+    private var isListeningOver = false
+    /// What Buddy has been saying, to tell its words from yours.
+    private var saying = ""
+    private var rule = CutIn(saying: "")
+    /// You cut in, so the rest of this answer isn't read aloud.
+    private var isHushed = false
+    /// The stretch of talking in which you did, and one in which you may have.
+    private var cutStretch: Int?
+    private var unsure: (stretch: Int, since: Date)?
+
+    /// Buddy starts talking, or goes on.
+    private func followVoice(_ text: String) {
+        spokeAt = Date()
+        if voiceTimer == nil { saying = "" }
+        saying += " " + BuddyVoice.spoken(text)
+        rule = CutIn(saying: saying)
+        if (isOnCall || handsFree) && !isListeningOver && SpeechInput.hasPermissions {
+            cutStretch = nil
+            unsure = nil
+            isListeningOver = over.start(hints: SpeechInput.hints(frontApp: nil) + ["wait", "stop", "hold on"])
+        }
+        VoicePlayer.isRemembered = isListeningOver
+        guard voiceTimer == nil else { return }
+        light = VoiceLight()
+        let timer = Timer(timeInterval: 1 / 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.voiceTick() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        voiceTimer = timer
+    }
+
+    private func voiceTick() {
+        if isSpeaking {
+            spokeAt = Date()
+            let loudness = KokoroVoice.shared.loudness ?? ElevenLabsVoice.shared.loudness ?? MacVoice.shared.loudness
+                ?? (synthesizer.isSpeaking ? wordFollower.loudness : nil)
+            // The voice may still be being made: no light before the first sound.
+            if loudness != nil { isAudible = true }
+            if isAudible { voiceLevel.send(light.follow(loudness ?? 0, for: 1 / 30)) }
+            // "Stop", and nothing since that says otherwise.
+            if let unsure, cutStretch != unsure.stretch, Date().timeIntervalSince(unsure.since) > 0.3 { cutIn(at: unsure.stretch) }
+            return
+        }
+        let silence = Date().timeIntervalSince(spokeAt)
+        guard silence > 0.35 else { return }
+        if isAudible {
+            isAudible = false
+            voiceLevel.send(nil)
+        }
+        // You're in the middle of what you cut in with. Otherwise the usual microphone takes over again.
+        if isListeningOver, cutStretch != nil || unsure != nil, over.isHearing, silence < 30 { return }
+        stopListeningOver()
+        voiceTimer?.invalidate()
+        voiceTimer = nil
+    }
+
+    private func stopListeningOver() {
+        guard isListeningOver else { return }
+        isListeningOver = false
+        VoicePlayer.isRemembered = false
+        over.stop()
+        // What was being heard won't be finished.
+        if phase == .listening, !isHearing {
+            transcript = ""
+            settle()
+        }
+        refreshEars()
+    }
+
+    /// Somebody is talking over Buddy: silence, at once.
+    private func cutIn(at stretch: Int) {
+        Log.info("buddy", "You cut in")
+        cutStretch = stretch
+        isHushed = true
+        quiet()
+    }
+
+    /// Words heard while Buddy talks, perhaps Buddy's own.
+    private func overHeard(_ number: Int, _ words: String, isFinal: Bool) {
+        guard isListeningOver, !isHearing else { return }
+        let cut = rule.cut(in: words)
+        if cut == nil || unsure?.stretch != number { unsure = nil }
+        if let cut, cutStretch != number {
+            if !cut.isNamed, unsure == nil {
+                // Buddy hasn't made a sound yet: talk in the room, as if it were still thinking.
+                if !isAudible, case .quiet = cut {} else if !isAudible { return }
+                // The name is clear at once. Anything else has to last: until the next result, or for a moment.
+                if !isFinal {
+                    unsure = (number, Date())
+                    return
+                }
+            }
+            cutIn(at: number)
+        }
+        guard cutStretch == number else { return }
+        guard isFinal else {
+            if case .request(let request, _)? = cut, review == nil {
+                over.setPatience(HandsFree.pause(after: request))
+                transcript = request
+                if phase == .idle || controlling { phase = .listening }
+                follow()
+            }
+            return
+        }
+        letGo()
+        stopListeningOver()
+        // In the middle of a job, or while Buddy waits for a yes, talk without the name may only silence it.
+        let isStrict = !handsFree && (controlling || review != nil)
+        switch cut {
+        case .quiet(let said, let named)?:
+            if named || !isStrict || QuickCommand.parse(said) == .stop { stopForEscape() }
+        case .wait(let named)?:
+            guard named || !isStrict else { return }
+            // Listening, for as long as it takes to say what you want.
+            conversation.call()
+            if !handsFree, phase == .idle || controlling { phase = .listening }
+            follow()
+        case .request(let request, let named)?:
+            // Never a yes while Buddy is still asking: it could be its own "send it?", misheard. Say it again now that it's quiet.
+            if review != nil, ActionGuard.answer(request) == true {
+                conversation.stayOpen()
+                follow()
+                return
+            }
+            let now = RoomTalk.Situation(isOpen: true, isWorking: controlling && !handsFree, isAsking: review != nil)
+            guard case .request(let text, _) = RoomTalk.judge(named ? "Buddy, \(request)" : request, isFinal: true, now) else { return }
+            ask(text, overheard: !named, called: true)
+        case nil:
+            break
+        }
     }
 
     // MARK: Voice
@@ -402,6 +549,7 @@ final class BuddyController: NSObject, ObservableObject {
         } else {
             cancel()
         }
+        stopListeningOver()
         if isOnCall {
             // One recognizer at a time.
             isDeaf = true
@@ -477,6 +625,7 @@ final class BuddyController: NSObject, ObservableObject {
         handsFreeTimer?.invalidate()
         handsFreeTimer = nil
         if isHearing { dropListening() }
+        if !isOnCall { stopListeningOver() }
         refreshEars()
         Log.info("buddy", "Hands-free off")
     }
@@ -497,7 +646,7 @@ final class BuddyController: NSObject, ObservableObject {
             return
         }
         // Not while Buddy is talking, or in the echo of it: it would hear itself.
-        guard Date().timeIntervalSince(spokeAt) > 0.5, phase == .idle || controlling else { return }
+        guard Date().timeIntervalSince(spokeAt) > 0.5, !isListeningOver, phase == .idle || controlling else { return }
         startListening()
         // The microphone went away or was turned off: say so once, not five times a second.
         if !isHearing { endHandsFree() }
@@ -519,6 +668,7 @@ final class BuddyController: NSObject, ObservableObject {
     /// Stops any voice, and nothing else.
     private func quiet() {
         synthesizer.stopSpeaking(at: .immediate)
+        MacVoice.shared.stop()
         ElevenLabsVoice.shared.stop()
         KokoroVoice.shared.stop()
     }
@@ -598,6 +748,7 @@ final class BuddyController: NSObject, ObservableObject {
         endWalkthrough()
         task?.cancel()
         task = nil
+        stopListeningOver()
         dropListening()
         if controlling {
             Log.info("buddy", "Control stopped")
@@ -887,9 +1038,10 @@ final class BuddyController: NSObject, ObservableObject {
                     // Start reading the first finished sentences aloud while the rest is still arriving.
                     if Prefs.buddySpeak, !isHearing, let piece = Self.readyToSpeak(Self.textBeforeTags(full), after: earlyCount) {
                         if spokenEarly.isEmpty { Log.info("buddy", String(format: "Started speaking after %.1f s", Date().timeIntervalSince(began))) }
+                        let goesOn = !spokenEarly.isEmpty
                         earlyCount += piece.consumed
                         spokenEarly += (spokenEarly.isEmpty ? "" : " ") + piece.text
-                        speak(piece.text)
+                        speak(piece.text, goesOn: goesOn)
                     }
                 case .stop(let reason)?:
                     stopReason = reason
@@ -1099,9 +1251,9 @@ final class BuddyController: NSObject, ObservableObject {
             startWalkthrough(steps)
             if Prefs.buddySpeak, let intro = parsed.intro {
                 let rest = Self.notYetSpoken(intro, spoken: spokenEarly)
-                if !rest.isEmpty { speak(rest) }
+                if !rest.isEmpty { speak(rest, goesOn: !spokenEarly.isEmpty) }
             }
-            if Prefs.buddySpeak, !Self.notYetSpoken(steps[0].text, spoken: spokenEarly).isEmpty { speak(steps[0].text) }
+            if Prefs.buddySpeak, !Self.notYetSpoken(steps[0].text, spoken: spokenEarly).isEmpty { speak(steps[0].text, goesOn: !spokenEarly.isEmpty) }
             return
         }
         if let step = steps.first {
@@ -1109,7 +1261,7 @@ final class BuddyController: NSObject, ObservableObject {
         }
         if Prefs.buddySpeak {
             let rest = Self.notYetSpoken(parsed.text, spoken: spokenEarly)
-            if !rest.isEmpty { speak(rest) }
+            if !rest.isEmpty { speak(rest, goesOn: !spokenEarly.isEmpty) }
         }
     }
 
@@ -1304,8 +1456,11 @@ final class BuddyController: NSObject, ObservableObject {
 
     // MARK: Speech output (on-device)
 
-    private func speak(_ text: String) {
-        // Hands-free, the microphone is off while Buddy talks: it would take its own words for yours.
+    /// `goesOn`: more of an answer that is already being read, so not after you cut in.
+    private func speak(_ text: String, goesOn: Bool = false) {
+        if goesOn, isHushed { return }
+        isHushed = false
+        // The usual microphones are off while Buddy talks: they would take its words for yours. `over` listens instead.
         if handsFree {
             if isHearing { dropListening() }
             spokeAt = Date()
@@ -1315,6 +1470,7 @@ final class BuddyController: NSObject, ObservableObject {
             refreshEars()
             follow()
         }
+        followVoice(text)
         if KokoroVoice.isOn {
             let voice = KokoroVoice.shared
             voice.onFailure = { [weak self] said, reason in
@@ -1328,6 +1484,16 @@ final class BuddyController: NSObject, ObservableObject {
             let voice = ElevenLabsVoice.shared
             voice.onFailure = { [weak self] said, reason in
                 self?.notice = "ElevenLabs voice didn't work (\(reason)) so the Mac voice is reading it."
+                self?.synthesizer.speak(BuddyVoice.utterance(said))
+            }
+            voice.speak(text)
+            return
+        }
+        // Never two voices at once, whatever was turned on or off in the middle of an answer.
+        if MacVoice.shared.isSpeaking || (isListeningOver && !synthesizer.isSpeaking) {
+            let voice = MacVoice.shared
+            voice.onFailure = { [weak self] said in
+                Log.warn("buddy", "The Mac's voice gave no sound to play; reading it the plain way")
                 self?.synthesizer.speak(BuddyVoice.utterance(said))
             }
             voice.speak(text)

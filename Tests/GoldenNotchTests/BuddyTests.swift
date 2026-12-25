@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import GoldenNotch
 
@@ -310,6 +311,217 @@ final class AlwaysOnTests: XCTestCase {
 
     func testAlwaysOnWaitsForYouToTurnItOn() {
         XCTAssertFalse(Prefs.buddyAlwaysOn)
+    }
+}
+
+final class CutInTests: XCTestCase {
+    private let buddy = CutIn(saying: """
+    Open System Settings, then click Displays. Drag the brightness slider to the right until the screen looks comfortable. \
+    You can also turn on True Tone, which adjusts the colors to the light in your room during the day.
+    """)
+
+    func testBuddyNeverInterruptsItself() {
+        // The first two are what Apple's recognizer really made of it; the others have words it could mishear.
+        for heard in [
+            "Open system settings, then click display drag the brightness slider to the right until the screen looks comfortable. You can also turn on true tone, which.",
+            "Open system settings and click display drive the brightness slider to the right until the screen works",
+            "Open system settings then click this place", "drag this brightness lighter to the write until", "screen looks", "settings",
+            "You can also turn on truth own which adjusts", "to the light and your room", "",
+        ] {
+            XCTAssertNil(buddy.cut(in: heard), heard)
+        }
+    }
+
+    func testItsNameOrStopIsEnough() {
+        for heard in ["Buddy", "Open system settings then click Buddy wait", "hey buddy hold on"] {
+            XCTAssertEqual(buddy.cut(in: heard), .wait(named: true), heard)
+        }
+        for heard in ["wait", "Hold on", "um one second", "then click displays wait"] {
+            XCTAssertEqual(buddy.cut(in: heard), .wait(named: false), heard)
+        }
+        XCTAssertEqual(buddy.cut(in: "Buddy, stop!"), .quiet("stop", named: true))
+        XCTAssertEqual(buddy.cut(in: "okay stop talking please"), .quiet("stop", named: false))
+        XCTAssertEqual(buddy.cut(in: "That's enough."), .quiet("thats enough", named: false))
+    }
+
+    func testSoIsSayingSomethingElse() {
+        XCTAssertEqual(buddy.cut(in: "Wait. I meant the other screen, the one on the left."), .request("Wait. I meant the other screen, the one on the left.", named: false))
+        XCTAssertEqual(buddy.cut(in: "until the screen looks no that's not what I asked"), .request("no that's not what I asked", named: false), "without Buddy's own words before it")
+        XCTAssertEqual(buddy.cut(in: "drag the brightness slider buddy use the other screen"), .request("use the other screen", named: true))
+        XCTAssertEqual(buddy.cut(in: "Open settings no, I meant the other screen the one on the left"), .request("no, I meant the other screen the one on the left", named: false),
+                       "the whole sentence, though Buddy says \"the screen\" too")
+        XCTAssertNil(buddy.cut(in: "mhm yeah"), "agreeing isn't cutting in")
+        XCTAssertNil(buddy.cut(in: "what about mine"), "so few could be Buddy's, misheard")
+    }
+
+    func testStopCanBeOneOfItsOwnWords() {
+        let export = CutIn(saying: "Set the font weight to bold at the top, then press Stop and wait for the export.")
+        for heard in ["set the font wait to bold at the stop", "press stop and wait for", "stop", "wait"] {
+            XCTAssertNil(export.cut(in: heard), heard)
+        }
+        XCTAssertEqual(export.cut(in: "Buddy stop"), .quiet("stop", named: true))
+        XCTAssertEqual(export.cut(in: "Buddy, wait"), .wait(named: true))
+    }
+
+    func testStopWorksWhenBuddySaysSomethingLikeIt() {
+        let tabs = CutIn(saying: "Click the Wi-Fi tab at the top of the window, then turn it off the same way. The body of the text stays.")
+        for heard in ["stop", "Stop talking", "at the top of the window stop"] {
+            XCTAssertEqual(tabs.cut(in: heard), .quiet("stop", named: false), heard)
+        }
+        XCTAssertEqual(tabs.cut(in: "wait"), .wait(named: false))
+        XCTAssertEqual(tabs.cut(in: "that's enough"), .quiet("thats enough", named: false))
+        XCTAssertEqual(tabs.cut(in: "Buddy, stop"), .quiet("stop", named: true))
+        XCTAssertNil(tabs.cut(in: "at the stop of the window"), "\"top\", misheard")
+        XCTAssertNil(tabs.cut(in: "the buddy of the text"), "\"body\", misheard")
+    }
+
+    func testItsOwnQuestionIsNeverAYes() {
+        let asking = CutIn(saying: "I wrote \"See you at 6\" in the body. Send it?")
+        XCTAssertNil(asking.cut(in: "I wrote see you at 6 in the buddy send it"), "\"body\" taken for its name")
+        let other = CutIn(saying: "Shall I send it?")
+        XCTAssertEqual(other.cut(in: "buddy send it"), .wait(named: true), "nothing here that Buddy didn't say itself")
+    }
+
+    // MARK: Taking Buddy's voice out of the microphone
+
+    /// Something like speech: bursts of noise at changing pitch, about three a second.
+    private func babble(seconds: Double, seed: UInt64) -> [Float] {
+        var state = seed, last: Float = 0
+        var sound: [Float] = []
+        for index in 0..<Int(seconds * EchoCanceller.rate) {
+            state ^= state << 13
+            state ^= state >> 7
+            state ^= state << 17
+            let time = Double(index) / EchoCanceller.rate
+            let burst = Float(max(0, sin(time * 19 + Double(seed % 7))))
+            let color = Float(0.55 + 0.35 * sin(time * 2.3 + Double(seed % 5)))
+            let noise = Float(state % 2001) / 1000 - 1
+            last = color * last + (1 - color) * noise
+            sound.append(last * burst * 0.5)
+        }
+        return sound
+    }
+
+    /// As it arrives at the microphone: 30 ms late, then a few reflections.
+    private func echo(of sound: [Float], loudness: Float) -> [Float] {
+        let bounces: [(late: Int, share: Float)] = [(480, 1), (560, 0.35), (790, -0.22), (1_340, 0.12), (2_100, 0.06)]
+        var heard = [Float](repeating: 0, count: sound.count)
+        for bounce in bounces {
+            for index in bounce.late..<sound.count { heard[index] += sound[index - bounce.late] * bounce.share * loudness }
+        }
+        return heard
+    }
+
+    private func loudness(_ sound: some Collection<Float>) -> Float {
+        var sum: Float = 0
+        for value in sound { sum += value * value }
+        return 10 * log10(sum / Float(max(1, sound.count)) + 1e-12)
+    }
+
+    private func clean(_ canceller: EchoCanceller, playing: [Float], heard: [Float]) -> [Float] {
+        let size = EchoCanceller.block
+        return stride(from: 0, to: heard.count - size + 1, by: size).flatMap { canceller.remove(Array(playing[$0..<$0 + size]), from: Array(heard[$0..<$0 + size])) }
+    }
+
+    func testBuddysVoiceIsTakenOut() {
+        let canceller = EchoCanceller()
+        let buddy = babble(seconds: 2, seed: 11), heard = echo(of: buddy, loudness: 0.8)
+        let left = clean(canceller, playing: buddy, heard: heard)
+        XCTAssertLessThan(loudness(left[24_000...]) - loudness(heard[24_000...]), -20, "a hundredth of it is left after a second and a half")
+
+        // It remembers the room for the next answer.
+        canceller.rest()
+        let next = babble(seconds: 0.5, seed: 29), heardNext = echo(of: next, loudness: 0.8)
+        XCTAssertLessThan(loudness(clean(canceller, playing: next, heard: heardNext)) - loudness(heardNext), -15)
+    }
+
+    func testYouAreNot() {
+        let canceller = EchoCanceller()
+        let buddy = babble(seconds: 2.4, seed: 11), echo = echo(of: buddy, loudness: 0.8), you = babble(seconds: 0.8, seed: 5).map { $0 * 0.25 }
+        let start = 24_000
+        var heard = echo
+        for index in you.indices { heard[start + index] += you[index] }
+        let left = clean(canceller, playing: buddy, heard: heard)
+        let wrong = you.indices.map { left[start + $0] - you[$0] }
+        XCTAssertLessThan(loudness(you) - loudness(echo[start..<start + you.count]), -9, "Buddy is much louder at the microphone")
+        XCTAssertGreaterThan(loudness(you) - loudness(wrong), 6, "and you are much louder once it's taken out")
+    }
+
+    /// Only you open the way to the recognizer, not what is left of Buddy.
+    func testKnowsYouFromWhatIsLeftOfBuddy() {
+        let canceller = EchoCanceller(), size = EchoCanceller.block
+        let buddy = babble(seconds: 3, seed: 11), you = babble(seconds: 0.8, seed: 5).map { $0 * 0.25 }, start = 32_000
+        var heard = echo(of: buddy, loudness: 0.8).map { tanh($0 * 1.5) / 1.5 }
+        for index in you.indices { heard[start + index] += you[index] }
+        var leftover = Leftover(), gate = VoiceGate(), began: [Double] = []
+        for index in stride(from: 0, to: heard.count - size + 1, by: size) {
+            let playing = Array(buddy[index..<index + size]), before = Array(heard[index..<index + size]), after = canceller.remove(playing, from: before)
+            let (loudness, allowed) = leftover.measure(playing: playing, before: before, after: after)
+            if gate.hear(loudness, for: Double(size) / EchoCanceller.rate, allowed: allowed) == .began { began.append(Double(index) / EchoCanceller.rate) }
+        }
+        XCTAssertEqual(began.count, 1, "\(began)")
+        XCTAssertEqual(began.first ?? 0, 2.2, accuracy: 0.3)
+    }
+
+    func testSilenceStaysAsItIs() {
+        let canceller = EchoCanceller(), you = babble(seconds: 0.2, seed: 5)
+        let left = clean(canceller, playing: [Float](repeating: 0, count: you.count), heard: you)
+        XCTAssertEqual(zip(left, you).map { abs($0 - $1) }.max() ?? 1, 0, accuracy: 1e-6)
+    }
+
+    func testKnowsWhatWasPlayingWhen() {
+        let sound = PlayedSound()
+        let id = sound.begin([1, 2, 3, 4, 5, 6, 7, 8], at: 100)
+        let tick = 1 / PlayedSound.rate
+        XCTAssertEqual(sound.samples(from: 100 - 2 * tick, count: 4), [0, 0, 1, 2])
+        XCTAssertEqual(sound.samples(from: 100 + 6 * tick, count: 4), [7, 8, 0, 0])
+        sound.correct(id, start: 100 + tick)
+        XCTAssertEqual(sound.samples(from: 100, count: 3), [0, 1, 2])
+        sound.end(id, at: 100 + 4 * tick)
+        XCTAssertEqual(sound.samples(from: 100, count: 6), [0, 1, 2, 3, 0, 0], "you cut in")
+        XCTAssertEqual(sound.samples(from: 500, count: 2), [0, 0])
+        XCTAssertEqual(sound.samples(from: 1, count: 2), [0, 0])
+    }
+
+    func testTheLightFollowsTheVoice() {
+        var light = VoiceLight()
+        for _ in 0..<4 { _ = light.follow(1, for: 1.0 / 30) }
+        XCTAssertGreaterThan(light.brightness, 0.9, "up with the word")
+        _ = light.follow(0, for: 1.0 / 30)
+        XCTAssertGreaterThan(light.brightness, 0.6, "down gently")
+        for _ in 0..<30 { _ = light.follow(0, for: 1.0 / 30) }
+        XCTAssertLessThan(light.brightness, 0.01)
+        XCTAssertEqual(VoiceLight.loudness(decibels: -160), 0)
+        XCTAssertEqual(VoiceLight.loudness(decibels: 0), 1)
+
+        let start = Date()
+        let long = WordSwell(began: start, letters: 11), short = WordSwell(began: start, letters: 2)
+        XCTAssertGreaterThan(long.loudness(at: start.addingTimeInterval(0.2)), 0.9)
+        XCTAssertLessThan(short.loudness(at: start.addingTimeInterval(0.08)), 0.7)
+        XCTAssertEqual(short.loudness(at: start.addingTimeInterval(0.4)), 0, "between words")
+    }
+
+    /// Passes on what the voice reports, and keeps how bright each word made the light.
+    private final class Listener: NSObject, AVSpeechSynthesizerDelegate {
+        let follower = WordFollower()
+        var words: [Float] = []
+        func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString range: NSRange, utterance: AVSpeechUtterance) {
+            follower.speechSynthesizer(synthesizer, willSpeakRangeOfSpeechString: range, utterance: utterance)
+            words.append([0.06, 0.12, 0.2, 0.3].map { follower.loudness(at: Date().addingTimeInterval($0)) }.max() ?? 0)
+        }
+    }
+
+    /// The Mac's voice really says a sentence, on the build machine only.
+    func testTheMacsVoiceTellsItsWords() throws {
+        guard ProcessInfo.processInfo.environment["GOLDENNOTCH_E2E"] == "1" else { throw XCTSkip("speaks out loud") }
+        let voice = AVSpeechSynthesizer(), listener = Listener()
+        voice.delegate = listener
+        voice.speak(BuddyVoice.utterance("Drag the brightness slider to the right."))
+        let end = Date().addingTimeInterval(8)
+        while Date() < end, listener.words.isEmpty || voice.isSpeaking { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        XCTAssertGreaterThanOrEqual(listener.words.count, 6, "seven words")
+        XCTAssertGreaterThan(listener.words.min() ?? 0, 0.3, "each one lights up")
+        XCTAssertGreaterThan(listener.words.max() ?? 0, 0.8, "\"brightness\" more than \"to\"")
     }
 }
 

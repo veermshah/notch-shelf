@@ -72,6 +72,12 @@ enum SnapshotRenderer {
         render(root(), size: model.collapsedSize, name: "closed-agent-ask-nonotch", into: out)
         model.hasNotch = true
 
+        // The light behind the notch while Buddy talks: between words, talking, at its loudest.
+        for (name, level) in [("quiet", 0.08), ("talking", 0.55), ("loud", 1)] as [(String, Float)] {
+            render(GlowView.Preview(level: level), size: CGSize(width: 520, height: 180), name: "glow-\(name)", into: out)
+        }
+        render(GlowView.Preview(level: 0.6, width: 376, isLight: true), size: CGSize(width: 520, height: 180), name: "glow-wide-light", into: out)
+
         // The mic dot riding along with another activity.
         model.micInUse = true
         model.activity = NotchActivity(symbol: "timer", text: "17:42", tint: .info, kind: .timer)

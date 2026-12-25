@@ -11,10 +11,9 @@ struct NotchRootView: View {
 
     var body: some View {
         let size = model.isExpanded ? model.expandedSize : model.collapsedSize
-        let bottomRadius: CGFloat = model.isExpanded ? 30 : (model.activity?.detail != nil ? 18 : (model.hasNotch ? 11 : 7))
         // On a display without a notch the closed state is a small floating pill instead of a fake notch.
         let shape = (model.hasNotch || model.isExpanded)
-            ? AnyShape(NotchShape(topRadius: model.earRadius, bottomRadius: bottomRadius))
+            ? AnyShape(NotchShape(topRadius: model.earRadius, bottomRadius: model.bottomRadius))
             : AnyShape(Capsule())
 
         ZStack(alignment: .top) {
@@ -42,7 +41,9 @@ struct NotchRootView: View {
         .overlay(
             shape.stroke(Color.white.opacity(model.isDropTargeted ? 0.35 : 0), lineWidth: 1.5)
         )
-        .shadow(color: .black.opacity(model.isExpanded ? 0.55 : 0), radius: 16, y: 8)
+        // Its shadow would put out the light behind it.
+        .shadow(color: .black.opacity(model.isExpanded ? (model.isGlowing ? 0.12 : 0.55) : 0), radius: 16, y: 8)
+        .animation(.easeInOut(duration: 0.3), value: model.isGlowing)
         .contentShape(Rectangle())
         .onTapGesture {
             // With hover-to-open turned off, a click opens it. A click on your Claude usage opens Usage.
