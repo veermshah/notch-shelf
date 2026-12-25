@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Bars } from "./Closed";
-import { Art, FileIcon, Glyph } from "./glyphs";
+import { Art, ClaudeMark, Countdown, FileIcon, Glyph, Light } from "./glyphs";
 import { clips, clock, get, lyricAt, lyrics, pasteClip, peek, set, skip, tracks, useDemo, type Clip, type Tab } from "./store";
 
 const bar: [Tab, string, string][] = [
@@ -455,13 +455,24 @@ function Agents() {
     );
   }
   return (
-    <div className="card agent">
-      <p>
-        <b>notch-shelf</b> wants to run a command
-      </p>
-      <code>swift build -c release &amp;&amp; ./scripts/make-dmg.sh</code>
+    <div className="agent">
+      <div className="agent-head">
+        <span>
+          <ClaudeMark size={17} />
+        </span>
+        <p>
+          <b>Claude wants to run a command</b>
+          <span className="soft">notch-shelf</span>
+        </p>
+        <Countdown size={18} />
+      </div>
+      <code>
+        <b>swift</b> build -c release <i>&amp;&amp;</i>
+        <br />
+        <b>./scripts/make-dmg.sh</b>
+      </code>
       <div className="event-buttons">
-        <button type="button" className="mini green" data-allow onClick={() => answer("allowed")}>
+        <button type="button" className="mini gold" data-allow onClick={() => answer("allowed")}>
           Allow Once
         </button>
         <button type="button" className="mini" onClick={() => answer("denied")}>
@@ -492,15 +503,18 @@ function Buddy() {
       <p className="buddy-question">{question}</p>
       {buddy.step === "looking" ? (
         <p className="buddy-looking">
-          <Glyph name="star" size={15} /> Looking at what you circled
+          <Light thinking /> Looking at what you circled
         </p>
       ) : (
         <p className="buddy-answer">
-          {text.split(" ").map((word, i) => (
-            <motion.span key={i} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.045, duration: 0.18 }}>
-              {word}{" "}
-            </motion.span>
-          ))}
+          <Light />
+          <span>
+            {text.split(" ").map((word, i) => (
+              <motion.span key={i} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.045, duration: 0.18 }}>
+                {word}{" "}
+              </motion.span>
+            ))}
+          </span>
         </p>
       )}
     </div>

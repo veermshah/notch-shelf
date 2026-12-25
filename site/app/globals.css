@@ -1057,13 +1057,13 @@ button.mini:active {
   color: #001d3d;
 }
 
-.mini.green {
-  background: #37c95b;
-  color: #00260b;
+.mini.gold {
+  background: #f0b95a;
+  color: #1a1204;
 }
 
-button.mini.green:hover {
-  filter: brightness(1.1);
+button.mini.gold:hover {
+  filter: brightness(1.08);
 }
 
 .mini.white {
@@ -1424,11 +1424,97 @@ button.mini.green:hover {
 
 .agent code {
   display: block;
-  margin: 9px 0 4px;
-  padding: 10px 12px;
-  border-radius: 9px;
-  background: #1d1d20;
+  margin: 11px 0 12px;
+  padding: 10px 13px;
+  border-radius: 11px;
+  background: #151517;
+  color: #c4c4c8;
+  line-height: 1.6;
   overflow-wrap: anywhere;
+}
+
+.agent code b {
+  color: #fff;
+  font-weight: 600;
+}
+
+.agent code i {
+  color: #f0b95a;
+  font-style: normal;
+}
+
+.agent-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.agent-head > span:first-child {
+  display: grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 50%;
+  background: rgb(217 119 87 / 0.15);
+}
+
+.agent-head p {
+  display: grid;
+  flex: 1;
+  line-height: 1.3;
+}
+
+.countdown {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+}
+
+.countdown > svg:first-child {
+  position: absolute;
+  inset: 0;
+  fill: none;
+  stroke: rgb(255 255 255 / 0.15);
+  stroke-width: 1.8;
+  transform: rotate(-90deg);
+}
+
+.countdown circle + circle {
+  stroke: #f0b95a;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  animation: run-out 60s linear forwards;
+}
+
+@keyframes run-out {
+  to {
+    stroke-dashoffset: 100;
+  }
+}
+
+.light {
+  display: inline-block;
+  flex: none;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff4d6 0 11%, #f6c873 23%, rgb(240 185 90 / 0.34) 37%, transparent 50%);
+  background-size: 200% 200%;
+  background-position: center;
+}
+
+.light.thinking {
+  animation: breathe 0.75s ease-in-out infinite alternate;
+}
+
+@keyframes breathe {
+  from {
+    opacity: 0.65;
+    transform: scale(0.82);
+  }
+  to {
+    transform: scale(1.12);
+  }
 }
 
 .agent .soft {
@@ -1446,12 +1532,19 @@ button.mini.green:hover {
   justify-self: end;
   padding: 7px 14px;
   border-radius: 16px 16px 5px 16px;
-  background: #2f6fe0;
+  background: #242427;
 }
 
 .buddy-answer {
+  display: flex;
+  gap: 9px;
   min-height: 4.05em;
   max-width: 96%;
+}
+
+.buddy-answer .light,
+.buddy-looking .light {
+  margin-top: 0.24em;
 }
 
 .buddy-looking {
@@ -1460,8 +1553,7 @@ button.mini.green:hover {
   gap: 8px;
   min-height: 4.05em;
   align-items: flex-start;
-  color: var(--apple);
-  animation: pulse 0.7s ease-in-out infinite alternate;
+  color: #a5a5aa;
 }
 
 @keyframes pulse {
