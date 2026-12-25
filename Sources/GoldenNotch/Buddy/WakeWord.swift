@@ -37,7 +37,9 @@ enum WakeWord {
 
     /// Apple's recognizer sometimes starts over after a pause and leaves out what came before it. `before` is what is
     /// already kept, `last` the words so far and `new` the next result: what to keep, and all of the words.
+    /// Now and then its last result is empty after good ones; what it heard before still counts.
     static func join(before: String, last: String, new: String) -> (before: String, words: String) {
+        let new = new.isEmpty ? last : new
         func split(_ text: String) -> [Substring] { text.split(separator: " ") }
         let old = split(last), next = split(new)
         let sameStart = QuickCommand.plain(String(old.first ?? "")) == QuickCommand.plain(String(next.first ?? ""))

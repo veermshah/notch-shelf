@@ -156,7 +156,7 @@ final class BuddyCompanion {
 struct BuddyCompanionView: View {
     @ObservedObject var state: BuddyCompanion.State
 
-    private var tint: Color { Color(red: 1.0, green: 0.78, blue: 0.22) }
+    private var tint: Color { Theme.gold }
 
     var body: some View {
         HStack(alignment: .top, spacing: 6) {

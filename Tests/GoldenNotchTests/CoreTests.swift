@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import GoldenNotch
 
@@ -922,6 +923,41 @@ final class TopBarFitTests: XCTestCase {
     }
 }
 
+final class CommandLookTests: XCTestCase {
+    /// You approve what you see, so nothing may be added, left out or changed.
+    func testNotACharacterIsChanged() {
+        for command in [
+            "swift build -c release && ./scripts/make-dmg.sh", "git status", "echo \"a && b\"; ls | grep x || true", "FOO=1 BAR=/x npm run build 2>&1 | tee out.log",
+            "for f in *.txt; do echo $f; done", "cat <<EOF\nhi && x\nEOF", "x=$(ls | wc -l) && echo $x", "echo it\\'s | cat; rm -rf 'a;b'", "cmd >| file",
+            "sleep 5 & rm -rf /tmp/x", "case $x in a) echo 1;; esac", "", "a|&b", "  two  spaces ", "&&", "'never closed && x",
+        ] {
+            let pieces = CommandLook.pieces(command)
+            XCTAssertEqual(pieces.filter { $0.role != .lineBreak }.map(\.text).joined(), command)
+            XCTAssertEqual(String(CommandLook.styled(command, size: 12, inOneLine: true).characters), command)
+        }
+    }
+
+    func testEachCommandStartsOnItsOwnLine() {
+        XCTAssertEqual(CommandLook.text("swift build && ./run.sh | tee log"), "swift build && \n./run.sh | \ntee log")
+        XCTAssertEqual(CommandLook.text("echo \"a && b\""), "echo \"a && b\"", "not inside quotes")
+        XCTAssertEqual(CommandLook.text("x=$(ls | wc -l)"), "x=$(ls | wc -l)", "nor inside another command")
+        XCTAssertEqual(CommandLook.text("make 2>&1"), "make 2>&1")
+        XCTAssertEqual(CommandLook.pieces("A=1 npm test && rm x").filter { $0.role == .program }.map(\.text), ["npm", "rm"])
+    }
+
+    /// The closed notch has one line: a second one would be hidden, and could still be allowed from the keyboard.
+    func testTheClosedNotchHidesNothing() {
+        XCTAssertFalse(String(CommandLook.styled("sleep 5 & rm -rf /tmp/x", size: 11.5, inOneLine: true).characters).contains("\n"))
+    }
+
+    func testKeysAndWhatTheyDo() {
+        let pairs = KeyCaps.pairs("⌃⌥⌘Y Show all   ⌃⌥⌘N Deny")
+        XCTAssertEqual(pairs.map(\.keys), ["⌃⌥⌘Y", "⌃⌥⌘N"])
+        XCTAssertEqual(pairs.map(\.does), ["Show all", "Deny"])
+    }
+}
+
+@MainActor
 final class RoomyPanelTests: XCTestCase {
     func testOnlySectionsWithMoreToShowGrow() {
         let usual = NotchViewModel.contentHeight
@@ -929,6 +965,33 @@ final class RoomyPanelTests: XCTestCase {
         XCTAssertGreaterThan(NotchViewModel.contentHeight(for: .buddy, roomy: [.buddy]), usual)
         XCTAssertGreaterThan(NotchViewModel.contentHeight(for: .agents, roomy: [.agents]), usual)
         XCTAssertEqual(NotchViewModel.contentHeight(for: .home, roomy: [.buddy, .agents]), usual)
+    }
+
+    func testAndOnlyAsMuchAsTheyNeed() {
+        let usual = NotchViewModel.contentHeight
+        XCTAssertEqual(NotchViewModel.contentHeight(for: .buddy, roomy: [.buddy], fitted: [.buddy: 244]), 244)
+        XCTAssertEqual(NotchViewModel.contentHeight(for: .buddy, roomy: [.buddy], fitted: [.buddy: 90]), usual, "never less than the other sections")
+        XCTAssertEqual(NotchViewModel.contentHeight(for: .agents, roomy: [.agents], fitted: [.agents: 900]), 320, "nor half the screen")
+        XCTAssertEqual(NotchViewModel.contentHeight(for: .buddy, roomy: [], fitted: [.buddy: 244]), usual)
+
+        func request(_ detail: String) -> AgentCenter.Request {
+            .init(sessionID: "s", project: "p", tool: "Bash", detail: detail, receivedAt: Date(), respond: { _ in })
+        }
+        let short = RequestCard.height(for: request("git status"), width: 800, hasSessions: false)
+        let chain = RequestCard.height(for: request("swift build && ./run.sh && echo done"), width: 800, hasSessions: false)
+        let long = RequestCard.height(for: request(String(repeating: "word ", count: 4_000)), width: 800, hasSessions: true)
+        XCTAssertLessThan(short, usual)
+        XCTAssertEqual(chain - short, 34, accuracy: 5, "each command has its own line")
+        // What the panel opens with is what the card then really takes.
+        let agents = AgentCenter()
+        let now = Date()
+        for detail in ["git status", "swift build && ./run.sh && echo done", String(repeating: "a/long/path/to/some/file.swift ", count: 12), String(repeating: "word ", count: 4_000)] {
+            agents.preview(sessions: [.init(id: "s", project: "p", folder: "~/p", state: .waiting, updatedAt: now, terminal: "com.apple.Terminal")], request: (tool: "Bash", detail: detail))
+            let card = NSHostingView(rootView: RequestCard(request: agents.requests[0], more: 0, agents: agents).frame(width: 736).fixedSize(horizontal: false, vertical: true))
+            let real = card.fittingSize.height + NotchViewModel.contentMargins
+            XCTAssertEqual(RequestCard.height(for: agents.requests[0], width: 800, hasSessions: false), real, accuracy: 6, detail.prefix(20).description)
+        }
+        XCTAssertLessThanOrEqual(long, 320, "the rest scrolls")
     }
 
     func testSpokenAnswersLeaveTheNotchClosed() {

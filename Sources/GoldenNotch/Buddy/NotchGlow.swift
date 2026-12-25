@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Light behind the notch while Buddy talks, as in the app's icon: gold along the edge and spilling out below,
+/// Light behind the notch while Buddy talks, or while Claude waits for your answer, as in the app's icon: gold along the edge and spilling out below,
 /// brighter with each word. It has a window of its own under the notch, so clicks go through it.
 @MainActor
 final class NotchGlow {
@@ -15,7 +15,7 @@ final class NotchGlow {
 
         var path: CGPath {
             let rect = CGRect(origin: .zero, size: frame.size)
-            return isPill ? Capsule().path(in: rect).cgPath : NotchShape(topRadius: ears, bottomRadius: corners).path(in: rect).cgPath
+            return isPill ? RoundedRectangle(cornerRadius: corners, style: .continuous).path(in: rect).cgPath : NotchShape(topRadius: ears, bottomRadius: corners).path(in: rect).cgPath
         }
     }
 
@@ -160,7 +160,7 @@ final class GlowView: NSView {
     func set(_ level: Float) {
         let level = CGFloat(min(max(level, 0), 1))
         CATransaction.begin()
-        CATransaction.setAnimationDuration(0.08)
+        CATransaction.setAnimationDuration(0.1)
         CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .linear))
         near.opacity = Float(0.30 + 0.60 * level)
         wide.opacity = Float(0.18 + 0.42 * level)

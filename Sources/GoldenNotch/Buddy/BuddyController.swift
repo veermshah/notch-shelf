@@ -288,11 +288,14 @@ final class BuddyController: NSObject, ObservableObject {
             // It may have looked like the name for a moment.
             letGo()
         case .hearing(let request):
+            warmUp()
+            if request != transcript { lastWordsAt = Date() }
             room.setPatience(request.isEmpty ? 1 : HandsFree.pause(after: request))
             transcript = request
             if phase == .idle || controlling { phase = .listening }
             follow()
         case .called:
+            warmUp()
             // It's listening now, for as long as it takes to say what you want.
             letGo()
             conversation.call()
@@ -300,6 +303,7 @@ final class BuddyController: NSObject, ObservableObject {
             follow()
         case .request(let request, let named):
             letGo()
+            finishedTalking = lastWordsAt
             Log.info("buddy", named ? "Called by name" : "Heard more, without the name")
             ask(request, overheard: !named, called: true)
         }
@@ -334,6 +338,8 @@ final class BuddyController: NSObject, ObservableObject {
         }
     }
     private var isDeaf = false
+    /// When the words last changed.
+    private var lastWordsAt = Date()
 
     /// Keeps an eye on a conversation: when Buddy has finished talking, and when it's over. Nothing runs in between.
     private func follow() {
@@ -406,7 +412,13 @@ final class BuddyController: NSObject, ObservableObject {
             let loudness = KokoroVoice.shared.loudness ?? ElevenLabsVoice.shared.loudness ?? MacVoice.shared.loudness
                 ?? (synthesizer.isSpeaking ? wordFollower.loudness : nil)
             // The voice may still be being made: no light before the first sound.
-            if loudness != nil { isAudible = true }
+            if loudness != nil {
+                if !isAudible, let done = finishedTalking {
+                    Log.info("buddy", String(format: "Heard %.1f s after you finished talking", Date().timeIntervalSince(done)))
+                    finishedTalking = nil
+                }
+                isAudible = true
+            }
             if isAudible { voiceLevel.send(light.follow(loudness ?? 0, for: 1 / 30)) }
             // "Stop", and nothing since that says otherwise.
             if let unsure, cutStretch != unsure.stretch, Date().timeIntervalSince(unsure.since) > 0.3 { cutIn(at: unsure.stretch) }
@@ -574,6 +586,7 @@ final class BuddyController: NSObject, ObservableObject {
                 ListeningQuiet.lower()
             }
             refreshEars()
+            if !handsFree { warmUp() }
             Log.info("buddy", handsFree ? "Listening, hands-free" : "Listening")
             // A hold that never ends (a missed key release) must not leave the microphone open.
             NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(listeningTimedOut), object: nil)
@@ -689,9 +702,11 @@ final class BuddyController: NSObject, ObservableObject {
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(listeningTimedOut), object: nil)
         Log.info("buddy", "Stopped listening, \(transcript.count) characters heard so far")
         speech.finish()
+        finishedTalking = heardAt
         waitingForFinalTranscript = true
-        // Give the recognizer a moment to finalize the last words.
-        perform(#selector(completeListening), with: nil, afterDelay: handsFree ? 0.4 : 1.2)
+        // Give the recognizer a moment to finalize the last words: longer if you were still saying them.
+        let isSettled = Date().timeIntervalSince(heardAt) > 0.7
+        perform(#selector(completeListening), with: nil, afterDelay: isSettled ? 0.35 : 1.2)
     }
 
     private func speechUpdate(text: String?, isFinal: Bool) {
@@ -929,6 +944,8 @@ final class BuddyController: NSObject, ObservableObject {
 
     private func run(question: String, history: [[String: Any]], apiKey: String, model: String, target: CaptureTarget?,
                      attachedImage: Data?, app: AppContext?, readTarget: (pid: pid_t, name: String)?, overheard: Bool) async {
+        // The picture of the screen is taken while the rest is being gathered.
+        async let picture = attachedImage == nil ? takePicture(of: target) : nil
         var snapshot: WindowReader.Snapshot?
         if let readTarget {
             isReadingWindow = true
@@ -947,19 +964,7 @@ final class BuddyController: NSObject, ObservableObject {
             }.value
         }
         var imageData: Data? = attachedImage
-        if #available(macOS 14.0, *) {
-            if let target, attachedImage == nil {
-                isCapturingScreen = true
-                do {
-                    let image = try await ScreenCapture.capture(displayID: target.displayID, size: target.pixelSize)
-                    imageData = ScreenCapture.jpegData(image, quality: 0.8)
-                    Log.info("buddy", "Screenshot attached, \(Int(target.pixelSize.width)) by \(Int(target.pixelSize.height)), \((imageData?.count ?? 0) / 1024) KB")
-                } catch {
-                    Log.warn("buddy", "Couldn't capture the screen: \(error.localizedDescription)")
-                }
-                isCapturingScreen = false
-            }
-        }
+        if let shot = await picture { imageData = shot }
         guard !Task.isCancelled else { return }
 
         var content: [[String: Any]] = []
@@ -1078,6 +1083,39 @@ final class BuddyController: NSObject, ObservableObject {
             phase = .idle
             onShowPanel?()
         }
+    }
+
+    /// The display as a JPEG, or nil when it isn't to be seen, or can't be.
+    private func takePicture(of target: CaptureTarget?) async -> Data? {
+        guard #available(macOS 14.0, *), let target else { return nil }
+        isCapturingScreen = true
+        defer { isCapturingScreen = false }
+        do {
+            let image = try await ScreenCapture.capture(displayID: target.displayID, size: target.pixelSize)
+            let data = await Task.detached(priority: .userInitiated) { ScreenCapture.jpegData(image, quality: 0.8) }.value
+            Log.info("buddy", "Screenshot attached, \(Int(target.pixelSize.width)) by \(Int(target.pixelSize.height)), \((data?.count ?? 0) / 1024) KB")
+            return data
+        } catch {
+            Log.warn("buddy", "Couldn't capture the screen: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    // MARK: Being quick
+
+    /// When you finished talking, to tell in the log how long the answer took to be heard.
+    private var finishedTalking: Date?
+    private var warmedUp = Date.distantPast
+
+    /// Opens the connection to Claude while you're still talking, so the question doesn't have to wait for it.
+    /// Nothing is said over it: no key, no words.
+    private func warmUp() {
+        guard hasAPIKey, Date().timeIntervalSince(warmedUp) > 40, let url = URL(string: "https://api.anthropic.com/") else { return }
+        warmedUp = Date()
+        var request = URLRequest(url: url)
+        request.httpMethod = "HEAD"
+        request.timeoutInterval = 10
+        session.dataTask(with: request).resume()
     }
 
     /// Why Buddy can't use the mouse and keyboard, as a sentence for Claude to pass on, or nil when it can.
@@ -1619,7 +1657,7 @@ enum BuddyError: Error {
 // MARK: Sample data for rendered screenshots
 
 extension BuddyController {
-    func preview(turns sample: [Turn], walkthroughStep: Int? = nil, review question: String? = nil) {
+    func preview(turns sample: [Turn], walkthroughStep: Int? = nil, review question: String? = nil, hearing words: String? = nil) {
         turns = sample
         review = question
         if let walkthroughStep {
@@ -1631,7 +1669,8 @@ extension BuddyController {
             ], index: walkthroughStep)
         }
         hasAPIKey = true
-        phase = .idle
+        phase = words == nil ? .idle : .listening
+        transcript = words ?? ""
         notice = nil
     }
 }

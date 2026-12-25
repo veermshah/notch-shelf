@@ -115,7 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         agents.onDone = { [weak controller] session in
             // A reply just finished, so the limits have moved: read them again soon.
             ClaudeUsage.shared.refreshLimits(minInterval: 45)
-            controller?.showPeek(NotchActivity(symbol: "checkmark.circle.fill", text: "Done", tint: .green, wide: true, detail: session.project, subtitle: "Claude finished", kind: .agents), for: 4)
+            controller?.showPeek(NotchActivity(symbol: ClaudeMark.symbolName, text: "Done", tint: .white, wide: true, detail: session.project, subtitle: "Claude finished", kind: .agents), for: 4)
         }
         agents.update()
 
@@ -500,11 +500,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let request = agents.requests.first {
                 let review = AgentCenter.review(request.detail.isEmpty ? request.tool : request.detail)
                 let hint = review.shown ? "⌃⌥⌘Y Allow   ⌃⌥⌘N Deny" : "⌃⌥⌘Y Show all   ⌃⌥⌘N Deny"
-                return NotchActivity(symbol: "hand.raised.fill", text: "Allow?", tint: .needsYou, wide: true, detail: agents.label(for: request), subtitle: AgentCenter.verb(for: request.tool), kind: .agents, deadline: request.receivedAt.addingTimeInterval(Prefs.agentsTimeout), code: review.first, codeMore: review.more, keyHint: agents.answerKeysWork ? hint : nil)
+                return NotchActivity(symbol: ClaudeMark.symbolName, text: "Allow?", tint: .gold, wide: true, detail: agents.label(for: request), subtitle: AgentCenter.verb(for: request.tool), kind: .agents, deadline: request.receivedAt.addingTimeInterval(Prefs.agentsTimeout), code: review.first, codeMore: review.more, keyHint: agents.answerKeysWork ? hint : nil)
             }
             let waiting = agents.sessions.filter { $0.state == .waiting }
             guard !waiting.isEmpty else { return nil }
-            return NotchActivity(symbol: "terminal.fill", text: waiting.count == 1 ? "Needs you" : "\(waiting.count) need you", tint: .needsYou, wide: true, kind: .agents)
+            return NotchActivity(symbol: ClaudeMark.symbolName, text: waiting.count == 1 ? "Needs you" : "\(waiting.count) need you", tint: .gold, wide: true, kind: .agents)
         case .ongoing:
             let working = agents.sessions.filter { $0.state == .working }.count
             guard working > 0 else { return nil }

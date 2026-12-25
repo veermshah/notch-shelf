@@ -425,8 +425,8 @@ struct SettingsView: View {
             Toggle("Read answers aloud (on-device voice)", isOn: $buddySpeak)
             if buddySpeak {
                 BuddyVoiceSettings()
-                Toggle("Glow around the notch while Buddy talks", isOn: $buddyGlow)
             }
+            Toggle("Glow around the notch while Buddy talks or Claude waits for you", isOn: $buddyGlow)
             Text("Hold Control and Option (or Command and Option) to talk, let go to ask. Or type in the Buddy tab. Control-Option-B turns hands-free on: Buddy keeps the microphone on, turns what it hears into text on this Mac and sends each sentence to Claude, until you press it again or nothing is said for three minutes. Each question is billed to your Anthropic API account. Reading buttons and menus sends their names and shortcuts, never what you typed, and skips password fields. The app and version make answers match what's on your screen; a window title can name a document or website, so turn that off if you'd rather not send it. Apps on the clipboard's ignore list never send a title.")
                 .font(.caption)
                 .foregroundStyle(.secondary)

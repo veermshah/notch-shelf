@@ -145,7 +145,11 @@ final class QuickCommandTests: XCTestCase {
     func testKnowsWhenYouHaveFinished() {
         XCTAssertLessThan(HandsFree.pause(after: "Scroll down"), HandsFree.pause(after: "What is this chart"))
         XCTAssertGreaterThan(HandsFree.pause(after: "Open Notes and"), HandsFree.pause(after: "What is this chart"))
-        XCTAssertEqual(HandsFree.pause(after: "Open Notes"), HandsFree.pause(after: "What is this chart"), "there may be more to come")
+        XCTAssertGreaterThan(HandsFree.pause(after: "Open Notes"), HandsFree.pause(after: "Make the title blue and center it"), "there may be more to come")
+        XCTAssertGreaterThan(HandsFree.pause(after: "Make the title blue and center it"), HandsFree.pause(after: "What does this chart tell me?"), "a question that is complete")
+        XCTAssertGreaterThan(HandsFree.pause(after: "What is this?"), HandsFree.pause(after: "What does this chart tell me?"), "a short one may go on")
+        // A breath in the middle of a sentence is shorter than this.
+        for heard in ["Make the title blue", "What does this chart tell me?", "Open Notes"] { XCTAssertGreaterThanOrEqual(HandsFree.pause(after: heard), 0.75) }
     }
 }
 
@@ -307,6 +311,8 @@ final class AlwaysOnTests: XCTestCase {
         XCTAssertEqual(WakeWord.join(before: "", last: "Buddy he's", new: "But he's coming home").words, "But he's coming home", "it only changed its mind")
         XCTAssertEqual(WakeWord.join(before: "", last: "buddy open the notes app", new: "Buddy, open").words, "Buddy, open")
         XCTAssertEqual(WakeWord.join(before: "", last: "", new: "Buddy").words, "Buddy")
+        XCTAssertEqual(WakeWord.join(before: "", last: "Buddy open Notes", new: "").words, "Buddy open Notes", "an empty last result takes nothing back")
+        XCTAssertEqual(WakeWord.join(before: "Buddy open the", last: "Notes app", new: "").words, "Buddy open the Notes app")
     }
 
     func testAlwaysOnWaitsForYouToTurnItOn() {

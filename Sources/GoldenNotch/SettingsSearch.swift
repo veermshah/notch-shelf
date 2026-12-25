@@ -79,7 +79,7 @@ struct SettingsSearchItem: Identifiable {
         .init(title: "Turn the Mac down while Buddy listens", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "volume music lower quiet duck hear microphone dictation speech"),
         .init(title: "Let Buddy use the mouse and keyboard", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "computer use control click type do it for me agent operator"),
         .init(title: "Always listen for “Buddy”", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "always on wake word hey hands-free listen microphone voice name"),
-        .init(title: "Glow around the notch while Buddy talks", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "light gold shine animation voice speaking effect turn off"),
+        .init(title: "Glow around the notch while Buddy talks or Claude waits for you", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "light gold shine animation voice speaking effect turn off"),
         .init(title: "How fast Buddy works", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "speed pace deliberate slow quick control"),
         .init(title: "Instructions for Buddy", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "custom prompt always remember personal"),
         .init(title: "Do simple commands at once, without Claude", page: .general, section: "buddy", sectionTitle: "Buddy (Claude)", keywords: "scroll open next tab voice commands instant hands-free listen"),

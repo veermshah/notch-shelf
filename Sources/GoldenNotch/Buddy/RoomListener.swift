@@ -340,7 +340,7 @@ final class RoomListener: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate
                     if let result {
                         let new = result.bestTranscription.formattedString
                         (self.before, self.words) = WakeWord.join(before: self.before, last: self.last, new: new)
-                        self.last = new
+                        if !new.isEmpty { self.last = new }
                         guard result.isFinal else {
                             self.onHeard?(mine, self.words, false)
                             return
@@ -366,7 +366,7 @@ final class RoomListener: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate
     /// The last words normally follow at once; if they don't, what is there has to do.
     @MainActor private func expectEnd() {
         let mine = number
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             MainActor.assumeIsolated { if self.number == mine { self.finish() } }
         }
     }
